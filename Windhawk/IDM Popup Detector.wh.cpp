@@ -1,82 +1,115 @@
+#include <windows.h>
+#include <windhawk_api.h>
+#include <windhawk_utils.h>
+#include <string>
+
 // ==WindhawkMod==
 // @id              idm-popup-detector
 // @name            IDM Popup Detector
-// @description     Erkennt, wenn das "Download File Info"-Fenster im Internet Download Manager geöffnet wird, und entfernt doppelte Extension endung unter "Save As"
-// @version         1.0.0
+// @description     Erkennt das "Download File Info"-Fenster in IDM und entfernt doppelte Dateiendungen (Bulletproof Edition)
+// @version         1.2.1
 // @author          jAstn
 // @github          https://github.com/jAAstn
 // @include         IDMan.exe
 // @compilerOptions -luser32
 // ==/WindhawkMod==
 
-// ==WindhawkModReadme==
-// # IDM Popup Detector
-//
-// Dieser Mod injiziert sich gezielt in den Prozess `IDMan.exe`. 
-// Er überwacht die Windows-API-Funktion `ShowWindow`, um zu erkennen, 
-// wann ein Dialogfenster auf dem Bildschirm gezeichnet wird.
-// 
-// Sobald das "Download File Info" (oder das entsprechende deutsche) 
-// Fenster auftaucht, wird ein Eintrag im Windhawk-Log erstellt.
-// ==/WindhawkModReadme==
 
-#include <windows.h>
-#include <windhawk_api.h>
-#include <windhawk_utils.h>
-#include <string>
-
-// 1. Definition des Original-Pointers für unsere gehookte Funktion
+// ======================================================================
+// 1. Definitionen der Original-Pointer
+// ======================================================================
 using ShowWindow_t = decltype(&ShowWindow);
 ShowWindow_t ShowWindow_Original;
 
-// Hilfsfunktion: Durchsucht alle Textfelder im Popup nach Pfaden mit doppelten Endungen
+using MoveFileW_t = decltype(&MoveFileW);
+MoveFileW_t MoveFileW_Original;
+
+using MoveFileExW_t = decltype(&MoveFileExW);
+MoveFileExW_t MoveFileExW_Original;
+
+
+// ======================================================================
+// 2. Intelligente Kern-Logik zur Erkennung doppelter Endungen
+// ======================================================================
+bool CleanDoubleExtension(std::wstring& wstr) {
+    size_t lastDot = wstr.find_last_of(L'.');
+    if (lastDot == std::wstring::npos || lastDot == 0) return false;
+    
+    // Verhindern, dass wir einen Punkt im Verzeichnispfad fangen (z.B. C:\Ordner.mp4\Datei.mp4)
+    size_t lastSlash = wstr.find_last_of(L"\\/");
+    if (lastSlash != std::wstring::npos && lastDot < lastSlash) return false;
+
+    std::wstring ext1 = wstr.substr(lastDot); // z.B. ".mp4"
+    size_t secondLastDot = wstr.find_last_of(L'.', lastDot - 1);
+    
+    if (secondLastDot != std::wstring::npos) {
+        if (lastSlash != std::wstring::npos && secondLastDot < lastSlash) return false;
+
+        std::wstring ext2 = wstr.substr(secondLastDot, lastDot - secondLastDot);
+        if (_wcsicmp(ext1.c_str(), ext2.c_str()) == 0) {
+            wstr.erase(lastDot); // Die letzte Endung abschneiden
+            return true;
+        }
+    }
+    return false;
+}
+
+
+// ======================================================================
+// 3. Datei-System Hooks (Greifen ein, wenn IDM den Download abschließt)
+// ======================================================================
+BOOL WINAPI MoveFileW_Hook(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName) {
+    if (lpNewFileName) {
+        std::wstring newPath(lpNewFileName);
+        if (CleanDoubleExtension(newPath)) {
+            Wh_Log(L"[IDM Mod] MoveFileW korrigiert! Zieldatei: %s", newPath.c_str());
+            return MoveFileW_Original(lpExistingFileName, newPath.c_str());
+        }
+    }
+    return MoveFileW_Original(lpExistingFileName, lpNewFileName);
+}
+
+BOOL WINAPI MoveFileExW_Hook(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName, DWORD dwFlags) {
+    if (lpNewFileName) {
+        std::wstring newPath(lpNewFileName);
+        if (CleanDoubleExtension(newPath)) {
+            Wh_Log(L"[IDM Mod] MoveFileExW korrigiert! Zieldatei: %s", newPath.c_str());
+            return MoveFileExW_Original(lpExistingFileName, newPath.c_str(), dwFlags);
+        }
+    }
+    return MoveFileExW_Original(lpExistingFileName, lpNewFileName, dwFlags);
+}
+
+
+// ======================================================================
+// 4. UI Hook (Simuliert nun echte Tastatureingaben des Nutzers!)
+// ======================================================================
 BOOL CALLBACK EnumChildProc(HWND hwnd, LPARAM lParam) {
-    WCHAR text[1024];
+    WCHAR text[2048];
     if (GetWindowTextW(hwnd, text, ARRAYSIZE(text)) > 0) {
         std::wstring wstr(text);
         
-        // Heuristik: Ist es ein absoluter Dateipfad? (Enthält ":\" oder beginnt mit "\\")
         if (wstr.find(L":\\") != std::wstring::npos || wstr.find(L"\\\\") == 0) {
+            size_t originalLen = wstr.length();
             
-            // Suche nach dem letzten Punkt in der Zeichenkette
-            size_t lastDot = wstr.find_last_of(L'.');
-            if (lastDot != std::wstring::npos && lastDot > 0) {
-                std::wstring ext1 = wstr.substr(lastDot); // z.B. ".mp4"
+            if (CleanDoubleExtension(wstr)) {
+                // TRICK: Anstatt nur den Text zu ändern, simulieren wir eine Nutzereingabe!
+                SendMessageW(hwnd, EM_SETSEL, (WPARAM)wstr.length(), (LPARAM)originalLen);
+                SendMessageW(hwnd, EM_REPLACESEL, TRUE, (LPARAM)L"");
                 
-                // Suche nach dem vorletzten Punkt
-                size_t secondLastDot = wstr.find_last_of(L'.', lastDot - 1);
-                if (secondLastDot != std::wstring::npos) {
-                    std::wstring ext2 = wstr.substr(secondLastDot, lastDot - secondLastDot);
-                    
-                    // Vergleiche beide Endungen (case-insensitive)
-                    if (_wcsicmp(ext1.c_str(), ext2.c_str()) == 0) {
-                        // Doppelte Endung gefunden! (z.B. .mp4 und .mp4)
-                        wstr.erase(lastDot); // Die letzte Endung abschneiden
-                        
-                        // Text im IDM Feld überschreiben
-                        SetWindowTextW(hwnd, wstr.c_str());
-                        Wh_Log(L"[IDM Mod] Doppelte Endung (%s) entfernt. Neuer Pfad: %s", ext1.c_str(), wstr.c_str());
-                    }
-                }
+                Wh_Log(L"[IDM Mod] UI-Feld via Nutzersimulation korrigiert. Neuer Pfad: %s", wstr.c_str());
             }
         }
     }
-    return TRUE; // Weitersuchen bei anderen UI-Elementen
+    return TRUE; 
 }
 
-// 2. Unsere Hook-Funktion, die aufgerufen wird, WÄHREND IDM ein Fenster anzeigt
 BOOL WINAPI ShowWindow_Hook(HWND hWnd, int nCmdShow) {
-    
-    // Zuerst die Originalfunktion aufrufen. Das stellt sicher, dass IDM
-    // bereits alle Texte in die Felder geschrieben hat (InitDialog).
     BOOL result = ShowWindow_Original(hWnd, nCmdShow);
     
-    // Prüfen, ob das Fenster tatsächlich angezeigt werden soll 
     if (nCmdShow == SW_SHOW || nCmdShow == SW_SHOWNORMAL || nCmdShow == SW_SHOWNA) {
-        
         WCHAR title[512];
         if (GetWindowTextW(hWnd, title, ARRAYSIZE(title)) > 0) {
-            
             WCHAR className[256];
             GetClassNameW(hWnd, className, ARRAYSIZE(className));
 
@@ -86,44 +119,35 @@ BOOL WINAPI ShowWindow_Hook(HWND hWnd, int nCmdShow) {
                     wcsstr(title, L"Download-Dateiinfo") != nullptr ||
                     wcsstr(title, L"Datei herunterladen") != nullptr) 
                 {
-                    Wh_Log(L"[IDM Mod] BINGO! Popup erkannt. Titel: %s", title);
-                    
-                    // Alle Textfelder dieses Popups durchsuchen und anpassen
                     EnumChildWindows(hWnd, EnumChildProc, 0);
                 }
             }
         }
     }
-    
     return result;
 }
 
-// 3. Initialisierungs-Routine (Wird aufgerufen, wenn IDMan.exe startet oder der Mod aktiviert wird)
+
+// ======================================================================
+// 5. Initialisierung & Cleanup
+// ======================================================================
 BOOL Wh_ModInit() {
-    Wh_Log(L"[IDM Mod] Initialisiere Mod für IDMan.exe...");
+    Wh_Log(L"[IDM Mod] Initialisiere Bulletproof Mod...");
 
-    // Defensive Programmierung: Verhindern, dass der Mod lädt, wenn der Prozess 
-    // ganz frisch startet und noch instabil ist (Thread Environment Block Analyse).
-#ifdef _WIN64
-    const size_t OFFSET_SAME_TEB_FLAGS = 0x17EE;
-#else
-    const size_t OFFSET_SAME_TEB_FLAGS = 0x0FCA;
-#endif
-    bool isInitialThread = *(USHORT*)((BYTE*)NtCurrentTeb() + OFFSET_SAME_TEB_FLAGS) & 0x0400;
-    
-    if (isInitialThread) {
-        Wh_Log(L"[IDM Mod] Zielprozess bootet gerade erst. Breche initiale Injektion zur Sicherheit ab.");
-        return FALSE; 
-    }
+    // Die "isInitialThread"-Blockade wurde hier komplett entfernt, 
+    // damit der Mod auch beim Autostart von IDM sofort lädt!
 
-    // Typsicheres Hooking der ShowWindow-Funktion über das WindhawkUtils-Template
+    // UI Hook setzen
     WindhawkUtils::SetFunctionHook(ShowWindow, ShowWindow_Hook, &ShowWindow_Original);
+    
+    // FileSystem Hooks setzen (Der ultimative Schutz)
+    WindhawkUtils::SetFunctionHook(MoveFileW, MoveFileW_Hook, &MoveFileW_Original);
+    WindhawkUtils::SetFunctionHook(MoveFileExW, MoveFileExW_Hook, &MoveFileExW_Original);
 
-    Wh_Log(L"[IDM Mod] Hook auf ShowWindow erfolgreich gesetzt! Warte auf Popups...");
+    Wh_Log(L"[IDM Mod] Alle Hooks erfolgreich aktiviert!");
     return TRUE;
 }
 
-// 4. Cleanup-Routine (Wird aufgerufen, wenn der Mod deaktiviert wird)
 void Wh_ModUninit() {
-    Wh_Log(L"[IDM Mod] Mod wird entladen und Hooks werden entfernt.");
+    Wh_Log(L"[IDM Mod] Mod wird entladen...");
 }
