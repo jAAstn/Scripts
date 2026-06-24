@@ -1,0 +1,109 @@
+@-moz-document domain("rule34video.com") {
+.kt-player .fp-skip-indicator span {
+	display: block;
+	white-space: nowrap;
+}
+
+.aside.order, .filter, .sidebar_pages .sidebar {
+	width: 260px;
+	margin: 0 10px 0 -250px;
+}
+
+.aside_wrap .wrap, .content_general {
+	margin: 0 -200px 0 0px;
+}
+
+.fancybox-inner, .fancybox-outer, .fancybox-wrap {
+	max-width: 200% !important;
+	width: 1420px !important;
+	height: auto !important;
+}
+.aside.member-sidebar {
+	left: 0px;
+	position: relative;
+	margin-left: -20px !important;
+}
+.fancybox-wrap.fancybox-desktop.fancybox-type-ajax.fancybox-opened {
+    top: 0px !important;
+}
+.container {
+	margin-left: 280px; /* 185px */
+}
+.profile_wrap.profile_wrap_custom {
+	left: 750px;
+	position: relative;
+}
+.popup.second {
+	max-width: none;
+}
+}
+
+@-moz-document url-prefix("https://rule34video.com/members/"), url-prefix("https://rule34video.com/models/") {
+.container {
+	margin-left: 185px !important;
+}
+}
+
+@-moz-document url-prefix("https://rule34video.com/my/subscriptions/") {
+
+}
+
+@-moz-document url-prefix("https://rule34video.com/models/") {
+
+}
+
+@-moz-document url-prefix("https://rule34video.com/members/") {
+.profile_wrap {
+	scale: 0.85;
+	left: 38rem !important;
+	top: 0px !important;
+}
+.videos_list {
+	left: 115px !important;
+}
+}
+
+@-moz-document url-prefix("https://rule34video.com/video/") {
+
+	.profile_wrap.profile_wrap_custom {
+		left: 750px;
+		position: relative;
+	}
+	.videos_list.videos_list_clear {
+		left: 115px;
+	}
+}
+
+@-moz-document url-prefix("https://rule34video.com/my/subscriptions/"), url-prefix("https://rule34video.com/my/"), regexp("^(https?:\\/\\/)*rule34video.com\\/video\\/.*") {
+.aside.order.profile_wrap.profile_wrap_custom {
+	left: 0 !important;
+	position: relative !important;
+}
+.profile_wrap {
+	scale: 0.85 !important;
+	left: 35px !important;
+	top: 0px !important;
+}
+.aside.member-sidebar {
+	left: 0px;
+	position: static;
+	margin-left: 10px !important;
+}
+}
+
+@-moz-document regexp("^https?:\\/\\/(?:www\\.)?rule34video\\.com\\/video\\/[0-9]+.*") {
+.aside.order.profile_wrap.profile_wrap_custom {
+	left: 0 !important;
+	position: relative !important;
+}
+.profile_wrap {
+	scale: 0.85;
+	left: 36.1rem;
+	top: 0px !important;
+}
+.aside.member-sidebar {
+	left: 0px;
+	position: static;
+	margin-left: 10px !important;
+}
+}
