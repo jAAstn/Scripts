@@ -1,8 +1,9 @@
 // ==UserScript==
-// @name         Bunkr Ultimate (Sort + FastView + Gallery)
-// @version      3.1.5
+// @name         Bunkr Ultimate (Sort + FastView + Gallery) (freebuff)
+// @version      3.1.7
 // @description  All-in-One: High-Performance Sort, Filter, IndexedDB Cache, FastView, Gallery Carousel, Link-Redirects & Cleanup.
-// @author       Ich -> Gemini Pro -> DeepSekk
+// @namespace    jAstn
+// @author       It's a Me, jAstn!
 // @include      https://bunkr.*/*
 // @icon         https://i.imgur.com/wY9dGSH.png
 // @grant        GM_xmlhttpRequest
@@ -10,7 +11,7 @@
 // @grant        GM_download
 // @connect      *
 // @run-at       document-start
-// @license      MIT
+// @tag          Eigene Scripts
 // ==/UserScript==
 
 (function () {
@@ -26,7 +27,7 @@
     let currentlyRenderedCount = 0;
     let isRendering = false;
 
-    let sortDirections = { date: "desc", size: "desc", name: "asc" };
+    let sortDirections = { date: "asc", size: "desc", name: "asc" };
     let currentSort = "size";
     let currentFilter = "all";
     let sizeFilterMin = 0;
@@ -101,11 +102,12 @@
         return url;
     }
 
+    // FIX #2: Unit-System einmal cachen statt bei jedem formatBytes()-Call neu aus localStorage lesen
+    let currentUnitSystem = localStorage.getItem('bunkr_unit_system') || 'IEC';
+
     function formatBytes(bytes) {
         if (!bytes || bytes === 0) return '0 B';
-        const unit = localStorage.getItem('bunkr_unit_system') || 'IEC';
-
-        if (unit === 'IEC') {
+        if (currentUnitSystem === 'IEC') {
             if (bytes >= 1024 * 1024 * 1024) return (bytes / (1024 * 1024 * 1024)).toFixed(2) + ' GiB';
             if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(2) + ' MiB';
             if (bytes >= 1024) return (bytes / 1024).toFixed(2) + ' KiB';
@@ -116,9 +118,8 @@
             if (bytes >= 1000) return (bytes / 1000).toFixed(2) + ' KB';
             return bytes.toFixed(0) + ' B';
         }
-    }
-
-    const signTokenCache = new Map();
+    }    const signTokenCache = new Map();
+    const MAX_SIGN_CACHE_SIZE = 200; // FIX #2: LRU-Limit gegen unbegrenztes Wachstum
 
     function extractUuidFromUrl(url) {
         if (!url) return null;
@@ -160,7 +161,16 @@
             orig.searchParams.set('token', tokenData.token);
             orig.searchParams.set('ex', tokenData.ex);
             const signed = orig.toString();
-            if (uuid) signTokenCache.set(uuid, { signedUrl: signed, exMs: tokenData.ex * 1000 });
+
+            if (uuid) {
+                // FIX #2: LRU - ältesten Eintrag entfernen wenn Limit überschritten
+                const exMs = (Number(tokenData.ex) || (Date.now()/1000 + 3600)) * 1000;
+                signTokenCache.set(uuid, { signedUrl: signed, exMs });
+                if (signTokenCache.size > MAX_SIGN_CACHE_SIZE) {
+                    const firstKey = signTokenCache.keys().next().value;
+                    signTokenCache.delete(firstKey);
+                }
+            }
             return signed;
         } catch (err) {
             return null;
@@ -214,6 +224,9 @@
     // ==========================================
     // 5. CORE SORT & FILTER LOGIC
     // ==========================================
+    // FIX #1: Intl.Collator für 5-10x schnelleren Name-Sort bei großen Galerien
+    const nameCollator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+
     function parseSize(sizeText) {
         if (!sizeText) return 0;
         let value = 0;
@@ -327,7 +340,7 @@
             const dir = sortDirections[currentSort] === "desc" ? -1 : 1;
             if (currentSort === "size") return (a.size - b.size) * dir;
             if (currentSort === "date") return (a.date - b.date) * dir;
-            if (currentSort === "name") return a.sortName.localeCompare(b.sortName) * dir;
+            if (currentSort === "name") return nameCollator.compare(a.sortName, b.sortName) * dir; // FIX #1
             return 0;
         });
 
@@ -336,9 +349,12 @@
         if (table) table.innerHTML = '';
         renderNextBatch(60);
 
+        // FIX #3: Saubere Button-Beschriftung mit Pfeil — robust gegen beliebigen button.textContent
         ['size', 'date', 'name'].forEach(key => {
             const btn = document.querySelector(`.btn${key.charAt(0).toUpperCase() + key.slice(1)}`);
-            if (btn) btn.innerHTML = btn.textContent.replace(/Date|Name|Size/, key.charAt(0).toUpperCase() + key.slice(1)) + (currentSort === key ? getArrowSVG(sortDirections[key]) : '');
+            if (!btn) return;
+            const label = key.charAt(0).toUpperCase() + key.slice(1);
+            btn.innerHTML = label + (currentSort === key ? ' ' + getArrowSVG(sortDirections[key]) : '');
         });
         document.querySelectorAll(".filterBtn").forEach(btn => btn.classList.toggle("current", btn.dataset.filter === currentFilter));
     }
@@ -368,7 +384,16 @@
     // ==========================================
     // 6. GALLERY CAROUSEL SYSTEM
     // ==========================================
-    let carouselState = { isOpen: false, currentIndex: 0, items: [], isLoading: false, preloadCount: parseInt(localStorage.getItem('bunkr_preload_count') ?? '3', 10), preloadCache: new Map(), loadAbortController: null };
+    let carouselState = {
+        isOpen: false,
+        currentIndex: 0,
+        items: [],
+        isLoading: false,
+        preloadCount: parseInt(localStorage.getItem('bunkr_preload_count') ?? '3', 10),
+        preloadCache: new Map(),
+        loadAbortController: null,
+        preloadAbortController: null // FIX #2: separater Controller für Preloads
+    };
 
     // --- CAROUSEL HELPER FUNCTIONS ---
     function nextImage() {
@@ -386,6 +411,11 @@
         carouselState.isOpen = false;
         document.getElementById('carousel-wrapper').classList.remove('active');
         carouselState.preloadCache.clear();
+        // FIX #2: laufende Preload-Fetches abbrechen, damit kein Bandbreiten-Leak entsteht
+        if (carouselState.preloadAbortController) {
+            carouselState.preloadAbortController.abort();
+            carouselState.preloadAbortController = null;
+        }
     }
     function downloadImage() {
         let url = carouselState.items[carouselState.currentIndex]?.downloadUrl;
@@ -494,6 +524,11 @@
         }
     }
     function preloadImagesAround(centerIndex) {
+        // FIX #2: alte Preload-Fetches abbrechen, damit sie nach closeCarousel nicht weiterlaufen
+        if (carouselState.preloadAbortController) carouselState.preloadAbortController.abort();
+        const controller = new AbortController();
+        carouselState.preloadAbortController = controller;
+
         let isPreloadingAny = false;
         for (let i = 1; i <= carouselState.preloadCount; i++) {
             const idx = centerIndex + i;
@@ -502,21 +537,23 @@
                 carouselState.preloadCache.set(idx, { url: null, pending: true });
                 togglePreloadDot(true);
 
-                fetch(carouselState.items[idx].pageUrl).then(r => r.text()).then(async html => {
+                fetch(carouselState.items[idx].pageUrl, { signal: controller.signal }).then(r => r.text()).then(async html => {
+                    if (!carouselState.isOpen || controller.signal.aborted) return;
                     const doc = new DOMParser().parseFromString(html, 'text/html');
                     const base = doc.createElement('base'); base.href = carouselState.items[idx].pageUrl; doc.head.prepend(base);
                     const hiResSrc = await extractHiResUrl(html, doc, carouselState.items[idx].pageUrl);
-                    if(hiResSrc) {
+                    if (hiResSrc && !controller.signal.aborted) {
                         const img = new Image();
                         img.onload = () => {
+                            if (controller.signal.aborted) return;
                             carouselState.preloadCache.set(idx, { url: hiResSrc, pending: false });
                             togglePreloadDot(false);
                         };
                         img.src = hiResSrc;
-                    } else {
+                    } else if (!controller.signal.aborted) {
                         togglePreloadDot(false);
                     }
-                }).catch(() => togglePreloadDot(false));
+                }).catch(() => { if (!controller.signal.aborted) togglePreloadDot(false); });
             }
         }
     }
@@ -549,7 +586,7 @@
                         </div>
                         <div class="carousel-preload-setting">
                             <label>Format:</label>
-                            <button id="carousel-unit-toggle" style="background: rgba(167, 139, 250, 0.15); border: 1px solid rgba(167, 139, 250, 0.4); color: #c4b5fd; border-radius: 4px; padding: 2px 6px; cursor: pointer; font-family: monospace; font-size: 11px;">${localStorage.getItem('bunkr_unit_system') || 'IEC'}</button>
+                            <button id="carousel-unit-toggle" style="background: rgba(167, 139, 250, 0.15); border: 1px solid rgba(167, 139, 250, 0.4); color: #c4b5fd; border-radius: 4px; padding: 2px 6px; cursor: pointer; font-family: monospace; font-size: 11px;">${currentUnitSystem}</button>
                         </div>
                         <button class="carousel-download-btn" id="carousel-dl-btn">⬇ Download</button>
                     </div>
@@ -576,10 +613,9 @@
             if (carouselState.isOpen) preloadImagesAround(carouselState.currentIndex);
         });
         document.getElementById('carousel-unit-toggle').addEventListener('click', (e) => {
-            const current = localStorage.getItem('bunkr_unit_system') || 'IEC';
-            const next = current === 'IEC' ? 'SI' : 'IEC';
-            localStorage.setItem('bunkr_unit_system', next);
-            e.target.textContent = next;
+            currentUnitSystem = currentUnitSystem === 'IEC' ? 'SI' : 'IEC';
+            localStorage.setItem('bunkr_unit_system', currentUnitSystem);
+            e.target.textContent = currentUnitSystem;
             // Aktualisiert die Anzeige des aktuellen Bildes sofort
             const wrapper = document.getElementById('carousel-wrapper');
             wrapper.querySelector('.carousel-filesize').textContent = 'Größe: ' + formatBytes(carouselState.items[carouselState.currentIndex].size);
@@ -677,7 +713,7 @@
                                             name: hiRes.split('/').pop().split('?')[0] || 'bunkr_image.jpg',
                                             saveAs: false
                                         });
-                                        closeFastView();
+                                        setTimeout(() => closeFastView(), 200);
                                     };
 
                                     zoomOverlay.appendChild(currentZoomed);
@@ -725,7 +761,17 @@
                     b.addEventListener("click", () => { currentFilter = f; prepareItems(); }); btnC.appendChild(b);
                 });
                 const sInput = document.createElement("input"); sInput.placeholder = "MB ( min - max )"; sInput.style = "background:#222; color:white; border:1px solid #444; border-radius:4px; padding:0 3px; width:120px; height:32px;";
-                sInput.addEventListener("input", (e) => { const r = parseSizeFilter(e.target.value); sizeFilterMin = r.min; sizeFilterMax = r.max; prepareItems(); });
+                // FIX #1: Size-Filter debounced (250ms) - verhindert Re-Sort bei jedem Tastendruck
+                let sizeFilterDebounce;
+                sInput.addEventListener("input", (e) => {
+                    clearTimeout(sizeFilterDebounce);
+                    sizeFilterDebounce = setTimeout(() => {
+                        const r = parseSizeFilter(e.target.value);
+                        sizeFilterMin = r.min;
+                        sizeFilterMax = r.max;
+                        prepareItems();
+                    }, 250);
+                });
                 const rBtn = document.createElement("button"); rBtn.innerHTML = "↻ Scan Neu"; rBtn.style = "background:#ef4444; color:white; border:none; padding:5px 10px; border-radius:4px; cursor:pointer; font-weight:bold; margin-left:auto;";
                 rBtn.addEventListener("click", async () => { if(confirm("Cache löschen?")) { await clearCache(CACHE_KEY); location.reload(); } });
 

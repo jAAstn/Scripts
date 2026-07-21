@@ -1,0 +1,3 @@
+@echo off
+echo Starte Build-Prozess...
+node build.js

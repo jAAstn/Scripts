@@ -11,6 +11,7 @@
 // @include     *://i.redd.it/*
 // @include     *://*reddit.com/*
 // @exclude     *://*instagram.com/*
+// @tag         Eigene Scripts
 // @grant       GM.download
 // @grant       GM.xmlHttpRequest
 // @connect     *

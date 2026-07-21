@@ -1,0 +1,12 @@
+// ==UserScript==
+// @name          Scroll & Volume Control mit UI + Video Fullscreen M4 (v12 refactor)
+// @name:de       Ultimate Video UX
+// @version       12.0.0
+// @description   Scroll im Fullscreen springt im Video vor/zurück oder ändert Lautstärke. Universeller Auto-Scroll scrollt Videos beim Laden in den sichtbaren Bereich.
+// @description:de   Intelligente Fullscreen-Steuerung mit Maus-4 Support, interaktivem Lautstärke/Seek-HUD und automatischem Video-Fokus.
+// @author        Ich / Gemini Pro 3.1 / Claude / DeepSeek
+// @match         *://*/*
+// @icon          https://i.imgur.com/Jf2wKMr.png
+// @grant         unsafeWindow
+// @run-at        document-start
+// ==/UserScript==
