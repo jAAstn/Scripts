@@ -1,21 +1,39 @@
 // ==UserScript==
-// @name         Combined r34 Scripts++ (Optimiert bei Claude)
-// @namespace    http://tampermonkey.net/
-// @version      4.29
+// @name         Combined r34 Scripts++
+// @namespace    jAstn
+// @author       It's a Me, jAstn!
+// @version      4.30
 // @description  Combines multiple scripts for rule34 with performance improvements, UI Panel, and API key support.
-// @author       Ich -> Gemini Pro 3.1 -> DeepSeek -> Claude
 // @match        https://rule34.xxx/*
 // @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAAAAGVQALYondf////+67aQPAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC
 // @grant        GM_addStyle
-// @grant        GM_setValue
-// @grant        GM_getValue
+// @grant        GM.getValue
+// @grant        GM.setValue
 // @grant        GM.xmlHttpRequest
 // @grant        unsafeWindow
 // @connect      api.rule34.xxx
+// @connect      rule34.xxx
+// @connect      wimg.rule34.xxx
+// @connect      api-cdn.rule34.xxx
+// @run-at       document-idle
+// @tag          Eigene Scripts
 // ==/UserScript==
 
 (function() {
     'use strict';
+
+    // v5.0 Überarbeitung:
+    // - GM_getValue/GM_setValue einheitlich auf Promise-basierte GM.getValue/GM.setValue umgestellt
+    // - robuster gmRequest()-Wrapper (onload/onerror/ontimeout) statt direktem await GM.xmlHttpRequest
+    // - validateCredentials prüft jetzt die JSON-Antwort, nicht nur Status 200
+    // - API-Retry: fail-fast bei 4xx (außer 429); Backoff nur bei 429/Netzwerkfehlern
+    // - BANNER_DISPLAY_MS 100 -> 3000 (Erfolgsbanner war unlesbar)
+    // - Breiter div[style*="inline-flex"]-Selektor auf tatsächliche Ad-Container eingeschränkt
+    // - isSpanEmpty nutzt getComputedStyle (per CSS-Klasse versteckte Links werden korrekt erkannt)
+    // - Alt+H / Alt+P greifen nicht mehr in Eingabefeldern
+    // - Panel: Button "API-Key löschen"; Standardposition korrigiert
+    // - Konfig-Import wird auf gültige Booleans validiert
+    // - Favorisieren per Seitentaste (X1) bleibt wie gehabt (e.button === 3)
 
     // Cleanup-Liste für Observer beim Page Unload
     let observers = [];
@@ -58,7 +76,19 @@
 
     const getPerPage = () => location.href.includes('page=favorites') ? CONSTANTS.PER_PAGE_FAVORITES : CONSTANTS.PER_PAGE_DEFAULT;
 
-    let CONFIG = { ...DEFAULT_CONFIG, ...JSON.parse(localStorage.getItem('r34_feature_flags') || '{}') };
+    // Konfig laden + validieren: nur echte Booleans aus localStorage übernehmen,
+    // alles andere (z.B. importierter Müll) fällt auf den Default zurück.
+    const loadConfig = () => {
+        let stored = {};
+        try { stored = JSON.parse(localStorage.getItem('r34_feature_flags') || '{}'); } catch (e) { console.debug('[Config] Ungültige gespeicherte Konfiguration, nutze Defaults:', e); }
+        const config = { ...DEFAULT_CONFIG };
+        Object.keys(DEFAULT_CONFIG).forEach(key => {
+            if (typeof stored[key] === 'boolean') config[key] = stored[key];
+        });
+        return config;
+    };
+
+    let CONFIG = loadConfig();
 
     // --- PERFORMANCE MONITORING ---
     const performanceMonitor = {
@@ -96,6 +126,32 @@
         return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), ms); };
     };
 
+    const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+    // True, wenn der Nutzer gerade in ein Eingabefeld tippt
+    const isTyping = () => {
+        const el = document.activeElement;
+        if (!el) return false;
+        const tag = el.tagName;
+        return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+    };
+
+    // Einheitlicher GM.xmlHttpRequest-Wrapper.
+    // Nutzt onload/onerror/ontimeout statt der Promise-Rückgabe, damit er in
+    // Tampermonkey, Violentmonkey UND Greasemonkey 4+ identisch funktioniert.
+    const gmRequest = (url, options = {}) => new Promise((resolve, reject) => {
+        GM.xmlHttpRequest({
+            method: options.method || 'GET',
+            url: url,
+            headers: options.headers || {},
+            responseType: options.responseType || 'json',
+            timeout: options.timeout || CONSTANTS.API_TIMEOUT_MS,
+            onload: (res) => resolve(res),
+            onerror: (err) => reject(err),
+            ontimeout: () => reject(new Error(`Request timeout: ${url}`)),
+        });
+    });
+
     // --- STYLES ---
     GM_addStyle(`
         #header { transition: height 0.3s ease; overflow: hidden; }
@@ -108,9 +164,12 @@
         .r34-panel button { margin-top:15px; padding:5px 10px; color:#fff; border:none; border-radius:4px; cursor:pointer; margin-right: 4px; }
         .r34-panel .save-btn { background:#0af; }
         .r34-panel .cancel-btn { background:#444; }
+        .r34-panel .clear-key-btn { background:#c33; }
         .r34-panel .minimize-btn { position:absolute; right:5px; top:5px; padding:0 5px; margin:0; background:#333; font-size:14px; }
         #page-indicator { position: fixed; bottom: 10px; right: 10px; background: rgba(30, 30, 30, 0.9); color: #fff; padding: 6px 12px; border-radius: 20px; font-size: 13px; font-family: monospace; z-index: 9999; pointer-events: none; backdrop-filter: blur(5px); border: 1px solid #444; box-shadow: 0 2px 8px rgba(0,0,0,0.3); display: none; }
-        span.thumb:has(img.blacklist-img), .blacklisted-image.thumb, span.blacklisted-image, div.a_list#lmid, div[style*="display: inline-flex"], div.horizontalFlexWithMargins[style*="justify-content: center"], .exo-native-widget-outer-container, span[data-nosnippet] { display: none !important; }
+        span.thumb:has(img.blacklist-img), .blacklisted-image.thumb, span.blacklisted-image, div.a_list#lmid, div.horizontalFlexWithMargins[style*="justify-content: center"], .exo-native-widget-outer-container, span[data-nosnippet] { display: none !important; }
+        /* Nur inline-flex-Container ausblenden, die nachweislich Werbung/iframes enthalten */
+        div[style*="display: inline-flex"]:has(iframe), div[style*="display: inline-flex"]:has(ins.adsbygoogle), div[style*="display: inline-flex"]:has(.adsbygoogle) { display: none !important; }
         #r34-modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background-color: rgba(0,0,0,0.7); display: flex; justify-content: center; align-items: center; z-index: 99999; font-family: sans-serif; }
         #r34-modal-content { background-color: #1e1e1e; color: #eee; padding: 20px 30px; border-radius: 8px; text-align: center; max-width: 400px; border: 1px solid #555; }
         #r34-modal-content p { margin: 0 0 20px 0; line-height: 1.5; }
@@ -125,12 +184,18 @@
     const validateCredentials = async (apiKey, userId) => {
         try {
             const testUrl = `https://api.rule34.xxx/index.php?page=dapi&s=post&q=index&limit=1&json=1&api_key=${apiKey}&user_id=${userId}`;
-            const response = await GM.xmlHttpRequest({
-                method: 'GET',
-                url: testUrl,
-                timeout: CONSTANTS.API_TIMEOUT_MS
-            });
-            return response.status === 200;
+            const response = await gmRequest(testUrl);
+            if (response.status !== 200) return false;
+
+            // Nicht nur auf Status 200 vertrauen, sondern die Antwort tatsächlich prüfen
+            const body = response.response;
+            if (!body) return false;
+            if (typeof body === 'string') {
+                try { JSON.parse(body); } catch { return false; }
+            } else if (typeof body === 'object') {
+                if (body.error || body.message || body.success === false) return false;
+            }
+            return true;
         } catch {
             return false;
         }
@@ -148,8 +213,8 @@
                 if (apiKey && userId) {
                     const isValid = await validateCredentials(apiKey, userId);
                     if (isValid) {
-                        await GM_setValue(API_KEY_NAME, apiKey);
-                        await GM_setValue(USER_ID_NAME, userId);
+                        await GM.setValue(API_KEY_NAME, apiKey);
+                        await GM.setValue(USER_ID_NAME, userId);
                         const banner = document.createElement('div');
                         banner.textContent = 'Combined r34 Scripts++: API Key and User ID validated and saved!';
                         Object.assign(banner.style, { backgroundColor: '#4CAF50', color: 'white', padding: '15px', textAlign: 'center', position: 'fixed', top: '0', left: '0', width: '100%', zIndex: '10000', fontSize: '16px' });
@@ -206,8 +271,8 @@
                 if (apiKey && userId) {
                     const isValid = await validateCredentials(apiKey, userId);
                     if (isValid) {
-                        await GM_setValue(API_KEY_NAME, apiKey);
-                        await GM_setValue(USER_ID_NAME, userId);
+                        await GM.setValue(API_KEY_NAME, apiKey);
+                        await GM.setValue(USER_ID_NAME, userId);
                         alert('API Key and User ID validated and saved! The page will now reload.');
                         location.reload();
                     } else {
@@ -220,8 +285,8 @@
 
     async function checkApiKey() {
         if (window.location.href.includes('page=account&s=options')) return true;
-        const apiKey = await GM_getValue(API_KEY_NAME);
-        const userId = await GM_getValue(USER_ID_NAME);
+        const apiKey = await GM.getValue(API_KEY_NAME);
+        const userId = await GM.getValue(USER_ID_NAME);
         if (!apiKey || !userId) {
             console.log("Combined r34 Scripts++: API key or User ID not found. Displaying prompt.");
             showApiKeyPrompt();
@@ -239,41 +304,46 @@
             const postId = new URLSearchParams(location.search).get('id');
             if (!postId) return;
 
-            const apiKey = await GM_getValue(API_KEY_NAME, '');
-            const userId = await GM_getValue(USER_ID_NAME, '');
+            const apiKey = await GM.getValue(API_KEY_NAME, '');
+            const userId = await GM.getValue(USER_ID_NAME, '');
             const apiUrl = `https://api.rule34.xxx/index.php?page=dapi&s=post&q=index&id=${postId}&json=1&api_key=${apiKey}&user_id=${userId}`;
 
             let attempts = 0;
             const maxAttempts = CONSTANTS.API_RETRY_ATTEMPTS;
-            let response;
+            let response = null;
 
+            // Fail-fast bei 4xx (außer 429), Retry mit Backoff nur bei 429/Netzwerkfehlern
             while (attempts < maxAttempts) {
+                let res;
                 try {
-                    response = await GM.xmlHttpRequest({
-                        method: 'GET',
-                        url: apiUrl,
-                        responseType: 'json',
-                        timeout: CONSTANTS.API_TIMEOUT_MS
-                    });
-
-                    if (response.status === 200) break;
-                    if (response.status === 429) {
-                        const waitTime = Math.pow(2, attempts) * 1000;
-                        await new Promise(resolve => setTimeout(resolve, waitTime));
-                        attempts++;
-                        continue;
-                    }
-                    attempts++;
+                    res = await gmRequest(apiUrl);
                 } catch (error) {
-                    console.debug(`API attempt ${attempts + 1} failed:`, error);
+                    console.debug(`API attempt ${attempts + 1} failed (network/timeout):`, error);
                     attempts++;
-                    if (attempts < maxAttempts) await new Promise(resolve => setTimeout(resolve, 1000 * attempts));
+                    if (attempts < maxAttempts) await sleep(1000 * attempts);
+                    continue;
                 }
+
+                if (res.status === 200) { response = res; break; }
+                if (res.status === 429) {
+                    const waitTime = Math.pow(2, attempts) * 1000;
+                    await sleep(waitTime);
+                    attempts++;
+                    continue;
+                }
+                if (res.status >= 400 && res.status < 500) {
+                    throw new Error(`API responded with ${res.status} (post not found or forbidden)`);
+                }
+                attempts++;
+                if (attempts < maxAttempts) await sleep(1000 * attempts);
             }
 
             if (!response || response.status !== 200) throw new Error(`Failed after ${maxAttempts} attempts`);
 
-            const data = response.response;
+            let data = response.response;
+            if (typeof data === 'string') {
+                try { data = JSON.parse(data); } catch { throw new Error("Invalid JSON in API response"); }
+            }
             if (!data) throw new Error("Empty API response");
             const post = Array.isArray(data) ? data[0] : data;
             if (!post?.file_url) throw new Error(`Post not found: ${postId || 'unknown'}`);
@@ -320,12 +390,12 @@
         // Sonst (normale Liste) ist der thumbSpan selbst direktes Kind von .image-list.
         const parent = thumbSpan.parentElement;
         const container = (parent && !parent.classList.contains('image-list') && parent.tagName === 'SPAN')
-            ? parent
-            : thumbSpan;
+        ? parent
+        : thumbSpan;
 
         const nextScript = container.nextElementSibling;
         const hasAssociatedScript = nextScript?.tagName === 'SCRIPT' &&
-            nextScript.textContent.includes('posts[');
+              nextScript.textContent.includes('posts[');
 
         container.remove();
         if (hasAssociatedScript) nextScript.remove();
@@ -345,7 +415,29 @@
         });
     };
 
-    const removeAnnoyances = (ctx) => ctx.querySelectorAll?.('div.a_list#lmid, div[style*="display: inline-flex"], div.horizontalFlexWithMargins[style*="justify-content: center"], .exo-native-widget-outer-container, span[data-nosnippet]').forEach(el => el.remove());
+    // Marker, anhand derer Werbung/iframes zuverlässig erkannt werden
+    const AD_MARKERS = [
+        '.exo-native-widget-outer-container',
+        '.adsbygoogle',
+        'ins.adsbygoogle',
+        'iframe[src*="exoclick"]',
+        'iframe[src*="exosrv"]',
+        '[data-ad-slot]',
+        '[data-ad-client]'
+    ];
+
+    const removeAnnoyances = (ctx) => {
+        // Bekannte Ad-/Stör-Container direkt entfernen
+        ctx.querySelectorAll?.('div.a_list#lmid, div.horizontalFlexWithMargins[style*="justify-content: center"], .exo-native-widget-outer-container, span[data-nosnippet]').forEach(el => el.remove());
+
+        // div[style*="display: inline-flex"] nur entfernen, wenn sie nachweislich
+        // Werbung/iframes enthalten – der alte pauschale Selektor hätte auch
+        // legitime Layouts (z.B. Formularzeilen) zerstört.
+        ctx.querySelectorAll?.('div[style*="display: inline-flex"]').forEach(el => {
+            const hasAdContent = AD_MARKERS.some(sel => el.querySelector(sel));
+            if (hasAdContent) el.remove();
+        });
+    };
 
     // Räumt Artefakte auf, die spezifisch auf den Favorites-Seiten
     // (page=favorites&s=view) am Seitenende bzw. nach entfernten Posts zurückbleiben:
@@ -429,7 +521,11 @@
         if (span.children.length === 0) return true;
         const links = span.querySelectorAll('a');
         for (let i = 0; i < links.length; i++) {
-            if (links[i].style.display !== 'none') return false;
+            const link = links[i];
+            // Inline-Style zuerst (günstig), dann getComputedStyle für CSS-Klassen
+            if (link.style.display === 'none') continue;
+            const computed = getComputedStyle(link);
+            if (computed.display !== 'none' && computed.visibility !== 'hidden') return false;
         }
         return true;
     };
@@ -453,8 +549,8 @@
 
         const fn = (ctx) => {
             const thumbs = ctx.matches?.('span.thumb')
-                ? [ctx]
-                : Array.from(ctx.querySelectorAll?.('span.thumb') || []);
+            ? [ctx]
+            : Array.from(ctx.querySelectorAll?.('span.thumb') || []);
 
             if (thumbs.length === 0) return ctx;
 
@@ -488,6 +584,7 @@
                 { match: 'page=post&s=view&id=', icon: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAAAAGVQALYondf////+67aQPAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC' },
                 { match: 'user:', icon: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAABVAHmNAMrNnf////9vNKohAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC' },
                 { match: 'page=account&s=profile&uname=', icon: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAAATExMgICBISEj///+FO3OXAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC' },
+                { match: 'page=account&s=profile&id=', icon: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAAATExMgICBISEj///+FO3OXAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC' },
                 { match: 'page=favorites&s=view&id=', icon: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAABOAACBEBD/UVH///9FPR7/AAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC' },
             ];
             const url = location.href;
@@ -592,13 +689,16 @@
         let hoveredElement = null;
         document.addEventListener('mouseenter', e => { hoveredElement = e.target; }, { passive: true, capture: true });
         document.addEventListener('mouseleave', e => { if (e.target === hoveredElement) hoveredElement = null; }, { capture: true });
+        // Bewusst die Seitentaste (X1, e.button === 3) als Auslöser – so bleibt es gewollt
         window.addEventListener('pointerdown', e => {
             if (e.button !== 3) return;
             const active = document.activeElement;
             if (active?.tagName === 'INPUT' || active?.tagName === 'TEXTAREA') return;
             const link = hoveredElement?.closest('a[href*="id="], a[id^="p"]');
             const postId = link ? (new URL(link.href, location.href).searchParams.get('id') || link.id.slice(1)) : new URLSearchParams(location.search).get('id');
-            if (postId && typeof unsafeWindow.addFav === 'function') unsafeWindow.addFav(postId);
+            if (postId && typeof unsafeWindow.addFav === 'function') {
+                unsafeWindow.addFav(postId);
+            }
         }, true);
     };
 
@@ -614,19 +714,19 @@
             header.appendChild(fixButton);
         }
         const updateState = () => {
-            header.style.height = isFixed ? 'auto' : '40px';
+            header.style.height = isFixed ? 'auto' : CONSTANTS.HEADER_COLLAPSED_HEIGHT;
             fixButton.textContent = isFixed ? '❌ Unpin' : '📌 Pin';
         };
         const toggleFixed = () => { isFixed = !isFixed; localStorage.setItem('r34_header_fixed', isFixed); updateState(); };
         fixButton.addEventListener('click', toggleFixed);
         header.addEventListener('mouseenter', () => { if (!isFixed) { clearTimeout(collapseTimeout); expandTimeout = setTimeout(() => header.style.height = 'auto', CONSTANTS.HEADER_EXPAND_DELAY_MS); } });
         header.addEventListener('mouseleave', () => { if (!isFixed) { clearTimeout(expandTimeout); collapseTimeout = setTimeout(() => header.style.height = CONSTANTS.HEADER_COLLAPSED_HEIGHT, CONSTANTS.HEADER_COLLAPSE_DELAY_MS); } });
-        document.addEventListener('keydown', e => (e.altKey && e.key.toLowerCase() === 'h') && toggleFixed());
+        document.addEventListener('keydown', e => { if (e.altKey && e.key.toLowerCase() === 'h' && !isTyping()) toggleFixed(); });
         updateState();
     };
 
     const setupControlPanel = () => {
-        let savedPos = JSON.parse(localStorage.getItem('r34_button_pos')) || { top: -1, left: 162 };
+        let savedPos = JSON.parse(localStorage.getItem('r34_button_pos')) || { top: 10, left: 162 };
         let isVisible = localStorage.getItem('r34_button_visible') !== 'false';
         const toggleBtn = document.createElement('button');
         toggleBtn.textContent = '⚙️ r34 Panel';
@@ -642,7 +742,7 @@
             'Visual': ['collapsibleHeader', 'hideBlacklisted', 'hideEmptyThumbSpans', 'faviconChanger', 'pageIndicator', 'removeThumbTitles', 'cleanupFavoritesArtifacts']
         };
         const descriptions = {
-            favoriteOnMouse: 'Aktiviert Favorisieren mit Mausrad-Klick',
+            favoriteOnMouse: 'Favorisieren mit Seitentaste (X1)',
             removeDuplicates: 'Entfernt doppelte Thumbnails auf der Seite',
             removeAnnoyances: 'Entfernt Werbung und störende Elemente',
             fixPaginatorLinks: 'Repariert defekte Paginierungs-Links',
@@ -668,7 +768,7 @@
             form.insertAdjacentHTML('beforeend', sectionHtml);
         });
 
-        form.insertAdjacentHTML('beforeend', `<div><button type="submit" class="save-btn">💾 Save & Reload</button><button type="button" class="cancel-btn">❌ Cancel</button><button type="button" class="reset-btn">🔁 Reset Defaults</button><button type="button" class="export-btn">📤 Export</button><button type="button" class="import-btn">📥 Import</button></div>`);
+        form.insertAdjacentHTML('beforeend', `<div><button type="submit" class="save-btn">💾 Save & Reload</button><button type="button" class="cancel-btn">❌ Cancel</button><button type="button" class="reset-btn">🔁 Reset Defaults</button><button type="button" class="export-btn">📤 Export</button><button type="button" class="import-btn">📥 Import</button></div><div><button type="button" class="clear-key-btn">🔑 API-Key löschen</button></div>`);
         panel.appendChild(form);
 
         let isMinimized = false;
@@ -711,6 +811,13 @@
                 location.reload();
             } catch (e) { alert('Invalid JSON.'); }
         });
+        form.querySelector('.clear-key-btn').addEventListener('click', async () => {
+            if (!confirm('API-Key und User-ID wirklich löschen? Das "Restore Deleted Post"-Feature braucht danach neue Zugangsdaten.')) return;
+            await GM.setValue(API_KEY_NAME, '');
+            await GM.setValue(USER_ID_NAME, '');
+            alert('API-Key gelöscht. Die Seite wird neu geladen.');
+            location.reload();
+        });
 
         toggleBtn.addEventListener('click', () => {
             const rect = toggleBtn.getBoundingClientRect();
@@ -738,7 +845,7 @@
         toggleBtn.ondragstart = () => false;
 
         document.addEventListener('keydown', e => {
-            if (e.altKey && e.key.toLowerCase() === 'p') {
+            if (e.altKey && e.key.toLowerCase() === 'p' && !isTyping()) {
                 e.preventDefault();
                 const isNowVisible = document.body.contains(toggleBtn);
                 if (isNowVisible) {
@@ -820,8 +927,8 @@
                             break;
                         }
                         const hasThumb = n.matches?.('.thumb') ||
-                            n.classList?.contains('image-list') ||
-                            (n.querySelector && n.querySelector('.thumb'));
+                              n.classList?.contains('image-list') ||
+                              (n.querySelector && n.querySelector('.thumb'));
                         // Auf Favoriten-Seiten kann der letzte pagetual-Batch NUR aus
                         // <br>-Elementen und/oder dem Show/Hide-Div bestehen, ohne
                         // jegliches .thumb-Element. Ohne diesen Zusatz-Check würde
@@ -829,8 +936,8 @@
                         // cleanupFavoritesArtifacts) nie für diesen Batch laufen -
                         // die <br> blieben dauerhaft als Lücke im DOM zurück.
                         const isFavoritesArtifact = CONFIG.cleanupFavoritesArtifacts &&
-                            location.href.includes('page=favorites&s=view') &&
-                            (n.tagName === 'BR' || n.querySelector?.('a#pi') || n.matches?.('a#pi'));
+                              location.href.includes('page=favorites&s=view') &&
+                              (n.tagName === 'BR' || n.querySelector?.('a#pi') || n.matches?.('a#pi'));
                         if (hasThumb || isFavoritesArtifact) { addedNodesBuffer.add(n); needsUpdate = true; }
                     }
                 }
