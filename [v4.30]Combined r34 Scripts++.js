@@ -17,23 +17,11 @@
 // @connect      api-cdn.rule34.xxx
 // @run-at       document-idle
 // @tag          Eigene Scripts
+// @noframes
 // ==/UserScript==
 
 (function() {
     'use strict';
-
-    // v5.0 Überarbeitung:
-    // - GM_getValue/GM_setValue einheitlich auf Promise-basierte GM.getValue/GM.setValue umgestellt
-    // - robuster gmRequest()-Wrapper (onload/onerror/ontimeout) statt direktem await GM.xmlHttpRequest
-    // - validateCredentials prüft jetzt die JSON-Antwort, nicht nur Status 200
-    // - API-Retry: fail-fast bei 4xx (außer 429); Backoff nur bei 429/Netzwerkfehlern
-    // - BANNER_DISPLAY_MS 100 -> 3000 (Erfolgsbanner war unlesbar)
-    // - Breiter div[style*="inline-flex"]-Selektor auf tatsächliche Ad-Container eingeschränkt
-    // - isSpanEmpty nutzt getComputedStyle (per CSS-Klasse versteckte Links werden korrekt erkannt)
-    // - Alt+H / Alt+P greifen nicht mehr in Eingabefeldern
-    // - Panel: Button "API-Key löschen"; Standardposition korrigiert
-    // - Konfig-Import wird auf gültige Booleans validiert
-    // - Favorisieren per Seitentaste (X1) bleibt wie gehabt (e.button === 3)
 
     // Cleanup-Liste für Observer beim Page Unload
     let observers = [];
