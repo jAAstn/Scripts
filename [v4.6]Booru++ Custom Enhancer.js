@@ -1,18 +1,19 @@
 // ==UserScript==
-// @name        Booru++ Custom Enhancer V4.6 (API Edition)
-// @namespace   -
-// @version     4.6
-// @icon        https://i.imgur.com/m2kIFiy.png
-// @description FastView mit direkter API-Nutzung für Source-Bilder
-// @author      jAstn
-// @match       https://rule34.xxx/*
-// @connect     api.rule34.xxx
-// @connect     rule34.xxx
-// @connect     wimg.rule34.xxx
-// @connect     api-cdn.rule34.xxx
-// @license     GPL-3.0-or-later
-// @grant       GM_addStyle
-// @grant       GM_xmlhttpRequest
+// @name         Booru++ Custom Enhancer V4.6
+// @namespace    jAstn
+// @author       It's a Me, jAstn!
+// @version      4.6
+// @icon         https://i.imgur.com/m2kIFiy.png
+// @description  FastView mit direkter API-Nutzung für Source-Bilder
+// @match        https://rule34.xxx/*
+// @connect      ule34.xxx
+// @connect      api.rule34.xxx
+// @connect      rule34.xxx
+// @connect      wimg.rule34.xxx
+// @connect      api-cdn.rule34.xxx
+// @grant        GM_addStyle
+// @grant        GM_xmlhttpRequest
+// @tag          Eigene Scripts
 // @noframes
 // ==/UserScript==
 
@@ -320,8 +321,8 @@
                     isViewerOpen = true; // Status auf "offen" setzen
 
                     // WICHTIG: Sperrt body UND html (ScrollAnywhere prüft beides explizit!)
-                    document.body.style.overflow = "hidden";
-                    document.documentElement.style.overflow = "hidden";
+                    document.body.style.overflow = "";
+                    document.documentElement.style.overflow = "";
                 }
             } catch (err) {
                 console.error("Error in openMedia:", err);

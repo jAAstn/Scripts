@@ -12,6 +12,8 @@
 // @icon         https://i.imgur.com/A4mCAUN.png
 // @run-at       document-body
 // @tag          Eigene Scripts
+// @connect      self
+// @connect      rule34.xxx
 // ==/UserScript==
 
 (function() {

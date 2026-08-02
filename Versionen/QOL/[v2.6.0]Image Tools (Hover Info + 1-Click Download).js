@@ -2,7 +2,7 @@
 // @name         Image Tools (Hover Info + 1-Click Download)
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      2.4.0
+// @version      2.6.0
 // @description  Kombiniertes Tool für Bild-Info beim Hovern und 1-Click Download. Vollständig konfigurierbar über ein dynamisches UI.
 // @match        https://rule34.xxx/*
 // @match        https://simpcity.cr/threads/*
@@ -12,7 +12,6 @@
 // @include      https://filester.*/d/*
 // @include      /^(https?:\/\/)*bunkr.*/(a|f)/.*/
 // @include      /^(https?:\/\/)*jpg[1-9].*/
-// @exclude      https://*instagram.com/*
 // @tag          Eigene Scripts
 // @grant        GM_xmlhttpRequest
 // @grant        GM_download
@@ -52,37 +51,66 @@
     // ========================================================
 
     const DEFAULT_SETTINGS = {
-        'rule34':    { hover: true,  download: true,  width: 400, height: 800 },
-        'bunkr':     { hover: true,  download: true,  width: 400, height: 600 },
-        'instagram': { hover: true,  download: false, width: 500, height: 1000 },
-        'filester':  { hover: true,  download: true,  width: 400, height: 801 },
-        'simpcity':  { hover: true,  download: true,  width: 501, height: 501 },
-        'reddit':    { hover: true,  download: true,  width: 400, height: 600 },
-        'default':   { hover: true,  download: true,  width: 400, height: 800 }
+        'rule34':    { hover: true, download: true, width: 400, height: 800 },
+        'bunkr':     { hover: true, download: true, width: 400, height: 600 },
+        'instagram': { hover: true, download: false, width: 500, height: 1000 },
+        'filester':  { hover: true, download: true, width: 400, height: 801 },
+        'simpcity':  { hover: true, download: true, width: 501, height: 501 },
+        'reddit':    { hover: true, download: true, width: 400, height: 600 },
+        'default':   { hover: true, download: true, width: 400, height: 800 }
     };
 
     let currentSettings = { hover: true, download: true, width: 400, height: 800 };
 
-    function loadRuntimeSettings() {
-        try {
-            const stored = JSON.parse(GM_getValue('imageTools_v2_config', '{}'));
-            const merged = { ...DEFAULT_SETTINGS, ...stored };
-            const currentHost = window.location.hostname;
-            let matched = false;
+    function patternToRegex(rule) {
+        const escaped = rule.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
+        return new RegExp('^' + escaped.replace(/\*/g, '.*') + '$', 'i');
+    }
 
-            for (const [domain, settings] of Object.entries(merged)) {
-                if (domain !== 'default' && currentHost.includes(domain)) {
-                    currentSettings = { ...settings };
-                    matched = true;
-                    break;
-                }
-            }
-            if (!matched) {
-                currentSettings = { ...merged.default };
-            }
-        } catch (e) {
-            currentSettings = { ...DEFAULT_SETTINGS.default };
+    function matchRule(rule, pageUrl, pageHost) {
+        // 1) Echter Regex
+        if (rule.startsWith('regex:')) {
+            try { return new RegExp(rule.slice(6), 'i').test(pageUrl); }
+            catch (e) { console.warn('[Image Tools] ungültiger Regex:', rule); return false; }
         }
+        // 2) URL-Pattern mit Wildcards
+        if (rule.includes('/') || rule.includes('*') || rule.includes('?')) {
+            return patternToRegex(rule).test(pageUrl);
+        }
+        // 3) Legacy: Hostname-Substring
+        return pageHost.includes(rule);
+    }
+
+    function getSettingsForScope() {
+        let stored = {};
+        try { stored = JSON.parse(GM_getValue('imageTools_v2_config', '{}')) || {}; } catch {}
+        const merged = { ...DEFAULT_SETTINGS, ...stored };
+        const pageUrl  = location.href;
+        const pageHost = location.hostname;
+
+        // PHASE 1 (HÖCHSTE PRIORITÄT): URL-Pattern / Regex, längste zuerst
+        const urlRules = Object.entries(merged)
+        .filter(([k]) => k !== 'default')
+        .filter(([k]) => k.startsWith('regex:') || k.includes('/') || k.includes('*') || k.includes('?'))
+        .sort((a, b) => b[0].length - a[0].length);
+        for (const [rule, settings] of urlRules) {
+            if (matchRule(rule, pageUrl, pageHost)) return { ...settings };
+        }
+
+        // PHASE 2 (FALLBACK): Legacy-Hostname
+        const hostRules = Object.entries(merged)
+        .filter(([k]) => k !== 'default')
+        .filter(([k]) => !k.startsWith('regex:') && !k.includes('/') && !k.includes('*') && !k.includes('?'));
+        for (const [rule, settings] of hostRules) {
+            if (matchRule(rule, pageUrl, pageHost)) return { ...settings };
+        }
+
+        return { ...merged.default };
+    }
+
+    function loadRuntimeSettings() {
+        try { currentSettings = getSettingsForScope(); }
+        catch (e) { currentSettings = { ...DEFAULT_SETTINGS.default }; }
     }
 
     loadRuntimeSettings();
@@ -744,27 +772,18 @@
     }
 
     document.body.addEventListener('click', async (e) => {
-        if (!currentSettings.download || e.target.nodeName !== 'IMG') return;
-
+        if (e.target.nodeName !== 'IMG') return;
+        const active = getSettingsForScope();   // Page-URL, frisch bei jedem Klick
+        if (!active.download) return;
         const imgEl = e.target;
         const url = new URL(imgEl.src, location.origin);
-
         const name = readFilenameFromURL(url) ?? await queryFilename(url);
         if (!name) return;
-
         const origOpacity = imgEl.style.opacity;
-
-        // NEUE LOGIK: Alle Bilder (unabhängig von der Größe oder Domain)
-        // werden über die normale GM_download Methode heruntergeladen.
         imgEl.style.opacity = '1';
-        try {
-            await gmDownload(url, name);
-        } catch (err) {
-            // Fehler wird nur geloggt, aber nicht doppelt heruntergeladen!
-            // console.warn('[Image Tools] GM_download Meldung (meist harmlos):', err);
-        } finally {
-            imgEl.style.opacity = origOpacity;
-        }
+        try { await gmDownload(url, name); }
+        catch (err) {}
+        finally { imgEl.style.opacity = origOpacity; }
     });
 
 })();
