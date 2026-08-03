@@ -1,14 +1,15 @@
 // ==UserScript==
-// @name         Rule34 Favorites Search
-// @version      3.0
+// @name         Rule34 Favorites Search++
+// @namespace    jAstn
+// @author       It's a Me, jAstn!
+// @version      4.1
 // @description  Adds a search bar to the Favorites page
-// @author       Librake
 // @match        https://rule34.xxx/index.php?page=post&s=list*
 // @match        https://rule34.xxx/index.php?page=post&s=view&id=*
 // @match        https://rule34.xxx/index.php?page=favorites&s=view&id=*
 // @icon         https://i.imgur.com/CgJD0Mx.png
+// @tag          Eigene Scripts
 // @grant        unsafeWindow
-// @license      MIT
 // @noframes
 // ==/UserScript==
 
@@ -36,11 +37,8 @@
     let useBlacklist     = false;   // dauerhaft aktiv
     let borderFavs       = true;
 
-    let currentResults   = [];
-    let currentPage      = 1;
-    let imagesPerPage    = 50;
-    let modalEscListenerBound = false;
-    let activeModalResizeHandler = null;
+    let searchTerm       = '';
+    let searchInput      = null;
     let queueSaveTimeout = null;
     let removalQueueCache = new Set();
     let additionalQueueCache = new Set();
@@ -50,7 +48,8 @@
     let searchButton = null;
     const DB_NAME = 'R34FavDB';
     const STORE_NAME = 'favoritesStore';
-    const CACHE_VERSION = 2;
+    const CACHE_VERSION = 3;
+    let indexedDbImagesPromise = null;
 
     // ── PageType ──────────────────────────────────────────────────────────────
     const PageType = {
@@ -101,44 +100,61 @@
 
     function getImageId(image) {
         if (!image) return null;
-        if (image.id !== undefined && image.id !== null) return String(image.id);
-        const link = typeof image.link === 'string' ? image.link : image.closest?.('a[href]')?.href;
-        return getPostIdFromLink(link) || getThumbImgId(image);
+
+        const link = typeof image.link === 'string'
+        ? image.link
+        : image.closest?.('a[href]')?.href;
+        const linkedId = getPostIdFromLink(link);
+        if (linkedId) return String(linkedId);
+
+        // Cached entries already have their post ID as a plain data property.
+        if (!image.closest && image.id !== undefined && image.id !== null) {
+            const cachedId = String(image.id);
+            if (/^\d+$/.test(cachedId)) return cachedId;
+        }
+
+        return getThumbImgId(image);
     }
 
     function getThumbImgId(img) {
-        const link = img?.closest('a[href]');
+        const link = img?.closest?.('a[href]');
         const postId = getPostIdFromLink(link?.href);
-        if (postId) return postId;
+        if (postId) return String(postId);
 
         // Fallback für alte/ungewöhnliche Markup-Strukturen ohne Post-Link.
+        // Nur eine rein numerische ID akzeptieren; Query-Strings wie `v=...`
+        // dürfen nicht als Post-ID in den Cache gelangen.
         const legacyId = img?.src?.split('?')[1];
-        return legacyId || null;
-    }
-
-    function getStorageUserId() {
-        if (userId !== undefined && userId !== null) return String(userId);
-        const activeUserId = localStorage.getItem('activeUserId');
-        if (!activeUserId || activeUserId === 'undefined') return 'unknown';
-        try {
-            return String(JSON.parse(activeUserId));
-        } catch (e) {
-            return 'unknown';
-        }
-    }
-
-    function getScopedKey(key) {
-        return `${key}:${getStorageUserId()}`;
+        return /^\d+$/.test(legacyId || '') ? legacyId : null;
     }
 
     function getStoredQueue(key) {
+        const value = parseStoredJson(localStorage.getItem(key), []);
+        return Array.isArray(value) ? value : [];
+    }
+
+    function parseStoredJson(value, fallback) {
+        if (!value || value === 'undefined') return fallback;
         try {
-            const value = JSON.parse(localStorage.getItem(getScopedKey(key)) || '[]');
-            return Array.isArray(value) ? value : [];
+            return JSON.parse(value);
         } catch (e) {
-            console.warn(`Ungültige Queue-Daten für ${key}; Queue wird ignoriert.`, e);
-            return [];
+            return fallback;
         }
+    }
+
+    function parseFavoriteCount(value) {
+        const digits = String(value ?? '').replace(/[^0-9]/g, '');
+        if (!digits) return null;
+        const count = Number(digits);
+        return Number.isSafeInteger(count) && count >= 0 ? count : null;
+    }
+
+    function normalizeCacheImages(payload) {
+        if (Array.isArray(payload)) return payload.filter(image => image && image.id);
+        if (!payload || typeof payload !== 'object' || !Array.isArray(payload.images)) return [];
+        const version = Number(payload.version);
+        if (Number.isFinite(version) && version > CACHE_VERSION) return [];
+        return payload.images.filter(image => image && image.id);
     }
 
     function getCookieValue(name) {
@@ -146,52 +162,21 @@
         return match ? match[2] : null;
     }
 
-    function cropCurrentPage(arr, page, perPage) {
-        const start = (page - 1) * perPage;
-        return arr.slice(start, start + perPage);
-    }
-
-    function handleModalEscape(event) {
-        if (event.key === 'Escape' && document.getElementById('resultContainer')) {
-            localStorage.setItem(getScopedKey('fromBack'), JSON.stringify(true));
-            location.reload();
-        }
-    }
 
     // ── IndexedDB ──────────────────────────────────────────────────────────
     function loadSavedData() {
         const savedborderFavs = localStorage.getItem('borderFavs');
-        borderFavs = savedborderFavs ? JSON.parse(savedborderFavs) : true;
+        borderFavs = parseStoredJson(savedborderFavs, true);
 
-        const fromBackKey = getScopedKey('fromBack');
-        const savedFromBack = localStorage.getItem(fromBackKey);
-        fromBack = savedFromBack ? JSON.parse(savedFromBack) : false;
-        localStorage.removeItem(fromBackKey);
+        fromBack = parseStoredJson(localStorage.getItem('fromBack'), false);
+        localStorage.removeItem('fromBack');
 
-        const savedPrevFavCount = localStorage.getItem(getScopedKey('prevFavCount'));
-        prevFavCount = (savedPrevFavCount && savedPrevFavCount !== 'undefined')
-            ? JSON.parse(savedPrevFavCount) : 0;
+        prevFavCount = parseStoredJson(localStorage.getItem('prevFavCount'), 0);
 
         prevUserId = loadSavedUserId();
-        migrateLegacyQueues();
     }
     function loadSavedUserId() {
-        const saved = localStorage.getItem('activeUserId') || localStorage.getItem('userId');
-        return (saved && saved !== 'undefined') ? JSON.parse(saved) : null;
-    }
-
-    function migrateLegacyQueues() {
-        const activeId = getStorageUserId();
-        const legacyUserId = loadSavedUserId();
-        if (!legacyUserId || String(legacyUserId) !== activeId) return;
-
-        ['removalQueue', 'additionalQueue'].forEach(queueName => {
-            const scopedKey = getScopedKey(queueName);
-            if (localStorage.getItem(scopedKey) || !localStorage.getItem(queueName)) return;
-            const stored = getStoredQueue(queueName);
-            localStorage.setItem(scopedKey, JSON.stringify(stored));
-            localStorage.removeItem(queueName);
-        });
+        return parseStoredJson(localStorage.getItem('userId'), null);
     }
 
     // ── IndexedDB Wrapper ─────────────────────────────────────────────────────
@@ -213,9 +198,10 @@
         return new Promise((resolve, reject) => {
             const tx = db.transaction(STORE_NAME, 'readwrite');
             const store = tx.objectStore(STORE_NAME);
-            const request = store.put(val, key);
-            request.onsuccess = () => resolve();
-            request.onerror = () => reject(request.error);
+            store.put(val, key);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error || new Error('IndexedDB transaction failed'));
+            tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
         });
     }
     async function idbGet(key) {
@@ -231,24 +217,29 @@
 
     async function loadAllImagesFromIndexedDB(callback) {
         try {
-            const scopedKey = getScopedKey('allImagesPayload');
-            let payload = await idbGet(scopedKey);
+            // Ein globaler Cache-Key wie in v3.0/v3.6. Der Cache wird nicht
+            // nach userId aufgeteilt und bleibt dadurch mit den alten Versionen
+            // kompatibel.
+            if (!indexedDbImagesPromise) {
+                indexedDbImagesPromise = (async () => {
+                    const payload = await idbGet('allImagesPayload');
+                    if (!payload) return [];
 
-            // Einmalige, sichere Migration des alten globalen Caches. Nur ein
-            // Payload mit passender userId darf in den neuen Bereich wandern.
-            if (!payload) {
-                const legacyPayload = await idbGet('allImagesPayload');
-                if (legacyPayload && String(legacyPayload.userId) === getStorageUserId()) {
-                    payload = legacyPayload;
-                    await idbSet(scopedKey, payload);
-                }
+                    const normalizedImages = normalizeCacheImages(payload);
+                    if (!normalizedImages.length && payload.images?.length) return [];
+
+                    if (!Array.isArray(payload) && Number(payload.version) !== CACHE_VERSION) {
+                        await idbSet('allImagesPayload', {
+                            ...payload,
+                            version: CACHE_VERSION,
+                            images: normalizedImages
+                        });
+                    }
+                    return normalizedImages;
+                })();
             }
 
-            if (!payload || !payload.images || String(payload.userId) !== getStorageUserId()) {
-                callback([]);
-                return;
-            }
-            callback(Array.isArray(payload) ? payload : payload.images);
+            callback(await indexedDbImagesPromise);
         } catch (e) {
             console.error("Fehler beim Laden (IDB):", e);
             callback([]);
@@ -285,7 +276,7 @@
         };
 
         try {
-            await idbSet(getScopedKey('allImagesPayload'), payload);
+            await idbSet('allImagesPayload', payload);
         } catch (e) {
             console.error('Speichern in IndexedDB fehlgeschlagen:', e);
             throw e;
@@ -300,7 +291,7 @@
     }
     function clearRemovalQueue() {
         removalQueueCache.clear();
-        localStorage.removeItem(getScopedKey('removalQueue'));
+        localStorage.removeItem('removalQueue');
     }
     function addToRemovalQueue(id) {
         removalQueueCache.add(String(id)); // WICHTIG: Als String speichern
@@ -314,7 +305,7 @@
     }
     function clearAdditionalQueue() {
         additionalQueueCache.clear();
-        localStorage.removeItem(getScopedKey('additionalQueue'));
+        localStorage.removeItem('additionalQueue');
     }
     function addToAdditionalQueue(id) {
         additionalQueueCache.add(String(id)); // WICHTIG: Als String speichern
@@ -325,7 +316,7 @@
         additionalQueueCache.delete(strId);
         let stored = getStoredQueue('additionalQueue');
         stored = stored.filter(x => String(x) !== strId);
-        localStorage.setItem(getScopedKey('additionalQueue'), JSON.stringify(stored));
+        localStorage.setItem('additionalQueue', JSON.stringify(stored));
     }
 
     function saveQueuesDebounced() {
@@ -334,13 +325,13 @@
             if (removalQueueCache.size > 0) {
                 const stored = new Set(getStoredQueue('removalQueue').map(String));
                 removalQueueCache.forEach(id => stored.add(String(id)));
-                localStorage.setItem(getScopedKey('removalQueue'), JSON.stringify([...stored]));
+                localStorage.setItem('removalQueue', JSON.stringify([...stored]));
                 removalQueueCache.clear();
             }
             if (additionalQueueCache.size > 0) {
                 const stored = new Set(getStoredQueue('additionalQueue').map(String));
                 additionalQueueCache.forEach(id => stored.add(String(id)));
-                localStorage.setItem(getScopedKey('additionalQueue'), JSON.stringify([...stored]));
+                localStorage.setItem('additionalQueue', JSON.stringify([...stored]));
                 additionalQueueCache.clear();
             }
         }, 500);
@@ -355,8 +346,8 @@
             const row = Array.from(doc.querySelectorAll('tr'))
             .find(r => r.querySelector('td strong')?.textContent.trim() === 'Favorites');
             if (!row) throw new Error('Favorites row not found');
-            const txt = row.querySelector('td a')?.textContent.trim();
-            return txt ? parseInt(txt, 10) : null;
+            const countCell = row.querySelector('td:nth-child(2), td a');
+            return parseFavoriteCount(countCell?.textContent);
         } catch (e) {
             console.error('Error fetching favorites count:', e);
             return null;
@@ -383,7 +374,11 @@
                 return fetchFavoritesPage(page, retryCount + 1);
             }
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
-            return new DOMParser().parseFromString(await response.text(), 'text/html');
+            const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+            if (!doc.querySelector('.thumb img[src]')) {
+                throw new Error('Favorites page contains no thumbnails');
+            }
+            return doc;
         } catch (err) {
             if (retryCount < MAX_RETRIES) {
                 await new Promise(r => setTimeout(r, getRetryDelay(retryCount)));
@@ -395,7 +390,7 @@
     }
 
     // ── Extraction ────────────────────────────────────────────────────────────
-    function extractImagesAndTags(doc, loadedImgs) {
+    function extractImagesAndTags(doc, loadedImgs, pageNumber = null) {
         const postScores = new Map();
 
         if (loadedImgs) {
@@ -424,6 +419,7 @@
 
         images.forEach(image => {
             if (!loadedImgs) {
+                if (pageNumber !== null) image.__r34Page = pageNumber;
                 const imgId = getImageId(image);
                 if (!imgId) return;
                 image.score  = postScores.get(imgId) || null;
@@ -450,6 +446,9 @@
                     src:   image.src,
                     id:    imageId,
                     score: image.score,
+                    page:  pageNumber,
+                    title: image.title || '',
+                    tags: image.title || '',
                     video: (image.title || '').trim().split(/\s+/).includes('video')
                 };
                 if (!resultIds.has(post.id)) {
@@ -462,6 +461,9 @@
                     src:   image.src,
                     id:    imageId,
                     score: image.score,
+                    page:  pageNumber,
+                    title: tags,
+                    tags,
                     video: tags.trim().split(/\s+/).includes('video')
                 };
                 if (!resultIds.has(post.id)) {
@@ -476,126 +478,188 @@
         }
     }
 
+    function sortScanResultsByPage() {
+        const pageOf = value => Number.isFinite(value?.__r34Page) ? value.__r34Page : Number.MAX_SAFE_INTEGER;
+        const resultPageOf = value => Number.isFinite(value?.page) ? value.page : Number.MAX_SAFE_INTEGER;
+        allImages.sort((a, b) => pageOf(a) - pageOf(b));
+        results.sort((a, b) => resultPageOf(a) - resultPageOf(b));
+        if (allImages.length) lastImageId = getImageId(allImages[allImages.length - 1]);
+    }
+
     // ── Scan Entry Points ─────────────────────────────────────────────────────
-    function scan() {
-        results = [];
-        resultIds = new Set();
-        currentResults = [];
-        if (needScan) {
-            if (fullScan) {
-                allImages = [];
-                allImageIds = new Set();
-                appendLoadedSave = false;
-            }
-            fullScan ? searchAllPages() : searchNewPages();
-        } else {
-            loadAllPages();
+    function setScanInProgress(value) {
+        scanInProgress = value;
+        if (searchButton) {
+            searchButton.disabled = value;
+            searchButton.style.opacity = value ? '0.6' : '1';
+            searchButton.style.cursor = value ? 'wait' : 'pointer';
         }
     }
 
-    function loadAllPages() {
+    function resetScanStatus() {
+        scanIncomplete = false;
+        failedScanPages = new Set();
+    }
+
+    function markScanIncomplete(page, error) {
+        scanIncomplete = true;
+        failedScanPages.add(page);
+        console.error(`Scan page ${page} incomplete:`, error || 'page could not be loaded');
+    }
+
+    async function scan() {
+        if (scanInProgress) return;
+
+        if (needScan && !Number.isFinite(actualFavCount)) {
+            displayScanStatus('favorites count unavailable');
+            return;
+        }
+
+        setScanInProgress(true);
+        resetScanStatus();
+        results = [];
+        resultIds = new Set();
+
+        try {
+            if (needScan) {
+                if (fullScan) {
+                    allImages = [];
+                    allImageIds = new Set();
+                    appendLoadedSave = false;
+                }
+                if (fullScan) await searchAllPages();
+                else await searchNewPages();
+            } else {
+                await loadAllPages();
+            }
+        } catch (e) {
+            scanIncomplete = true;
+            displayScanStatus('scan failed');
+            console.error('Scan failed:', e);
+        } finally {
+            setScanInProgress(false);
+        }
+    }
+
+    async function loadAllPages() {
         results = [];
         resultIds = new Set();
         extractImagesAndTags(false, loadedImages);
-        displayResultsInModal();
+        await finishScanAndDisplay();
     }
 
     async function searchAllPages(startPage = 0) {
         if (startPage === 0) {
             allImages = [];
             allImageIds = new Set();
+            results = [];
+            resultIds = new Set();
             appendLoadedSave = false;
         }
-        const totalPages    = Math.ceil(actualFavCount / 50);
+        const totalPages    = Math.ceil((Number(actualFavCount) || 0) / 50);
         const FETCH_DELAY   = 1000;
         const POLL_DELAY    = 200;
         const MAX_IN_FLIGHT = 5;
 
         const inFlight  = new Set();
-        const failed    = [];
-        let nextPage    = startPage;
-        let allFetched  = false;
-        let loadedCount = startPage;
+        let nextPage    = Math.max(0, startPage);
+        let allFetched  = nextPage >= totalPages;
+        let loadedCount = nextPage;
         const sleep = ms => new Promise(r => setTimeout(r, ms));
 
         async function fetchPage(page) {
             try {
                 const doc = await fetchFavoritesPage(page);
-                if (!doc) { inFlight.delete(page); return; }
-                await extractImagesAndTags(doc);
+                if (!doc) {
+                    markScanIncomplete(page);
+                    return;
+                }
+                extractImagesAndTags(doc, undefined, page);
                 if (images && images.length > 0) loadedCount++;
                 displayScanStatus(`scanning: ${loadedCount} / ${totalPages}  (full)`);
             } catch (err) {
-                console.error(`Error on page ${page}:`, err);
-                failed.push(page);
+                markScanIncomplete(page, err);
             } finally {
                 inFlight.delete(page);
             }
         }
 
-        while (!allFetched || inFlight.size > 0 || failed.length > 0) {
-            if (inFlight.size < MAX_IN_FLIGHT) {
-                let pageToFetch = null;
-                if (failed.length > 0)         { pageToFetch = failed.shift(); }
-                else if (nextPage < totalPages) { pageToFetch = nextPage++; if (nextPage >= totalPages) allFetched = true; }
-                if (pageToFetch !== null) { inFlight.add(pageToFetch); fetchPage(pageToFetch); await sleep(FETCH_DELAY); continue; }
+        while (!allFetched || inFlight.size > 0) {
+            if (inFlight.size < MAX_IN_FLIGHT && nextPage < totalPages) {
+                const pageToFetch = nextPage++;
+                if (nextPage >= totalPages) allFetched = true;
+                inFlight.add(pageToFetch);
+                fetchPage(pageToFetch);
+                await sleep(FETCH_DELAY);
+                continue;
             }
             await sleep(POLL_DELAY);
         }
 
-        displayResultsInModal();
+        sortScanResultsByPage();
+        await finishScanAndDisplay();
     }
+
     async function searchNewPages() {
         allImages = [];
         results = [];
         allImageIds = new Set();
         resultIds = new Set();
-        const totalPages    = Math.min(10, Math.ceil(actualFavCount / 50));
+        const totalPages    = Math.min(10, Math.ceil((Number(actualFavCount) || 0) / 50));
         const FETCH_DELAY   = 1000;
         const POLL_DELAY    = 200;
         const MAX_IN_FLIGHT = 5;
 
         const inFlight  = new Set();
-        const failed    = [];
         let nextPage    = 0;
-        let allFetched  = false;
+        let allFetched  = totalPages === 0;
         let loadedCount = 0;
         const sleep = ms => new Promise(r => setTimeout(r, ms));
 
         async function fetchPage(page) {
             try {
                 const doc = await fetchFavoritesPage(page);
-                if (!doc) { inFlight.delete(page); return; }
-                await extractImagesAndTags(doc);
+                if (!doc) {
+                    markScanIncomplete(page);
+                    return;
+                }
+                extractImagesAndTags(doc, undefined, page);
                 if (images && images.length > 0) loadedCount++;
                 displayScanStatus(`scanning: ${loadedCount} / ${totalPages}`);
             } catch (err) {
-                console.error(`Error on page ${page}:`, err);
-                failed.push(page);
+                markScanIncomplete(page, err);
             } finally {
                 inFlight.delete(page);
             }
         }
 
-        while (!allFetched || inFlight.size > 0 || failed.length > 0) {
-            if (inFlight.size < MAX_IN_FLIGHT) {
-                let pageToFetch = null;
-                if (failed.length > 0)         { pageToFetch = failed.shift(); }
-                else if (nextPage < totalPages) { pageToFetch = nextPage++; if (nextPage >= totalPages) allFetched = true; }
-                if (pageToFetch !== null) { inFlight.add(pageToFetch); fetchPage(pageToFetch); await sleep(FETCH_DELAY); continue; }
+        while (!allFetched || inFlight.size > 0) {
+            if (inFlight.size < MAX_IN_FLIGHT && nextPage < totalPages) {
+                const pageToFetch = nextPage++;
+                if (nextPage >= totalPages) allFetched = true;
+                inFlight.add(pageToFetch);
+                fetchPage(pageToFetch);
+                await sleep(FETCH_DELAY);
+                continue;
             }
             await sleep(POLL_DELAY);
         }
 
-        const lastResultId   = lastImageId;
-        const indexToDelete  = loadedImages.findIndex(item => item.link.split('id=')[1] === lastResultId);
+        sortScanResultsByPage();
+        const lastResultId = lastImageId;
+        const indexToDelete = loadedImages.findIndex(item => getPostIdFromLink(item.link) === lastResultId);
         if (indexToDelete !== -1) {
             loadedImages.splice(0, indexToDelete + 1);
             extractImagesAndTags(false, loadedImages);
             appendLoadedSave = true;
-            displayResultsInModal();
+            await finishScanAndDisplay();
+        } else if (totalPages <= 10) {
+            // The first pass covered every page, but the cached tail was not
+            // found. Rebuild from page 0 instead of displaying a partial list.
+            resetScanStatus();
+            await searchAllPages(0);
         } else {
-            searchAllPages(10);
+            await searchAllPages(10);
         }
     }
 
@@ -657,10 +721,24 @@
                 } else {
                     results.sort(() => 0.5 - Math.random());
                 }
-                renderResultsToGalleryChunked();
+                renderResultsToGalleryChunked(getVisibleResults());
             });
             sortContainer.appendChild(btn);
         });
+
+        // Actual search field for filtering the loaded favorites.
+        searchInput = document.createElement('input');
+        searchInput.type = 'search';
+        searchInput.placeholder = 'Search favorites...';
+        searchInput.setAttribute('aria-label', 'Search favorites');
+        searchInput.style.marginRight = '10px';
+        searchInput.style.padding = '5px 8px';
+        searchInput.style.fontSize = '20px';
+        searchInput.addEventListener('input', () => {
+            searchTerm = searchInput.value.trim().toLowerCase();
+            renderResultsToGalleryChunked(getVisibleResults());
+        });
+        inputContainer.appendChild(searchInput);
 
         // Search Button (createSearchButton)
         const searchBtn = document.createElement('button');
@@ -677,7 +755,8 @@
         searchBtn.style.position        = 'sticky';
         searchBtn.onmouseover = () => { searchBtn.style.backgroundColor = '#c45a4b'; };
         searchBtn.onmouseout  = () => { searchBtn.style.backgroundColor = '#e26c5e'; };
-        searchBtn.onclick     = () => { scan(); };
+        searchButton          = searchBtn;
+        searchBtn.onclick      = () => { scan(); };
 
         // #progress span
         const progress = document.createElement('span');
@@ -693,379 +772,36 @@
         header.insertBefore(inputContainer, navbar.nextSibling);
     }
 
-    // ── displayResultsInModal ─────────────────────────────────────────────────
-    function displayResultsInModal(columnWidth = 250) {
-        const bgColor = getBgColor();
-
-        const savedImagesPerPage = localStorage.getItem('imagesPerPage') || 50;
-        imagesPerPage = savedImagesPerPage === '5'
-            ? actualFavCount
-        : parseInt(savedImagesPerPage, 10);
-
-        localStorage.setItem('prevFavCount', JSON.stringify(actualFavCount));
-        localStorage.setItem('userId',       JSON.stringify(userId));
-
-        if (needScan) {
-            try { saveAllImagesToIndexedDB(); clearRemovalQueue(); clearAdditionalQueue(); }
-            catch (e) {}
-        }
-
-        document.querySelector('#resultContainer')?.remove();
-
-        let removeLabelsShown = false;
-
-        const resultContainer = document.createElement('div');
-        resultContainer.id                    = 'resultContainer';
-        resultContainer.style.width           = '100%';
-        resultContainer.style.height          = '100vh';
-        resultContainer.style.backgroundColor = bgColor;
-        resultContainer.style.color           = 'white';
-        resultContainer.style.overflowY       = 'auto';
-        resultContainer.style.zIndex          = '10000';
-        resultContainer.style.padding         = '20px';
-        resultContainer.style.boxSizing       = 'border-box';
-        resultContainer.style.display         = 'flex';
-        resultContainer.style.flexDirection   = 'column';
-
-        const imagesContainer = document.createElement('div');
-        imagesContainer.id                   = 'imagesContainer';
-        imagesContainer.style.width          = '100%';
-        imagesContainer.style.marginTop      = '10px';
-        imagesContainer.style.display        = 'flex';
-        imagesContainer.style.flexWrap       = 'wrap';
-        imagesContainer.style.justifyContent = 'flex-start';
-        imagesContainer.style.alignContent   = 'flex-start';
-        imagesContainer.style.alignItems     = 'flex-start';
-
-        const imageCount = document.createElement('div');
-        let hiddenVideoNumber = 0;
-        function updateImageCounter() {
-            imageCount.textContent = `Images: ${results.length - hiddenVideoNumber}`;
-        }
-
-        // Buttons
-        const defaultButtonColor        = '#DBA19D';
-        const defaultButtonColorHovered = '#9E7471';
-        const activeButtonColor         = '#e26c5e';
-        const activeButtonColorHovered  = '#c45a4b';
-        let selectedButton;
-
-        function isButtonSelected(btn) { return selectedButton === btn; }
-        function selectButton(btn) {
-            if (isButtonSelected(btn)) return;
-            resetButtonSelection();
-            selectedButton = btn;
-            btn.style.backgroundColor = activeButtonColorHovered;
-        }
-        function resetButtonSelection() {
-            hiddenVideoNumber = 0;
-            [randomizeButton, scoreButton, dateButton].forEach(b => {
-                b.style.backgroundColor = defaultButtonColor;
-            });
-        }
-
-        const headerContainer = document.createElement('div');
-        headerContainer.style.width         = '100%';
-        headerContainer.style.display       = 'flex';
-        headerContainer.style.flexDirection = 'column';
-        headerContainer.style.alignItems    = 'flex-start';
-
-        imageCount.textContent        = `Images: ${results.length}`;
-        imageCount.style.fontFamily   = 'Verdana, sans-serif';
-        imageCount.style.fontSize     = '20px';
-        imageCount.style.fontWeight   = 'bold';
-        imageCount.style.color        = textColor;
-        imageCount.style.textAlign    = 'left';
-        imageCount.style.marginBottom = '10px';
-
-        const controlsContainer = document.createElement('div');
-        controlsContainer.style.width      = '100%';
-        controlsContainer.style.display    = 'flex';
-        controlsContainer.style.alignItems = 'center';
-
-        // Toggle Remove Label
-        const toggleRemoveLabelContainer = document.createElement('div');
-        toggleRemoveLabelContainer.style.display    = 'flex';
-        toggleRemoveLabelContainer.style.alignItems = 'center';
-
-        const toggleRemoveLabelCheckbox = document.createElement('input');
-        toggleRemoveLabelCheckbox.type              = 'checkbox';
-        toggleRemoveLabelCheckbox.id                = 'toggleRemoveLabelCheckbox';
-        toggleRemoveLabelCheckbox.style.marginRight = '10px';
-        toggleRemoveLabelCheckbox.onchange = () => {
-            removeLabelsShown = toggleRemoveLabelCheckbox.checked;
-            document.querySelectorAll('.removeLabel').forEach(lbl => {
-                lbl.style.display = removeLabelsShown ? 'inline' : 'none';
-            });
-            document.querySelectorAll('.resultItem').forEach(item => {
-                item.style.height = removeLabelsShown ? '275px' : '250px';
-            });
-        };
-
-        const toggleRemoveLabelText = document.createElement('label');
-        toggleRemoveLabelText.htmlFor      = 'toggleRemoveLabelCheckbox';
-        toggleRemoveLabelText.textContent  = 'Removing';
-        toggleRemoveLabelText.style.color      = textColor;
-        toggleRemoveLabelText.style.fontFamily = 'Verdana, sans-serif';
-        toggleRemoveLabelText.style.fontSize   = '16px';
-        toggleRemoveLabelText.style.fontWeight = 'bold';
-        toggleRemoveLabelContainer.appendChild(toggleRemoveLabelCheckbox);
-        toggleRemoveLabelContainer.appendChild(toggleRemoveLabelText);
-
-        // Randomize
-        const randomizeButton = document.createElement('button');
-        randomizeButton.textContent           = 'Randomize';
-        randomizeButton.style.backgroundColor = defaultButtonColor;
-        randomizeButton.style.color           = 'white';
-        randomizeButton.style.border          = 'none';
-        randomizeButton.style.padding         = '5px 10px 3px 10px';
-        randomizeButton.style.cursor          = 'pointer';
-        randomizeButton.style.borderRadius    = '3px';
-        randomizeButton.style.fontSize        = '18px';
-        randomizeButton.style.marginLeft      = '50px';
-        randomizeButton.onmouseover = () => {
-            randomizeButton.style.backgroundColor = isButtonSelected(randomizeButton) ? activeButtonColorHovered : defaultButtonColorHovered;
-        };
-        randomizeButton.onmouseout = () => {
-            randomizeButton.style.backgroundColor = isButtonSelected(randomizeButton) ? activeButtonColor : defaultButtonColor;
-        };
-        randomizeButton.onclick = () => {
-            if (isButtonSelected(scoreButton)) { hiddenVideoNumber = 0; updateImageCounter(); }
-            selectButton(randomizeButton);
-            updateCurrentResults(results.slice().sort(() => 0.5 - Math.random()));
-        };
-
-        // Score
-        const scoreButton = document.createElement('button');
-        scoreButton.textContent           = 'Score';
-        scoreButton.style.backgroundColor = defaultButtonColor;
-        scoreButton.style.color           = 'white';
-        scoreButton.style.border          = 'none';
-        scoreButton.style.padding         = '5px 10px 3px 10px';
-        scoreButton.style.cursor          = 'pointer';
-        scoreButton.style.borderRadius    = '3px';
-        scoreButton.style.fontSize        = '18px';
-        scoreButton.style.marginLeft      = '20px';
-        scoreButton.onmouseover = () => {
-            scoreButton.style.backgroundColor = isButtonSelected(scoreButton) ? activeButtonColorHovered : defaultButtonColorHovered;
-        };
-        scoreButton.onmouseout = () => {
-            scoreButton.style.backgroundColor = isButtonSelected(scoreButton) ? activeButtonColor : defaultButtonColor;
-        };
-        let isNoVid = false;
-        scoreButton.onclick = () => {
-            if (isButtonSelected(scoreButton)) {
-                isNoVid = !isNoVid;
-                scoreButton.textContent = isNoVid ? 'Score no video' : 'Score';
-            } else {
-                selectButton(scoreButton);
+    // ── finishScanAndDisplay ──────────────────────────────────────────────────
+    async function finishScanAndDisplay() {
+        if (needScan && !scanIncomplete) {
+            try {
+                await saveAllImagesToIndexedDB();
+                localStorage.setItem('prevFavCount', JSON.stringify(actualFavCount));
+                localStorage.setItem('userId', JSON.stringify(userId));
+                clearRemovalQueue();
+                clearAdditionalQueue();
+            } catch (e) {
+                displayScanStatus('scan saved failed');
             }
-            let sorted;
-            if (isNoVid) {
-                sorted = results.filter(r => !r.video);
-                hiddenVideoNumber = results.length - sorted.length;
-                sorted = sorted.sort((a, b) => (parseInt(b.score, 10) || 0) - (parseInt(a.score, 10) || 0));
-            } else {
-                sorted = results.slice().sort((a, b) => (parseInt(b.score, 10) || 0) - (parseInt(a.score, 10) || 0));
-                hiddenVideoNumber = 0;
-            }
-            updateImageCounter();
-            updateCurrentResults(sorted);
-        };
-
-        // Date/New
-        const dateButton = document.createElement('button');
-        dateButton.textContent           = 'New';
-        dateButton.style.backgroundColor = defaultButtonColor;
-        dateButton.style.color           = 'white';
-        dateButton.style.border          = 'none';
-        dateButton.style.padding         = '5px 10px 3px 10px';
-        dateButton.style.cursor          = 'pointer';
-        dateButton.style.borderRadius    = '3px';
-        dateButton.style.fontSize        = '18px';
-        dateButton.style.marginLeft      = '20px';
-        dateButton.style.width           = '56px';
-        dateButton.onmouseover = () => {
-            dateButton.style.backgroundColor = isButtonSelected(dateButton) ? activeButtonColorHovered : defaultButtonColorHovered;
-        };
-        dateButton.onmouseout = () => {
-            dateButton.style.backgroundColor = isButtonSelected(dateButton) ? activeButtonColor : defaultButtonColor;
-        };
-        let isNewOrder = true;
-        dateButton.onclick = () => {
-            if (isButtonSelected(scoreButton)) { hiddenVideoNumber = 0; updateImageCounter(); }
-            if (isButtonSelected(dateButton)) {
-                isNewOrder = !isNewOrder;
-                dateButton.textContent = isNewOrder ? 'New' : 'Old';
-            } else {
-                selectButton(dateButton);
-            }
-            updateCurrentResults(isNewOrder ? results.slice() : results.slice().reverse());
-        };
-
-        selectButton(dateButton); // Standard: New
-
-        // Layout aufbauen
-        controlsContainer.appendChild(toggleRemoveLabelContainer);
-        controlsContainer.appendChild(randomizeButton);
-        controlsContainer.appendChild(dateButton);
-        controlsContainer.appendChild(scoreButton);
-
-        function updateLayout() {
-            const w = window.innerWidth || document.documentElement.clientWidth;
-            if (w >= 1250) {
-                randomizeButton.style.marginLeft = '50px';
-                headerContainer.style.flexDirection  = 'row';
-                headerContainer.style.alignItems     = 'center';
-                headerContainer.style.position       = 'relative';
-                headerContainer.style.marginTop      = '0px';
-                imageCount.style.position    = 'absolute';
-                imageCount.style.marginBottom = '0';
-                imageCount.style.marginLeft   = '600px';
-                controlsContainer.style.flexDirection  = 'row';
-                controlsContainer.style.justifyContent = 'flex-start';
-                controlsContainer.style.marginTop      = '0px';
-                headerContainer.appendChild(controlsContainer);
-                headerContainer.appendChild(imageCount);
-            } else if (w >= 600) {
-                randomizeButton.style.marginLeft = '50px';
-                headerContainer.style.flexDirection = 'column';
-                headerContainer.style.alignItems    = 'flex-start';
-                imageCount.style.position    = 'relative';
-                imageCount.style.marginBottom = '0px';
-                imageCount.style.marginLeft   = '10px';
-                controlsContainer.style.flexDirection  = 'row';
-                controlsContainer.style.justifyContent = 'flex-start';
-                controlsContainer.style.marginTop      = '0px';
-                headerContainer.appendChild(imageCount);
-                headerContainer.appendChild(controlsContainer);
-            } else {
-                randomizeButton.style.marginLeft = '0px';
-                headerContainer.style.flexDirection = 'column';
-                headerContainer.style.alignItems    = 'flex-start';
-                imageCount.style.position    = 'relative';
-                imageCount.style.marginBottom = '10px';
-                imageCount.style.marginLeft   = '0px';
-                controlsContainer.style.flexDirection  = 'row';
-                controlsContainer.style.justifyContent = 'flex-start';
-                controlsContainer.style.marginTop      = '10px';
-                headerContainer.appendChild(imageCount);
-                headerContainer.appendChild(controlsContainer);
-            }
+        } else if (scanIncomplete) {
+            displayScanStatus(`scan incomplete (${failedScanPages.size} page(s) failed)`);
         }
-        updateLayout();
-        if (activeModalResizeHandler) {
-            window.removeEventListener('resize', activeModalResizeHandler);
-        }
-        activeModalResizeHandler = updateLayout;
-        window.addEventListener('resize', updateLayout);
+        renderResultsToGalleryChunked(results);
+    }
 
-        resultContainer.appendChild(headerContainer);
-
-        const spacer = document.createElement('div');
-        spacer.style.width  = '100%';
-        spacer.style.height = '20px';
-        resultContainer.appendChild(spacer);
-        resultContainer.appendChild(imagesContainer);
-
-        document.body.appendChild(resultContainer);
-
-        // ESC → zurück zur Fav-Seite (Original-Verhalten)
-        if (!modalEscListenerBound) {
-            document.addEventListener('keydown', handleModalEscape);
-            modalEscListenerBound = true;
-        }
-
-        // ── appendResult ──────────────────────────────────────────────────────
-        function appendResult(result) {
-            if (!result) return;
-            const resultItem = document.createElement('div');
-            resultItem.className       = 'resultItem';
-            resultItem.id              = `favorite-${result.id}`;
-            resultItem.style.textAlign  = 'center';
-            resultItem.style.width      = `${columnWidth}px`;
-            resultItem.style.marginRight  = '10px';
-            resultItem.style.marginBottom = '10px';
-            resultItem.style.alignSelf  = 'flex-start';
-            resultItem.style.position   = 'relative';
-            resultItem.style.transition = 'height 0.15s';
-
-            const removeLabel = document.createElement('a');
-            removeLabel.href              = '#';
-            removeLabel.className         = 'removeLabel';
-            removeLabel.style.color       = darkMode ? textColor : '#009';
-            removeLabel.style.fontWeight  = 'bold';
-            removeLabel.style.textDecoration = 'none';
-            removeLabel.style.fontFamily  = 'Verdana, sans-serif';
-            removeLabel.style.fontSize    = '100%';
-            removeLabel.style.display     = removeLabelsShown ? 'inline' : 'none';
-            removeLabel.textContent       = 'Remove';
-
-            resultItem.style.height = removeLabelsShown ? '275px' : '250px';
-
-            removeLabel.onclick = event => {
-                addToRemovalQueue(result.id);
-                event.preventDefault();
-                fetch(`index.php?page=favorites&s=delete&id=${result.id}`)
-                    .then(resp => {
-                    if (resp.ok) {
-                        const el = document.getElementById(`favorite-${result.id}`);
-                        if (el) {
-                            const i1 = results.indexOf(result);
-                            const i2 = currentResults.indexOf(result);
-                            if (i1 > -1) results.splice(i1, 1);
-                            if (i2 > -1) currentResults.splice(i2, 1);
-                            resultIds.delete(result.id);
-                            el.remove();
-                            updateImageCounter();
-                        }
-                    }
-                })
-                    .catch(e => console.error('Error:', e));
-            };
-
-            const link = document.createElement('a');
-            link.href = `index.php?page=post&s=view&id=${result.id}`;
-            link.id = `p${result.id}`;
-            link.target = '_blank';
-
-            const img = document.createElement('img');
-            img.src = result.src;
-            img.title = '';
-            img.border = '0';
-            img.alt = '';
-            img.style.maxWidth = '100%';
-            img.style.maxHeight = '100%';
-            img.style.marginBottom = '5px';
-            if (result.video) img.style.border = '3px solid rgb(0, 0, 255)';
-
-            link.appendChild(img);
-            resultItem.appendChild(link);
-            resultItem.appendChild(document.createElement('br'));
-            resultItem.appendChild(removeLabel);
-            imagesContainer.appendChild(resultItem);
-        }
-
-        // ── showResults / updateCurrentResults ────────────────────────────────
-        function showResults(arr) {
-            imagesContainer.querySelectorAll('.resultItem').forEach(el => el.remove());
-            cropCurrentPage(arr, currentPage, imagesPerPage).forEach(r => appendResult(r));
-        }
-
-        function updateCurrentResults(arr) {
-            currentPage    = 1;
-            currentResults = arr;
-            showResults(arr);
-        }
-
-        // Initiales Rendering
-        currentResults = results.slice();
-        showResults(currentResults);
+    function getVisibleResults() {
+        if (!searchTerm) return results;
+        return results.filter(result => {
+            const haystack = [result.id, result.link, result.src, result.title, result.tags]
+                .filter(Boolean).join(' ').toLowerCase();
+            return haystack.includes(searchTerm);
+        });
     }
 
     // ── renderResultsToGalleryChunked ─────────────────────────────────────────
     // Rendert Favoriten in die existierende rule34-Gallery (#content > div.image-list)
-    function renderResultsToGalleryChunked(batchSize = 50) {
+    function renderResultsToGalleryChunked(items = results, batchSize = 50) {
         const imageList = document.querySelector('#content > div.image-list');
         if (!imageList) return;
 
@@ -1084,8 +820,8 @@
             isRendering = true;
 
             const fragment = document.createDocumentFragment();
-            for (let i = 0; i < batchSize && index < results.length; i++, index++) {
-                const post = results[index];
+            for (let i = 0; i < batchSize && index < items.length; i++, index++) {
+                const post = items[index];
 
                 const outerSpan = document.createElement('span');
                 outerSpan.style.alignSelf        = 'flex-start';
@@ -1131,7 +867,7 @@
             imageList.insertBefore(fragment, sentinel);
             isRendering = false;
 
-            if (index >= results.length) { observer.disconnect(); sentinel.remove(); }
+            if (index >= items.length) { observer.disconnect(); sentinel.remove(); }
         }
 
         const observer = new IntersectionObserver(entries => {
@@ -1151,8 +887,12 @@
             return document.getElementById('progress')?.textContent !== 'new user';
         }
         return getFavoritesCount(userId).then(favCount => {
-            const haveNew = favCount != favCountOnLastUpdate;
-            if (haveNew && favCountOnLastUpdate) { favCountOnLastUpdate = favCount; return true; }
+            if (!Number.isFinite(favCount)) return false;
+            const haveNew = favCount !== favCountOnLastUpdate;
+            if (haveNew && Number.isFinite(favCountOnLastUpdate)) {
+                favCountOnLastUpdate = favCount;
+                return true;
+            }
             return false;
         });
     }
@@ -1181,6 +921,13 @@
 
         try {
             const favoritesCount = await getFavoritesCount(userId);
+            if (!Number.isFinite(favoritesCount) || favoritesCount < 0) {
+                actualFavCount = null;
+                needScan = true;
+                fullScan = true;
+                displayScanStatus('favorites count unavailable');
+                return;
+            }
             actualFavCount       = favoritesCount;
             favCountOnLastUpdate = favoritesCount;
 
@@ -1208,7 +955,7 @@
 
                         const pageDoc = await getFirstIdCheck();
                         const firstThumb = pageDoc?.querySelector('.thumb img');
-                        const actualFirstId = firstThumb?.parentElement?.href?.split('id=')[1];
+                        const actualFirstId = getPostIdFromLink(firstThumb?.parentElement?.href);
                         if (!actualFirstId) {
                             displayScanStatus('need scan');
                             return;
@@ -1360,7 +1107,7 @@
             };
 
             const saved = localStorage.getItem('borderFavs');
-            borderFavs = saved ? JSON.parse(saved) : true;
+            borderFavs = parseStoredJson(saved, true) === true;
 
             if (!borderFavs) return;
 
@@ -1390,8 +1137,8 @@
         darkMode  = isDarkMode();
         textColor = darkMode ? 'white' : 'black';
         userId    = getIdFromUrl();
-        exploreModule.highlightFavs();
         loadSavedData();
+        exploreModule.highlightFavs();
         init();
     } else if (pageType === PageType.POST_LIST) {
         exploreModule.highlightFavs();
