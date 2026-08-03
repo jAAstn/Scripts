@@ -44,6 +44,10 @@
     let queueSaveTimeout = null;
     let removalQueueCache = new Set();
     let additionalQueueCache = new Set();
+    let scanInProgress = false;
+    let scanIncomplete = false;
+    let failedScanPages = new Set();
+    let searchButton = null;
     const DB_NAME = 'R34FavDB';
     const STORE_NAME = 'favoritesStore';
     const CACHE_VERSION = 2;
@@ -86,8 +90,55 @@
         return url.substring(start, end === -1 ? url.length : end);
     }
 
+    function getPostIdFromLink(link) {
+        if (!link) return null;
+        try {
+            return new URL(link, document.baseURI).searchParams.get('id');
+        } catch (e) {
+            return link.match(/[?&]id=([^&]+)/)?.[1] || null;
+        }
+    }
+
+    function getImageId(image) {
+        if (!image) return null;
+        if (image.id !== undefined && image.id !== null) return String(image.id);
+        const link = typeof image.link === 'string' ? image.link : image.closest?.('a[href]')?.href;
+        return getPostIdFromLink(link) || getThumbImgId(image);
+    }
+
     function getThumbImgId(img) {
-        return img.src.split('?')[1];
+        const link = img?.closest('a[href]');
+        const postId = getPostIdFromLink(link?.href);
+        if (postId) return postId;
+
+        // Fallback für alte/ungewöhnliche Markup-Strukturen ohne Post-Link.
+        const legacyId = img?.src?.split('?')[1];
+        return legacyId || null;
+    }
+
+    function getStorageUserId() {
+        if (userId !== undefined && userId !== null) return String(userId);
+        const activeUserId = localStorage.getItem('activeUserId');
+        if (!activeUserId || activeUserId === 'undefined') return 'unknown';
+        try {
+            return String(JSON.parse(activeUserId));
+        } catch (e) {
+            return 'unknown';
+        }
+    }
+
+    function getScopedKey(key) {
+        return `${key}:${getStorageUserId()}`;
+    }
+
+    function getStoredQueue(key) {
+        try {
+            const value = JSON.parse(localStorage.getItem(getScopedKey(key)) || '[]');
+            return Array.isArray(value) ? value : [];
+        } catch (e) {
+            console.warn(`Ungültige Queue-Daten für ${key}; Queue wird ignoriert.`, e);
+            return [];
+        }
     }
 
     function getCookieValue(name) {
@@ -102,7 +153,7 @@
 
     function handleModalEscape(event) {
         if (event.key === 'Escape' && document.getElementById('resultContainer')) {
-            localStorage.setItem('fromBack', JSON.stringify(true));
+            localStorage.setItem(getScopedKey('fromBack'), JSON.stringify(true));
             location.reload();
         }
     }
@@ -112,19 +163,35 @@
         const savedborderFavs = localStorage.getItem('borderFavs');
         borderFavs = savedborderFavs ? JSON.parse(savedborderFavs) : true;
 
-        const savedFromBack = localStorage.getItem('fromBack');
+        const fromBackKey = getScopedKey('fromBack');
+        const savedFromBack = localStorage.getItem(fromBackKey);
         fromBack = savedFromBack ? JSON.parse(savedFromBack) : false;
-        localStorage.removeItem('fromBack');
+        localStorage.removeItem(fromBackKey);
 
-        const savedPrevFavCount = localStorage.getItem('prevFavCount');
+        const savedPrevFavCount = localStorage.getItem(getScopedKey('prevFavCount'));
         prevFavCount = (savedPrevFavCount && savedPrevFavCount !== 'undefined')
             ? JSON.parse(savedPrevFavCount) : 0;
 
         prevUserId = loadSavedUserId();
+        migrateLegacyQueues();
     }
     function loadSavedUserId() {
-        const saved = localStorage.getItem('userId');
+        const saved = localStorage.getItem('activeUserId') || localStorage.getItem('userId');
         return (saved && saved !== 'undefined') ? JSON.parse(saved) : null;
+    }
+
+    function migrateLegacyQueues() {
+        const activeId = getStorageUserId();
+        const legacyUserId = loadSavedUserId();
+        if (!legacyUserId || String(legacyUserId) !== activeId) return;
+
+        ['removalQueue', 'additionalQueue'].forEach(queueName => {
+            const scopedKey = getScopedKey(queueName);
+            if (localStorage.getItem(scopedKey) || !localStorage.getItem(queueName)) return;
+            const stored = getStoredQueue(queueName);
+            localStorage.setItem(scopedKey, JSON.stringify(stored));
+            localStorage.removeItem(queueName);
+        });
     }
 
     // ── IndexedDB Wrapper ─────────────────────────────────────────────────────
@@ -164,8 +231,20 @@
 
     async function loadAllImagesFromIndexedDB(callback) {
         try {
-            const payload = await idbGet('allImagesPayload');
-            if (!payload || !payload.images) {
+            const scopedKey = getScopedKey('allImagesPayload');
+            let payload = await idbGet(scopedKey);
+
+            // Einmalige, sichere Migration des alten globalen Caches. Nur ein
+            // Payload mit passender userId darf in den neuen Bereich wandern.
+            if (!payload) {
+                const legacyPayload = await idbGet('allImagesPayload');
+                if (legacyPayload && String(legacyPayload.userId) === getStorageUserId()) {
+                    payload = legacyPayload;
+                    await idbSet(scopedKey, payload);
+                }
+            }
+
+            if (!payload || !payload.images || String(payload.userId) !== getStorageUserId()) {
                 callback([]);
                 return;
             }
@@ -176,16 +255,20 @@
         }
     }
     async function saveAllImagesToIndexedDB() {
-        const data = allImages.map(img => ({
-            src:   img.getAttribute('src'),
-            title: img.getAttribute('title'),
-            link:  `index.php?page=post&s=view&id=${getThumbImgId(img)}`,
-            id:    getThumbImgId(img),
-            score: img.score
-        }));
+        const data = allImages.map(img => {
+            const id = getImageId(img);
+            if (!id) return null;
+            return {
+                src:   img.getAttribute('src'),
+                title: img.getAttribute('title'),
+                link:  `index.php?page=post&s=view&id=${id}`,
+                id,
+                score: img.score
+            };
+        }).filter(Boolean);
 
         if (appendLoadedSave) {
-            data.push(...loadedImages.map(img => ({
+            data.push(...loadedImages.filter(img => img?.id).map(img => ({
                 src:   img.src,
                 title: img.title,
                 link:  img.link,
@@ -202,21 +285,22 @@
         };
 
         try {
-            await idbSet('allImagesPayload', payload);
+            await idbSet(getScopedKey('allImagesPayload'), payload);
         } catch (e) {
             console.error('Speichern in IndexedDB fehlgeschlagen:', e);
+            throw e;
         }
     }
 
     // ── Queues (Optimized Cross-Tab Sync & Type-Safe) ────────────────────────
     function getRemovalQueue() {
-        const stored = JSON.parse(localStorage.getItem('removalQueue') || '[]');
+        const stored = getStoredQueue('removalQueue');
         removalQueueCache.forEach(id => stored.push(id));
         return [...new Set(stored.map(String))]; // WICHTIG: Alles in Strings umwandeln
     }
     function clearRemovalQueue() {
         removalQueueCache.clear();
-        localStorage.removeItem('removalQueue');
+        localStorage.removeItem(getScopedKey('removalQueue'));
     }
     function addToRemovalQueue(id) {
         removalQueueCache.add(String(id)); // WICHTIG: Als String speichern
@@ -224,13 +308,13 @@
     }
 
     function getAdditionalQueue() {
-        const stored = JSON.parse(localStorage.getItem('additionalQueue') || '[]');
+        const stored = getStoredQueue('additionalQueue');
         additionalQueueCache.forEach(id => stored.push(id));
         return [...new Set(stored.map(String))]; // WICHTIG: Alles in Strings umwandeln
     }
     function clearAdditionalQueue() {
         additionalQueueCache.clear();
-        localStorage.removeItem('additionalQueue');
+        localStorage.removeItem(getScopedKey('additionalQueue'));
     }
     function addToAdditionalQueue(id) {
         additionalQueueCache.add(String(id)); // WICHTIG: Als String speichern
@@ -239,24 +323,24 @@
     function removeFromAdditionalQueue(id) {
         const strId = String(id);
         additionalQueueCache.delete(strId);
-        let stored = JSON.parse(localStorage.getItem('additionalQueue') || '[]');
+        let stored = getStoredQueue('additionalQueue');
         stored = stored.filter(x => String(x) !== strId);
-        localStorage.setItem('additionalQueue', JSON.stringify(stored));
+        localStorage.setItem(getScopedKey('additionalQueue'), JSON.stringify(stored));
     }
 
     function saveQueuesDebounced() {
         if (queueSaveTimeout) clearTimeout(queueSaveTimeout);
         queueSaveTimeout = setTimeout(() => {
             if (removalQueueCache.size > 0) {
-                const stored = new Set(JSON.parse(localStorage.getItem('removalQueue') || '[]').map(String));
+                const stored = new Set(getStoredQueue('removalQueue').map(String));
                 removalQueueCache.forEach(id => stored.add(String(id)));
-                localStorage.setItem('removalQueue', JSON.stringify([...stored]));
+                localStorage.setItem(getScopedKey('removalQueue'), JSON.stringify([...stored]));
                 removalQueueCache.clear();
             }
             if (additionalQueueCache.size > 0) {
-                const stored = new Set(JSON.parse(localStorage.getItem('additionalQueue') || '[]').map(String));
+                const stored = new Set(getStoredQueue('additionalQueue').map(String));
                 additionalQueueCache.forEach(id => stored.add(String(id)));
-                localStorage.setItem('additionalQueue', JSON.stringify([...stored]));
+                localStorage.setItem(getScopedKey('additionalQueue'), JSON.stringify([...stored]));
                 additionalQueueCache.clear();
             }
         }, 500);
@@ -311,7 +395,7 @@
     }
 
     // ── Extraction ────────────────────────────────────────────────────────────
-    async function extractImagesAndTags(doc, loadedImgs) {
+    function extractImagesAndTags(doc, loadedImgs) {
         const postScores = new Map();
 
         if (loadedImgs) {
@@ -340,7 +424,8 @@
 
         images.forEach(image => {
             if (!loadedImgs) {
-                const imgId  = getThumbImgId(image);
+                const imgId = getImageId(image);
+                if (!imgId) return;
                 image.score  = postScores.get(imgId) || null;
                 if (!allImageIds.has(imgId)) {
                     allImageIds.add(imgId);
@@ -356,26 +441,28 @@
                 if (tagSet.has(ntag)) return;
             }
 
+            const imageId = getImageId(image);
+            if (!imageId) return;
+
             if (loadedImgs) {
                 const post = {
-                    link:  image.link,
+                    link:  image.link || `index.php?page=post&s=view&id=${imageId}`,
                     src:   image.src,
-                    id:    image.link.split('id=')[1],
+                    id:    imageId,
                     score: image.score,
-                    video: (image.title || '').trim().split(' ').includes('video')
+                    video: (image.title || '').trim().split(/\s+/).includes('video')
                 };
                 if (!resultIds.has(post.id)) {
                     resultIds.add(post.id);
                     results.push(post);
                 }
             } else {
-                const imageId = getThumbImgId(image);
                 const post = {
                     link:  `index.php?page=post&s=view&id=${imageId}`,
                     src:   image.src,
                     id:    imageId,
                     score: image.score,
-                    video: tags.trim().split(' ').includes('video')
+                    video: tags.trim().split(/\s+/).includes('video')
                 };
                 if (!resultIds.has(post.id)) {
                     resultIds.add(post.id);
@@ -385,7 +472,7 @@
         });
 
         if (!loadedImgs && images.length) {
-            lastImageId = getThumbImgId(images[images.length - 1]);
+            lastImageId = getImageId(images[images.length - 1]);
         }
     }
 
