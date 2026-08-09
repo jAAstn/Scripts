@@ -2,8 +2,8 @@
 // @name         Rule34 Tag Hider++
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      7.6
-// @description  Hides forbidden tags with full expression parser: | OR, &/whitespace AND, ! negation, (parens), // comments. Optimized literal/wildcard compiler, duplicate-injection guard, attribute-aware Infinite Scroll filtering, auto-next-page, live stats, cookie diff/merge dialog, and dry-run sandbox tester.
+// @version      7.7
+// @description  Hides forbidden tags with full expression parser, live enable/disable and live rule updates for dynamically loaded posts.
 // @match        https://rule34.xxx/*
 // @grant        GM_setValue
 // @grant        GM_getValue
@@ -22,20 +22,20 @@
     // also covers userscript managers that execute each script in an isolated
     // sandbox where a window property is not shared between injections.
     var existingUi = document.getElementById('r34_tag_hider_ui');
-    if (window.__r34thV76Active || existingUi) {
+    if (window.__r34thV77Active || existingUi) {
         // A generic legacy panel means another Rule34 Tag Hider instance is
         // still installed. Do not create a second observer/UI; the console
         // message makes that setup problem visible instead of failing silently.
-        if (existingUi && existingUi.dataset.r34thVersion !== '7.6') {
-            try { console.warn('[SmartSkip+v7.6] skipped: another Tag Hider instance is already active'); } catch (e) { /* ignore */ }
+        if (existingUi && existingUi.dataset.r34thVersion !== '7.7') {
+            try { console.warn('[SmartSkip+v7.7] skipped: another Tag Hider instance is already active'); } catch (e) { /* ignore */ }
         }
         return;
     }
-    window.__r34thV76Active = true;
+    window.__r34thV77Active = true;
 
     // Diagnostic banner — open the browser console to see whether the script
     // actually loaded (rule34 / extensions can silently no-op on some setups).
-    try { console.info('[SmartSkip+v7.6] init', {
+    try { console.info('[SmartSkip+v7.7] init', {
         href: location.href,
         timeOrigin: (window.performance && performance.timeOrigin) || null,
     }); } catch (e) { /* ignore */ }
@@ -54,11 +54,9 @@
         enabledLegacy: 'enabled',        // legacy v1 key
         uiVisibleLegacy: 'uiVisible',    // legacy v1 key
         uiPosLegacy: 'uiPosition',       // legacy v1 key
-        stats: 'r34th_stats',            // { processed, hidden }
         enabled: 'r34th_enabled',
         uiVisible: 'r34th_ui_visible',
         uiPos: 'r34th_ui_pos',
-        autoAdvance: 'r34th_auto_advance',
     };
 
     function safeGet(key, fallback) {
@@ -83,9 +81,6 @@
         '.r34-btn{margin-top:4px;width:100%;cursor:pointer;font-size:12px;background:#333;color:#fff;border:1px solid #555;padding:5px 8px;border-radius:3px;transition:background .15s;box-sizing:border-box;text-align:center}',
         '.r34-btn:hover{background:#444}',
         '.r34-btn:active{filter:brightness(1.2)}',
-        '#r34_tag_hider_stats{display:flex;justify-content:space-between;gap:8px;background:#1a1a1a;padding:4px 8px;border-radius:3px;margin-top:6px;font-size:11px;color:#aaa;align-items:center}',
-        '#r34_tag_hider_stats b{color:#fff}',
-        '#r34_tag_hider_stats .reset{cursor:pointer;color:#6cf}',
         '.r34-modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:100000;display:flex;align-items:center;justify-content:center;font-family:ui-sans-serif,system-ui,sans-serif}',
         '.r34-modal-box{background:#222;color:#fff;border:1px solid #444;border-radius:6px;padding:14px 16px;min-width:340px;max-width:90vw;max-height:none;overflow-y:auto;box-shadow:0 6px 18px rgba(0,0,0,.5)}',
         '.r34-modal-box h3{margin:0 0 8px;font-size:14px}',
@@ -342,11 +337,6 @@
     // STATE / MIGRATION
     // ===========================================================================
 
-    // -- Stats uses {processed, hidden}; restore a sensible default if shape is bad.
-    var stats = safeGet(K.stats, { processed: 0, hidden: 0 });
-    if (typeof stats.processed !== 'number' || stats.processed < 0) stats.processed = 0;
-    if (typeof stats.hidden !== 'number' || stats.hidden < 0) stats.hidden = 0;
-
     // -- Boolean state: fall back to the v1 keys when the v3 prefix is unset so
     //    upgrading does not silently flip enable flag / panel visibility.
     function loadBool(primaryKey, legacyKey, fallback) {
@@ -356,7 +346,7 @@
         return v !== false && v !== 'false';
     }
     var enabled = loadBool(K.enabled, K.enabledLegacy, true);
-    var uiVisible = loadBool(K.uiVisible, K.uiVisibleLegacy, true);    var autoAdvance = safeGet(K.autoAdvance, true);
+    var uiVisible = loadBool(K.uiVisible, K.uiVisibleLegacy, true);
 
     // Module-scope rule storage. Declared before any read/write site so the
     // synchronous top-level assignments below (`rules = loadRules()`,
@@ -434,27 +424,6 @@
     compiled = compileRules(rules);
 
     // ===========================================================================
-    // STATS
-    // ===========================================================================
-
-    function bumpStats(processedDelta, hiddenDelta) {
-        if (processedDelta) stats.processed += processedDelta;
-        if (hiddenDelta) stats.hidden += hiddenDelta;
-    }
-    function resetStats() {
-        stats = { processed: 0, hidden: 0 };
-        safeSet(K.stats, stats);
-        updateStatsUi();
-    }
-    function updateStatsUi() {
-        var p = document.getElementById('r34-stats-processed');
-        var h = document.getElementById('r34-stats-hidden');
-        if (p) p.textContent = stats.processed;
-        if (h) h.textContent = stats.hidden;
-        safeSet(K.stats, stats);
-    }
-
-    // ===========================================================================
     // MODAL / DIALOG HELPERS
     // ===========================================================================
 
@@ -514,12 +483,12 @@
         var overlay = buildModal('Edit blacklist rules', body, [
             { label: 'Cancel' },
             {
-                label: 'Save & reload',
+                label: 'Save',
                 afterClose: function (_, ov) {
                     var ta = ov.querySelector('#r34th-rules-text');
                     var parsed = parseRulesInput(ta ? ta.value : '');
                     saveRules(parsed);
-                    try { location.reload(); } catch (e) { /* ignore */ }
+                    reapplyCurrentPage();
                 },
             },
         ]);
@@ -577,7 +546,7 @@
                 label: 'Replace',
                 afterClose: function () {
                     saveRules(parseRulesInput(cookie.join('\n')));
-                    try { location.reload(); } catch (e) { /* ignore */ }
+                    reapplyCurrentPage();
                 },
             },
             {
@@ -587,7 +556,7 @@
                     currentSet.forEach(function (t) { merged.add(t); });
                     cookie.forEach(function (t) { merged.add(t); });
                     saveRules(parseRulesInput(Array.from(merged).join('\n')));
-                    try { location.reload(); } catch (e) { /* ignore */ }
+                    reapplyCurrentPage();
                 },
             },
         ]);
@@ -690,7 +659,7 @@
 
     var ui = document.createElement('div');
     ui.id = 'r34_tag_hider_ui';
-    ui.dataset.r34thVersion = '7.6';
+    ui.dataset.r34thVersion = '7.7';
     ui.style.position = 'fixed';
     ui.style.top = (uiPos && uiPos.top) || '10px';
     if (uiPos && uiPos.left) ui.style.left = uiPos.left;
@@ -719,12 +688,6 @@
         '<button id="editTags" class="r34-btn">Edit Rules</button>',
         '<button id="importCookie" class="r34-btn" title="Diff-merge from Rule34 cookie">Import Cookie</button>',
         '<button id="testSandbox" class="r34-btn" title="Dry-run a sample post against the live ruleset">Test Sample</button>',
-        '<button id="toggleAutoAdvance" class="r34-btn">Auto-next: ' + (autoAdvance ? 'on' : 'off') + '</button>',
-        '<div id="r34_tag_hider_stats">',
-        '<span>proc <b id="r34-stats-processed">' + stats.processed + '</b></span>',
-        '<span>hid <b id="r34-stats-hidden">' + stats.hidden + '</b></span>',
-        '<span class="reset" id="r34-stats-reset" title="Reset counters">reset</span>',
-        '</div>',
         '<div style="font-size:10px;color:#666;margin-top:6px;text-align:center;">Toggle: <b>Alt+P</b></div>',
         '</div>',
     ].join('');
@@ -799,20 +762,13 @@
     document.getElementById('toggleSkip').addEventListener('click', function () {
         enabled = !enabled;
         safeSet(K.enabled, enabled);
-        try { location.reload(); } catch (e) { /* ignore */ }
+        var btn = document.getElementById('toggleSkip');
+        if (btn) btn.textContent = enabled ? 'Disable 🔴' : 'Enable 🟢';
+        reapplyCurrentPage();
     });
     document.getElementById('editTags').addEventListener('click', openTagsEditor);
     document.getElementById('importCookie').addEventListener('click', openCookieDialog);
     document.getElementById('testSandbox').addEventListener('click', openTestSandbox);
-    document.getElementById('toggleAutoAdvance').addEventListener('click', function () {
-        autoAdvance = !autoAdvance;
-        safeSet(K.autoAdvance, autoAdvance);
-        var btn = document.getElementById('toggleAutoAdvance');
-        if (btn) btn.textContent = 'Auto-next: ' + (autoAdvance ? 'on' : 'off');
-    });
-    document.getElementById('r34-stats-reset').addEventListener('click', function () {
-        if (window.confirm('Reset processed/hidden counts?')) resetStats();
-    });
 
     // ===========================================================================
     // COALESCED OBSERVERS — microtask wrapper that collapses a burst of DOM
@@ -876,62 +832,103 @@
     }
 
     // ===========================================================================
-    // CORE - LIST VIEW (with auto-next on empty result)
+    // CORE - LIVE FILTERING
     // ===========================================================================
+
+    var HIDDEN_ATTR = 'r34thHiderHidden';
+    var PROCESSED_ATTR = 'r34thHiderProcessed';
+    var ORIGINAL_DISPLAY_ATTR = 'r34thHiderOriginalDisplay';
+    var PARSED_SCRIPT_ATTR = 'r34thHiderParsed';
+    var PARSED_SIGNATURE_ATTR = 'r34thHiderSignature';
+    var viewCheck = null;
 
     function getTagsFromTitle(title) {
         return String(title || '').split(/\s+/).map(normalizeTag).filter(Boolean);
     }
 
+    // Keep filtered nodes in the DOM. Removing them made it impossible to
+    // reveal existing posts when the user enabled the script or changed rules.
+    function hideElement(element) {
+        if (!element || element.dataset[HIDDEN_ATTR] === '1') return;
+        element.dataset[ORIGINAL_DISPLAY_ATTR] = element.style.display || '';
+        element.dataset[HIDDEN_ATTR] = '1';
+        element.style.display = 'none';
+    }
+
+    function restoreHiddenElements() {
+        var selector = '[data-' + HIDDEN_ATTR.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); }) + '="1"]';
+        document.querySelectorAll(selector).forEach(function (element) {
+            element.style.display = element.dataset[ORIGINAL_DISPLAY_ATTR] || '';
+            delete element.dataset[HIDDEN_ATTR];
+            delete element.dataset[ORIGINAL_DISPLAY_ATTR];
+        });
+    }
+
+    function clearProcessedState() {
+        var processedSelector = '[data-' + PROCESSED_ATTR.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); }) + '="1"]';
+        document.querySelectorAll(processedSelector).forEach(function (element) {
+            delete element.dataset[PROCESSED_ATTR];
+        });
+        document.querySelectorAll('script[data-' + PARSED_SCRIPT_ATTR.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); }) + ']').forEach(function (script) {
+            delete script.dataset[PARSED_SCRIPT_ATTR];
+            delete script.dataset[PARSED_SIGNATURE_ATTR];
+        });
+    }
+
+    function getCurrentPageType() {
+        var urlParams = new URLSearchParams(location.search);
+        var page = urlParams.get('page');
+        var s = urlParams.get('s');
+        return page === 'favorites' ? 'favorites'
+        : (s === 'list' || !s) ? 'list'
+        : (s === 'view') ? 'view'
+        : null;
+    }
+
+    function reapplyCurrentPage() {
+        restoreHiddenElements();
+        clearProcessedState();
+
+        var pageType = getCurrentPageType();
+        // View pages use visibility rather than the display marker used by
+        // list/favorites cards, so restore that state even when disabling.
+        if (pageType === 'view') {
+            var image = document.getElementById('image');
+            if (image) {
+                image.style.visibility = '';
+                delete image.dataset.r34thHiderSignature;
+            }
+        }
+        if (!enabled) return;
+        if (pageType === 'list') processListPage();
+        else if (pageType === 'favorites') processFavoritesPage();
+        else if (pageType === 'view' && viewCheck) viewCheck();
+    }
+
     function processListPage(candidateThumbs) {
-        var thumbs = candidateThumbs || document.querySelectorAll(".thumb:not([data-r34th='1'])");
-        var processed = 0, hidden = 0;
+        if (!enabled) return;
+        var thumbs = candidateThumbs || document.querySelectorAll(".thumb:not([data-r34th-hider-processed='1'])");
         for (var i = 0; i < thumbs.length; i++) {
             var thumb = thumbs[i];
-            if (!thumb || !thumb.isConnected || thumb.dataset.r34th === '1') continue;
+            if (!thumb || !thumb.isConnected || thumb.dataset[PROCESSED_ATTR] === '1') continue;
             var img = thumb.querySelector('img');
             // Pagetual may insert the card before its image or tags arrive.
             // Leave it unmarked so the attribute-aware observer can retry it.
             if (!img) continue;
             var tagsText = img.title || img.alt || '';
             if (!tagsText.trim()) continue;
-            thumb.dataset.r34th = '1';
-            processed++;
-            if (anyRuleMatches(compiled, getTagsFromTitle(tagsText))) {
-                thumb.remove();
-                hidden++;
-            }
+            thumb.dataset[PROCESSED_ATTR] = '1';
+            if (anyRuleMatches(compiled, getTagsFromTitle(tagsText))) hideElement(thumb);
         }
-        if (processed) {
-            bumpStats(processed, hidden);
-            updateStatsUi();
-            maybeAutoAdvanceList();
-        }
-    }
-
-    var autoAdvanceTimer = null;
-    function maybeAutoAdvanceList() {
-        if (!autoAdvance) return;
-        var visible = document.querySelectorAll(".thumb:not([data-r34th='1'])").length;
-        if (visible > 0) return;
-        if (autoAdvanceTimer) return;
-        // Idle wait so any tiles streamed by Infinite Scroll can land before jumping.
-        autoAdvanceTimer = setTimeout(function () {
-            autoAdvanceTimer = null;
-            var stillVisible = document.querySelectorAll(".thumb:not([data-r34th='1'])").length;
-            if (stillVisible > 0) return;
-            var next = document.querySelector('#paginator a[alt="next"]');
-            if (!next || !next.href || next.href.endsWith('#')) return;
-            try { location.href = next.href; } catch (e) { /* ignore */ }
-        }, 1200);
     }
 
     function processFavoritesPage() {
+        if (!enabled) return;
         var cachedFavTags = window.__r34thFavCache || (window.__r34thFavCache = {});
 
         document.querySelectorAll('script').forEach(function (script) {
             var scriptText = script.textContent || '';
-            if (script.dataset.r34th === '1' && script.dataset.r34thSignature === scriptText) return;
+            if (script.dataset[PARSED_SCRIPT_ATTR] === '1' && script.dataset[PARSED_SIGNATURE_ATTR] === scriptText) return;
             var parsedAny = false;
             try {
                 var matches = scriptText.matchAll(/posts\[(\d+)\]\s*=\s*\{[^}]*tags:\s*"([^"]+)"/g);
@@ -944,16 +941,15 @@
             // Pagetual in a later task. Keep it retryable until we parsed at
             // least one post record, and remember the exact parsed text so a
             // later update is evaluated again.
-            if (parsedAny) script.dataset.r34th = '1';
-            if (parsedAny) script.dataset.r34thSignature = scriptText;
+            if (parsedAny) script.dataset[PARSED_SCRIPT_ATTR] = '1';
+            if (parsedAny) script.dataset[PARSED_SIGNATURE_ATTR] = scriptText;
         });
 
         var slots = document.querySelectorAll('a[href*="page=post"][href*="id="]');
-        var processed = 0, hidden = 0;
         for (var i = 0; i < slots.length; i++) {
             var a = slots[i];
             var slot = a.closest('.thumb');
-            if (!slot || slot.dataset.r34th === '1') continue;
+            if (!slot || slot.dataset[PROCESSED_ATTR] === '1') continue;
 
             var id = null;
             if (slot.id && slot.id.indexOf('p') === 0) id = slot.id.slice(1);
@@ -971,18 +967,11 @@
             if (!postTags) postTags = cachedFavTags[id];
             if (!postTags) continue;
 
-            slot.dataset.r34th = '1';
-            processed++;
+            slot.dataset[PROCESSED_ATTR] = '1';
             if (anyRuleMatches(compiled, postTags)) {
                 var parentSpan = slot.parentElement;
-                if (parentSpan && parentSpan.tagName === 'SPAN') parentSpan.remove();
-                else slot.remove();
-                hidden++;
+                hideElement(parentSpan && parentSpan.tagName === 'SPAN' ? parentSpan : slot);
             }
-        }
-        if (processed) {
-            bumpStats(processed, hidden);
-            updateStatsUi();
         }
     }
 
@@ -993,104 +982,79 @@
         if (nextLink) nextLink.addEventListener('mousedown', function () { dir = 'next'; });
         if (prevLink) prevLink.addEventListener('mousedown', function () { dir = 'prev'; });
 
-        function checkView() {
+        viewCheck = function () {
+            if (!enabled) return;
             var tagList = document.getElementById('tag-sidebar');
             var img = document.getElementById('image');
             if (!tagList || !img) return;
             var anchors = tagList.querySelectorAll('li a');
             if (!anchors.length) return;
             var tags = [];
-            for (var i = 0; i < anchors.length; i++) {
-                tags.push(normalizeTag(anchors[i].textContent));
-            }
+            for (var i = 0; i < anchors.length; i++) tags.push(normalizeTag(anchors[i].textContent));
             var postId = '';
             try { postId = new URL(location.href).searchParams.get('id') || ''; } catch (e) { /* ignore */ }
-            var media = img.currentSrc || img.src || img.getAttribute('src') || '';            var signature = postId + '\\u001f' + media + '\\u001f' + tags.join('\\u001e');
-            // In-place SPA navigation can reuse #image for another post;
-            // identify content by route/media/tags instead of a permanent flag.
-            if (img.dataset.r34thSignature === signature) return;
-            img.dataset.r34thSignature = signature;
-            // A previously blocked image may be reused for a new, allowed post.
+            var media = img.currentSrc || img.src || img.getAttribute('src') || '';
+            var signature = postId + '\\u001f' + media + '\\u001f' + tags.join('\\u001e');
+            if (img.dataset.r34thHiderSignature === signature) return;
+            img.dataset.r34thHiderSignature = signature;
             img.style.visibility = '';
 
-            bumpStats(1, 0);
             if (anyRuleMatches(compiled, tags)) {
                 img.style.visibility = 'hidden';
-                bumpStats(0, 1);
                 var target = dir === 'next' ? nextLink : prevLink;
                 if (target && target.href && !target.href.endsWith('#')) {
                     try { target.click(); } catch (e) { /* ignore */ }
                 }
             }
-            updateStatsUi();
-        }
-
-        var root = document.getElementById('post-view') || document.body;
-        new MutationObserver(makeCoalesced(checkView)).observe(root, {
-            childList: true,
-            subtree: true,
-            characterData: true,
-            attributes: true,
-            attributeFilter: ['title', 'alt', 'src'],
-        });
-        checkView();
-    }
-
-    if (enabled) {
-        var urlParams = new URLSearchParams(location.search);
-        var page = urlParams.get('page');
-        var s = urlParams.get('s');
-        var pageType = page === 'favorites' ? 'favorites'
-        : (s === 'list' || !s) ? 'list'
-        : (s === 'view') ? 'view'
-        : null;
-
-        var observerOptions = {
-            childList: true,
-            subtree: true,
-            characterData: true,
-            // Infinite-scroll scripts often add the card first and set
-            // img.title/img.alt/src in a later task.
-            attributes: true,
-            attributeFilter: ['title', 'alt', 'src'],
         };
 
-        if (pageType === 'list') {
-            // Observe the document element so a SPA/Pagetual replacement of
-            // <body> does not orphan the observer.
-            new MutationObserver(makeMutationCoalesced(function (mutations) {
-                var candidates = collectMutationThumbs(mutations);
-                if (candidates.length) processListPage(candidates);
-            })).observe(document.documentElement, observerOptions);
-            processListPage();
-        } else if (pageType === 'favorites') {
-            new MutationObserver(makeMutationCoalesced(function (mutations) {
-                var relevant = (mutations || []).some(function (mutation) {
-                    if (mutation.type === 'attributes') {
-                        return !!(mutation.target.closest && mutation.target.closest('.thumb'));
-                    }
-                    if (mutation.type === 'characterData') {
-                        return !!(mutation.target.parentElement && mutation.target.parentElement.closest('script, .thumb'));
-                    }
-                    return Array.from(mutation.addedNodes || []).some(function (node) {
-                        return node.nodeType === 1 && (node.matches && (node.matches('.thumb, script, a[href*="page=post"]') || node.querySelector('.thumb, script, a[href*="page=post"]')));
-                    });
-                });
-                if (relevant) processFavoritesPage();
-            })).observe(document.documentElement, observerOptions);
-            processFavoritesPage();
-        } else if (pageType === 'view') {
-            processViewPage();
-        }
-
-        // Auto-advance debounce lives at module scope; if the user navigates
-        // away during the 1.2 s wait, cancel it so it cannot fire on the new
-        // document after observers reconnect.
-        window.addEventListener('pagehide', function () {
-            if (autoAdvanceTimer) {
-                clearTimeout(autoAdvanceTimer);
-                autoAdvanceTimer = null;
-            }
+        var root = document.getElementById('post-view') || document.body;
+        new MutationObserver(makeCoalesced(viewCheck)).observe(root, {
+            childList: true,
+            subtree: true,
+            characterData: true,
+            attributes: true,
+            attributeFilter: ['title', 'alt', 'src'],
         });
+        viewCheck();
+    }
+
+    var pageType = getCurrentPageType();
+    var observerOptions = {
+        childList: true,
+        subtree: true,
+        characterData: true,
+        // Infinite-scroll scripts often add the card first and set
+        // img.title/img.alt/src in a later task.
+        attributes: true,
+        attributeFilter: ['title', 'alt', 'src'],
+    };
+
+    // Keep observers connected even while disabled. This makes Enable apply to
+    // posts already present and lets the same observer catch Pagetual batches.
+    if (pageType === 'list') {
+        new MutationObserver(makeMutationCoalesced(function (mutations) {
+            var candidates = collectMutationThumbs(mutations);
+            if (candidates.length) processListPage(candidates);
+        })).observe(document.documentElement, observerOptions);
+        processListPage();
+    } else if (pageType === 'favorites') {
+        new MutationObserver(makeMutationCoalesced(function (mutations) {
+            var relevant = (mutations || []).some(function (mutation) {
+                if (mutation.type === 'attributes') {
+                    return !!(mutation.target.closest && mutation.target.closest('.thumb'));
+                }
+                if (mutation.type === 'characterData') {
+                    return !!(mutation.target.parentElement && mutation.target.parentElement.closest('script, .thumb'));
+                }
+                return Array.from(mutation.addedNodes || []).some(function (node) {
+                    return node.nodeType === 1 && (node.matches && (node.matches('.thumb, script, a[href*="page=post"]') || node.querySelector('.thumb, script, a[href*="page=post"]')));
+                });
+            });
+            if (relevant) processFavoritesPage();
+        })).observe(document.documentElement, observerOptions);
+        processFavoritesPage();
+    } else if (pageType === 'view') {
+        processViewPage();
     }
 })();

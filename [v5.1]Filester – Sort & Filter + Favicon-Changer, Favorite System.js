@@ -4,12 +4,8 @@
 // @author       It's a Me, jAstn!
 // @version      5.1
 // @description  Lädt alle Seiten, cached via IndexedDB, sortierbar + Live Name-Filter. Integriert sich nativ ins Website-Design.
-// @match        https://filester.me/f/*
-// @match        https://filester.sh/f/*
-// @match        https://filester.si/f/*
-// @match        https://filester.gg/f/*
-// @match        https://filester.me/manager
-// @match        https://filester.me/manager/*
+// @include      *://filester.*/f/*
+// @include      *://filester.*/manager*
 // @include      *://filester.*/*
 // @tag          Eigene Scripts
 // @grant        GM_xmlhttpRequest
@@ -570,13 +566,13 @@ header h1 #fss-fav-btn {
             }
             a.setAttribute('href', href);
 
-            // Buttons in einer file-card sollen weiterhin ihre eigene Aktion ausführen.
+            // Capture-Phase: läuft vor dem onclick der Seite → verhindert Navigation zuverlässig.
+            // Nur preventDefault (kein stopPropagation), damit toggleFileDropdown & Co. weiter laufen.
             a.addEventListener('click', event => {
-                if (event.target.closest('button, [role="button"], input, select, textarea')) {
+                if (event.target.closest('button, [role="button"], input, select, textarea, .menu-container, .dropdown-menu')) {
                     event.preventDefault();
-                    event.stopPropagation();
                 }
-            });
+            }, { capture: true });
 
             while (node.firstChild) a.appendChild(node.firstChild);
             node.parentNode?.replaceChild(a, node);
@@ -1228,9 +1224,9 @@ header h1 #fss-fav-btn {
                 // komplett ersetzen. Beobachtet werden nur relevante Änderungen.
                 const observer = new MutationObserver(records => {
                     if (records.some(record => Array.from(record.addedNodes).some(node =>
-                        node.nodeType === Node.ELEMENT_NODE &&
-                        (node.matches?.('.files-grid, .file-card') || node.querySelector?.('.files-grid, .file-card'))
-                    ))) {
+                                                                                  node.nodeType === Node.ELEMENT_NODE &&
+                                                                                  (node.matches?.('.files-grid, .file-card') || node.querySelector?.('.files-grid, .file-card'))
+                                                                                 ))) {
                         convertManagerGrid();
                     }
                 });
