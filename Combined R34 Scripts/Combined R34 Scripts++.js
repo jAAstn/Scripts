@@ -2,7 +2,7 @@
 // @name         Combined R34 Scripts++
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      5.25
+// @version      5.27
 // @description  Combines multiple scripts for rule34 with performance improvements, UI Panel, API key support + integrated Tag Hider++ (live toggle, no reload).
 // @match        https://rule34.xxx/*
 // @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAAAAGVQALYondf////+67aQPAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC
@@ -128,8 +128,7 @@
     const TAG = (() => {
         const K = {
             rules: 'r34th_rules_v3', rulesLegacyV2: 'r34th_rules_v2', rulesLegacy: 'forbiddenTags',
-            enabledLegacy: 'enabled', uiVisibleLegacy: 'uiVisible', uiPosLegacy: 'uiPosition',
-            enabled: 'r34th_enabled', uiVisible: 'r34th_ui_visible', uiPos: 'r34th_ui_pos',
+            enabledLegacy: 'enabled', enabled: 'r34th_enabled',
         };
         const safeGet = (key, fb) => { try { const v = GM_getValue(key, fb); return (v === undefined || v === null) ? fb : v; } catch (e) { return fb; } };
         const safeSet = (key, val) => { try { GM_setValue(key, val); } catch (e) { /* ignore */ } };
@@ -466,18 +465,32 @@
             }
             return null;
         };
+        // Inkrementeller Spiegel versteckter Elemente (ersetzt Voll-Dokument-Scans)
+        let hiddenElements = new Set();
         const hideElement = el => {
             if (!el || el.dataset[HIDDEN_ATTR] === '1') return;
             el.dataset[ORIGINAL_DISPLAY_ATTR] = el.style.display || '';
             el.dataset[HIDDEN_ATTR] = '1';
             el.style.display = 'none';
+            hiddenElements.add(el);
         };
         const restoreHiddenElements = () => {
-            document.querySelectorAll('[data-r34th-hider-hidden="1"]').forEach(el => {
+            hiddenElements.forEach(el => {
+                if (!el.isConnected) return; // wurde inzwischen extern aus dem DOM entfernt
                 el.style.display = el.dataset[ORIGINAL_DISPLAY_ATTR] || '';
                 delete el.dataset[HIDDEN_ATTR];
                 delete el.dataset[ORIGINAL_DISPLAY_ATTR];
             });
+            hiddenElements.clear();
+        };
+        const getHiddenCount = () => {
+            // Nur noch im DOM befindliche zählen; verwaiste Einträge aufräumen
+            let n = 0;
+            hiddenElements.forEach(el => {
+                if (el.isConnected) n++;
+                else hiddenElements.delete(el);
+            });
+            return n;
         };
         const clearProcessedState = () => {
             document.querySelectorAll('[data-r34th-hider-processed="1"]').forEach(el => delete el.dataset[PROCESSED_ATTR]);
@@ -608,7 +621,11 @@
             });
             return Array.from(found);
         };
+        let observersInitialized = false;
         const initObservers = () => {
+            // Idempotent: nur EIN Observer-Satz pro Session (keine Doppel-Verarbeitung)
+            if (observersInitialized) return;
+            observersInitialized = true;
             const r = getRoute();
             if (r.section === 'list' || !r.page) {
                 const obs = new MutationObserver(makeMutationCoalesced(ms => { const cands = collectMutationThumbs(ms); if (cands.length) processListPage(cands); }));
@@ -634,11 +651,7 @@
             }
         };
         GM_addStyle([
-            '#r34_tag_hider_ui{background:#222;color:#fff;padding:6px 8px;border-radius:0px;z-index:99999;font-size:13px;border:1px solid #444;user-select:none;box-shadow:none;transition:opacity .2s;font-family:ui-sans-serif,system-ui,sans-serif;width:260px;left:265px !important;top:32px !important;border-bottom-width:1px}',
-            '#r34_tag_hider_ui_header{cursor:move;border-bottom:1px solid #444;padding-bottom:5px;margin-bottom:6px;display:flex;justify-content:center;align-items:center;gap:8px}',
-            '#r34_tag_hider_ui_header b{font-size:13px}',
             '.r34-btn:focus-visible{outline:2px solid #6cf;outline-offset:1px}',
-            '.r34-tag-action:focus-visible{outline:2px solid #6cf;outline-offset:1px}',
             '.r34-btn{margin-top:4px;width:100%;cursor:pointer;font-size:12px;background:#333;color:#fff;border:1px solid #555;padding:5px 8px;border-radius:3px;transition:background .15s;box-sizing:border-box;text-align:center}',
             '.r34-btn:hover{background:#444}',
             '.r34-btn:active{filter:brightness(1.2)}',
@@ -653,7 +666,7 @@
             '.r34-tag-list{background:#1a1a1a;padding:6px 8px;border-radius:3px;max-height:14em;overflow-y:auto;font-size:11px;margin:6px 0;line-height:1.4}',
         ].join('\n'));
 
-        return { getEnabled: () => enabled, toggle, reapply, processAll, openRules: openTagsEditor, openCookie: openCookieDialog, initObservers, reloadForRoute, isRouteLockedOff };
+        return { getEnabled: () => enabled, toggle, reapply, processAll, openRules: openTagsEditor, openCookie: openCookieDialog, initObservers, reloadForRoute, isRouteLockedOff, getHiddenCount };
     })();
     // --- UTILS ---
     const debounce = (fn, ms) => {
@@ -692,6 +705,25 @@
         ).toString();
         return url.href;
     };
+
+    // --- WERBUNG/STÖR-SELEKTOREN ---
+    // Eine Quelle für CSS (sofort verstecken) UND JS-Entfernung (pagetual-Batches).
+    const AD_SELECTORS = [
+        'div.a_list#lmid',
+        'div.horizontalFlexWithMargins[style*="justify-content: center"]',
+        '.exo-native-widget-outer-container',
+        'span[data-nosnippet]',
+    ];
+    // Marker, anhand derer Werbung/iframes in inline-flex-Containern erkannt werden
+    const AD_MARKERS = [
+        '.exo-native-widget-outer-container',
+        '.adsbygoogle',
+        'ins.adsbygoogle',
+        'iframe[src*="exoclick"]',
+        'iframe[src*="exosrv"]',
+        '[data-ad-slot]',
+        '[data-ad-client]'
+    ];
 
     // --- STYLES ---
     GM_addStyle(`
@@ -753,7 +785,7 @@
         span.thumb:has(img.blacklist-img), .blacklisted-image.thumb, span.blacklisted-image { display: none !important; }
         ` : ''}
         ${CONFIG.removeAnnoyances ? `
-        div.a_list#lmid, div.horizontalFlexWithMargins[style*="justify-content: center"], .exo-native-widget-outer-container, span[data-nosnippet] { display: none !important; }
+        ${AD_SELECTORS.join(', ')} { display: none !important; }
         /* Nur inline-flex-Container ausblenden, die nachweislich Werbung/iframes enthalten */
         div[style*="display: inline-flex"]:has(iframe), div[style*="display: inline-flex"]:has(ins.adsbygoogle), div[style*="display: inline-flex"]:has(.adsbygoogle) { display: none !important; }
         ` : ''}
@@ -1010,19 +1042,9 @@
         });
     };
 
-    // Marker, anhand derer Werbung/iframes zuverlässig erkannt werden
-    const AD_MARKERS = [
-        '.exo-native-widget-outer-container',
-        '.adsbygoogle',
-        'ins.adsbygoogle',
-        'iframe[src*="exoclick"]',
-        'iframe[src*="exosrv"]',
-        '[data-ad-slot]',
-        '[data-ad-client]'
-    ];
     const removeAnnoyances = (ctx) => {
-        // Bekannte Ad-/Stör-Container direkt entfernen
-        ctx.querySelectorAll?.('div.a_list#lmid, div.horizontalFlexWithMargins[style*="justify-content: center"], .exo-native-widget-outer-container, span[data-nosnippet]').forEach(el => el.remove());
+        // Bekannte Ad-/Stör-Container direkt entfernen (Selektoren aus AD_SELECTORS)
+        ctx.querySelectorAll?.(AD_SELECTORS.join(', ')).forEach(el => el.remove());
 
         // div[style*="display: inline-flex"] nur entfernen, wenn sie nachweislich
         // Werbung/iframes enthalten – der alte pauschale Selektor hätte auch
@@ -1174,12 +1196,17 @@
     })();
     const updateFavicon = () => {
         try {
+            // 4 eindeutige Icons; 'profile-name'/'profile-id' teilen denselben URI
+            const ICON_POST = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAAAAGVQALYondf////+67aQPAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC';
+            const ICON_USER = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAABVAHmNAMrNnf////9vNKohAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC';
+            const ICON_PROFILE = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAAATExMgICBISEj///+FO3OXAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC';
+            const ICON_FAVORITES = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAABOAACBEBD/UVH///9FPR7/AAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC';
             const ICON_MAP = [
-                { match: 'post', icon: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAAAAGVQALYondf////+67aQPAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC' },
-                { match: 'user', icon: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAABVAHmNAMrNnf////9vNKohAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC' },
-                { match: 'profile-name', icon: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAAATExMgICBISEj///+FO3OXAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC' },
-                { match: 'profile-id', icon: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAAATExMgICBISEj///+FO3OXAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC' },
-                { match: 'favorites', icon: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAABOAACBEBD/UVH///9FPR7/AAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC' },
+                { match: 'post', icon: ICON_POST },
+                { match: 'user', icon: ICON_USER },
+                { match: 'profile-name', icon: ICON_PROFILE },
+                { match: 'profile-id', icon: ICON_PROFILE },
+                { match: 'favorites', icon: ICON_FAVORITES },
             ];
             const route = getRoute();
             const iconEntry = route.isPostView
@@ -1347,7 +1374,8 @@
         sidebar.style.backgroundColor = enabled ? COLOR_ON : COLOR_OFF;
         const count = sidebar.querySelector('#blacklist-count');
         if (count) {
-            const n = document.querySelectorAll('[data-r34th-hider-hidden="1"]').length;
+            // Inkrementeller Zähler aus dem TAG-Modul statt Voll-Dokument-Scan
+            const n = TAG.getHiddenCount();
             count.textContent = n > 0 ? String(n) : '';
         }
     };
@@ -1404,6 +1432,11 @@
     const setupSidebarIntegration = () => {
         const tryIntegrate = () => {
             const sidebar = document.getElementById('blacklisted-sidebar');
+            // Bereits integriert: nur noch prüfen, ob die Route die Sidebar entfernen will
+            if (sidebar && sidebar.dataset.r34thSmartSkip === '1') {
+                if (TAG.isRouteLockedOff()) sidebar.remove();
+                return;
+            }
             // Gesperrte Routen (Post-Ansicht, Ausnahme-Favorit): Sidebar komplett entfernen
             if (TAG.isRouteLockedOff()) {
                 if (sidebar) sidebar.remove();
@@ -1414,8 +1447,8 @@
             if (sb) integrateBlacklistedSidebar(sb);
         };
         tryIntegrate();
-        // Sicherheitsnetz, falls die Sidebar erst später eingefügt wird
-        const obs = new MutationObserver(tryIntegrate);
+        // Sicherheitsnetz für später eingefügte Sidebars – debounced statt pro Mutation
+        const obs = new MutationObserver(debounce(tryIntegrate, CONSTANTS.DEBOUNCE_MUTATION_MS));
         obs.observe(document.documentElement, { childList: true, subtree: true });
         observers.push(obs);
     };
@@ -1614,8 +1647,8 @@
         if (CONFIG.collapsibleHeader) setupCollapsibleHeader();
         setupControlPanel();
         setupSidebarIntegration();
-        TAG.initObservers();
-        TAG.processAll();
+        // Kein zweites initObservers/processAll: Guard macht es idempotent,
+        // runAll() darunter verarbeitet den kompletten DOM.
         if (typeof GM_registerMenuCommand === 'function') {
             GM_registerMenuCommand('Toggle r34 Panel', () => {
                 const p = document.querySelector('.r34-panel');
@@ -1625,8 +1658,10 @@
         if (CONFIG.restoreDeletedPost && canRestore && getRoute().isPostView) setTimeout(restoreDeletedPost, 500);
 
         const runAll = (contexts = [document]) => {
-            dedupeContexts(contexts).forEach(ctx => {
-                TAG.processAll();
+            const unique = dedupeContexts(contexts);
+            // Tag-Hider EINMAL pro Batch – processAll() scannt ohnehin das ganze Dokument
+            TAG.processAll();
+            unique.forEach(ctx => {
                 if (CONFIG.hideBlacklisted) hideBlacklisted(ctx);
                 if (CONFIG.removeDuplicates) removeDuplicateThumbnails(ctx);
                 if (CONFIG.removeAnnoyances) removeAnnoyances(ctx);
@@ -1638,7 +1673,7 @@
             // Leere Thumb-Spans erst nach dem Paint prüfen – blockiert den Load nicht mehr
             if (CONFIG.hideEmptyThumbSpans) {
                 const defer = window.requestIdleCallback || ((cb) => setTimeout(cb, 200));
-                defer(() => dedupeContexts(contexts).forEach(ctx => hideEmptyThumbSpans(ctx)));
+                defer(() => unique.forEach(ctx => hideEmptyThumbSpans(ctx)));
             }
             if (CONFIG.cleanupFavoritesArtifacts) cleanupFavoritesArtifacts();
         };

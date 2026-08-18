@@ -215,6 +215,63 @@ vom Observer verarbeitet.
 
 ---
 
+## v5.26 – Performance-Optimierung: weniger DOM-Arbeit, gleiches Verhalten
+
+**Ziel:** Redundante Voll-Dokument-Scans und doppelte Observer-Verarbeitung entfernen,
+ohne das sichtbare Verhalten zu ändern.
+
+**Änderungen:**
+- **Doppelte Observer-Initialisierung entfernt:** `TAG.initObservers()` +
+  `TAG.processAll()` liefen in `init()` zweimal; der zweite Aufruf registrierte einen
+  zweiten MutationObserver auf `document.documentElement`, sodass jede Mutation doppelt
+  verarbeitet wurde. `initObservers()` ist jetzt idempotent (Guard `observersInitialized`);
+  `runAll()` direkt darunter übernimmt die Verarbeitung.
+- **`processAll()` aus dem Context-Loop:** `runAll()` rief den Voll-Dokument-Scan pro
+  Context auf (bei Pagetual-Batches mit vielen Nodes = mehrfache identische Arbeit);
+  jetzt läuft er einmal pro Batch. Das `dedupeContexts`-Ergebnis wird für den Haupt-Loop
+  und die deferred `hideEmptyThumbSpans`-Prüfung wiederverwendet.
+- **Inkrementeller Versteckt-Zähler:** Das TAG-Modul pflegt ein `Set` aller aktuell
+  versteckten Elemente (`hideElement`/`restoreHiddenElements`) und exportiert
+  `getHiddenCount()` (räumt verwaiste Einträge z.B. nach SPA-Navigation auf).
+  `refreshBlacklistedSidebar()` zählt damit O(versteckt) statt eines Voll-Dokument-Scans.
+- **Sidebar-Integration debounced:** Der `tryIntegrate`-MutationObserver in
+  `setupSidebarIntegration()` läuft jetzt debounced (150 ms) + Early-Exit für bereits
+  integrierte Sidebars – vorher: URL-Parse + ggf. DOM-Umbau bei JEDER Mutation.
+- **Icon-Dedup:** `updateFavicon()` nutzt 4 eindeutige Konstanten
+  (`ICON_POST`/`ICON_USER`/`ICON_PROFILE`/`ICON_FAVORITES`); `profile-name`/`profile-id`
+  teilen denselben Daten-URI (vorher 5× je ~470 Zeichen dupliziert).
+
+**Hinweis:** Datei minimal gewachsen (Guard + Zähler + Kommentare), Laufzeit-Arbeit
+spürbar reduziert.
+
+**Betroffen:** TAG-Modul (initObservers, hideElement, restoreHiddenElements, Export),
+`runAll`, `refreshBlacklistedSidebar`, `setupSidebarIntegration`, `updateFavicon`.
+
+---
+
+## v5.27 – Aufräumen: toter Code entfernt + Werbe-Selektoren vereinheitlicht
+
+**Ziel:** Toten Code aus der Standalone-Tag-Hider-Ära entfernen und die doppelt
+gepflegten Werbe-Selektorlisten auf eine Quelle reduzieren.
+
+**Änderungen:**
+- **Tote CSS-Regeln entfernt:** `#r34_tag_hider_ui`, `#r34_tag_hider_ui_header` und
+  `.r34-tag-action` (Styling der alten Standalone-Tag-Hider-UI, existiert nicht mehr)
+  aus `GM_addStyle` gelöscht.
+- **Ungenutzte Storage-Konstanten entfernt:** `K.uiVisible`, `K.uiPos`,
+  `K.uiVisibleLegacy`, `K.uiPosLegacy` – nirgends mehr referenziert (Panel-Zustand
+  läuft über `r34_button_visible`/`r34_button_pos` im Control-Panel).
+- **Werbe-Selektoren vereinheitlicht:** `AD_SELECTORS` (direkt entfernte Stör-Container)
+  und `AD_MARKERS` (Marker für die inline-flex-Prüfung) stehen jetzt zentral VOR den
+  Styles; die CSS-Regel (`display:none`) und `removeAnnoyances()` erzeugen beide ihre
+  Selektoren aus `AD_SELECTORS.join(', ')` statt sie doppelt zu pflegen. Ausgabe ist
+  byte-identisch zur vorherigen hartkodierten CSS-Regel.
+
+**Betroffen:** TAG-Modul (K, GM_addStyle), Styles-Block, neue Konstanten
+`AD_SELECTORS`/`AD_MARKERS`, `removeAnnoyances`.
+
+---
+
 ## Anhang A – Storage-Keys Übersicht
 
 | Key | Typ | Bedeutung | Seit |
