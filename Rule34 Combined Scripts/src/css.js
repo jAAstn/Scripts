@@ -40,21 +40,21 @@ export const PAGE_INDICATOR_CSS = '#page-indicator{position:fixed;bottom:10px;ri
 export const BLACKLIST_CSS = 'span.thumb:has(img.blacklist-img),.blacklisted-image.thumb,span.blacklisted-image{display:none!important}';
 
 // --- Control-Panel (panel.js) ---
-// Hinweis: left/top bewusst NICHT per !important gesetzt – das Drag-Handling
-// (r34_button_pos) und die Panel-Positionierung unter dem Button laufen über
-// Inline-Styles und würden sonst überschrieben.
+// Hinweis: left/top stehen bewusst MIT !important (feste Position 100px/1px).
+// Konsequenz: Das Drag-Handling (r34_button_pos) und die Panel-Positionierung
+// unter dem Button laufen über Inline-Styles und werden von !important
+// überschrieben – der Button ist nicht mehr verschiebbar (bewusste Wahl).
 export const PANEL_CSS = [
-    '.r34-panel-btn{position:absolute;z-index:10000;padding:4px 8px;font-size:16px;background:#222;color:#eee;border:1px solid #444;border-radius:0;cursor:move;user-select:none;width:278px!important;border-bottom-width:0;height:31px}',
-    '.r34-panel{position:absolute;background:#222;color:#eee;padding:10px;border-radius:0;font-size:12px;z-index:9999;display:none;font-family:sans-serif;border:1px solid #555;padding-top:5px}',
-    '.r34-panel form label{display:block;margin-bottom:2px;cursor:pointer}',
-    '.r34-panel form input{margin-right:8px}',
-    '.r34-panel form strong{color:#0af;display:block;border-bottom:1px solid #444;padding-bottom:0;margin-bottom:0}',
-    '.r34-panel button{margin-top:4px;padding:2px 5px;color:#fff;border:none;border-radius:0;cursor:pointer;margin-right:4px}',
-    '.r34-panel .save-btn{background:#0af}',
-    '.r34-panel .cancel-btn{background:#444}',
-    // Tooltip-Info (ℹ️-Spans in den Feature-Listen des Panels)
-    '.tooltip-info{cursor:help;margin-left:4px;opacity:.7}',
-    '.tooltip-info:hover{opacity:1}',
+  '.r34-panel-btn{position:absolute;z-index:10000;padding:4px 8px;font-size:16px;background:#222;color:#eee;border:1px solid #444;border-radius:0px;cursor:move;user-select:none;width:278px!important;left:100px!important;top:1px!important;border-bottom-width:0px;height:31px;}',
+  '.r34-panel{position:absolute;background:#222;color:#eee;padding:10px;border-radius:0;font-size:12px;z-index:9999;display:none;font-family:sans-serif;border:1px solid #555;top:27px!important;width:255.859px!important;left:100px!important;padding-top:5px;}',
+  '.r34-panel form label{display:block;margin-bottom:2px;cursor:pointer}',
+  '.r34-panel form input{margin-right:8px}',
+  '.r34-panel form strong{color:#0af;display:block;border-bottom:1px solid #444;padding-bottom:0;margin-bottom:0}',
+  '.r34-panel button{margin-top:4px;padding:2px 5px;color:#fff;border:none;border-radius:0;cursor:pointer;margin-right:4px;}',
+  '.r34-panel .save-btn{background:#0af}',
+  '.r34-panel .cancel-btn{background:#444}',
+  '.tooltip-info{cursor:help;margin-left:4px;opacity:.7}',
+  '.tooltip-info:hover{opacity:1}',
 ].join('\n');
 
 // --- API-Key-Prompt (api.js): ID-basiertes Modal ---

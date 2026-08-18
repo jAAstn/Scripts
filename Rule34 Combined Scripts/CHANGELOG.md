@@ -315,6 +315,36 @@ gepflegten Werbe-Selektorlisten auf eine Quelle reduzieren.
 
 ---
 
+## v5.29 – CSS-Zentralisierung (src/css.js) + esbuild-Bundle-Stand
+
+**Ziel:** Alle Styles an einer Stelle pflegen („auf einen Blick“) und das committete
+Bundle dauerhaft auf den echten Build-Stand bringen, damit künftige Builds kleine,
+lesbare Diffs erzeugen.
+
+**Änderungen:**
+- **Neu: `src/css.js` – zentrale CSS-Sammlung.** Alle Styles des Scripts als benannte
+  Konstanten (`TAG_CSS`, `HEADER_CSS`, `PAGE_INDICATOR_CSS`, `BLACKLIST_CSS`,
+  `PANEL_CSS`, `API_MODAL_CSS`). Jedes Feature importiert NUR seine Konstanten und
+  injiziert sie per `GM_addStyle` genau dort, wo es aktiv wird (feature-gated:
+  Header-Styles nur wenn der Header existiert, Panel-Styles nur im Control-Panel usw.).
+- **`tag-hider.js`:** bisheriger `GM_addStyle`-Block durch `TAG_CSS`-Import ersetzt
+  (Ausgabe byte-identisch verifiziert).
+- **esbuild-Bundle-Stand:** Die installierbare Datei ist jetzt das echte Build-Artefakt
+  (esbuild-Format). Der frühere, von Hand reformatierte Stand wurde einmalig durch den
+  Build ersetzt und dieser Format-Diff committet – ab jetzt erzeugt jeder Build kleine
+  Diffs, und die gebaute Datei wird nicht mehr von Hand editiert.
+- **PANEL_CSS – `left`/`top`-`!important`:** Die Werte wurden in der ersten Version der
+  Zentralisierung entfernt, weil sie das Drag-Handling des Panel-Buttons überschreiben
+  (`r34_button_pos` und die Panel-Positionierung unter dem Button laufen über
+  Inline-Styles, die gegen `!important` verlieren). Auf Wunsch des Users
+  **wiederhergestellt** – Konsequenz: Der Button steht fest auf 100px/1px und ist nicht
+  mehr verschiebbar, die gespeicherte Position wird ignoriert.
+
+**Betroffen:** neu `src/css.js`; `tag-hider.js`, `features.js`, `panel.js`, `api.js`
+(CSS-Importe); Build-Artefakt `Rule34 Combined Scripts.js` (@version 5.29).
+
+---
+
 ## Häufige Befehle (Entwicklung)
 
 Kurzreferenz für den täglichen Workflow – alle Befehle im Projektordner `Rule34 Combined Scripts/`:
