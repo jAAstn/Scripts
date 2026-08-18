@@ -2,7 +2,7 @@
 // @name         Combined R34 Scripts++
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      5.1
+// @version      5.2
 // @description  Combines multiple scripts for rule34 with performance improvements, UI Panel, API key support + integrated Tag Hider++ (live toggle, no reload).
 // @match        https://rule34.xxx/*
 // @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAAAAGVQALYondf////+67aQPAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC
@@ -320,13 +320,25 @@
             }
             return [];
         };
-        const saveRules = newRules => { rules = newRules; compiled = compileRules(rules); safeSet(rulesKey(), rules); };
+        const saveRules = (newRules, key) => {
+            const target = key || rulesKey();
+            safeSet(target, newRules);
+            // Nur in den Arbeitsspeicher übernehmen, wenn noch das gleiche Profil aktiv ist
+            if (rulesKey() === target) {
+                rules = newRules;
+                compiled = compileRules(rules);
+            }
+        };
         rules = loadRules(rulesKey());
         compiled = compileRules(rules);
 
         // Profil-Cache + Reload für SPA-Navigation (ohne Seitenneuladung)
         let lastProfile = routeType() + (isExemptFavorite() ? ':exempt' : '');
         const reloadForRoute = () => {
+            // Offenes Bearbeitungsfenster bei Seitenwechsel schließen – verhindert
+            // versehentliches Speichern ins falsche Profil (SPA-Navigation).
+            const openModal = document.querySelector('.r34-modal-overlay');
+            if (openModal) openModal.remove();
             const prof = routeType() + (isExemptFavorite() ? ':exempt' : '');
             if (prof === lastProfile) return;
             lastProfile = prof;
@@ -371,6 +383,7 @@
             return overlay;
         };
         const openTagsEditor = () => {
+            const targetKey = rulesKey(); // Profil beim Öffnen einfrieren
             const overlay = buildModal('Edit blacklist rules' + (isFavProfile() ? ' — Favorites' : ' — Tags/Posts'), [
                 '<div class="hint">One rule per line (comma also accepted).<br>Whitespace / <code>&amp;</code> = AND, <code>|</code> = OR. Wildcards: <code>furry*</code> · Comments after <code>//</code>.</div>',
                 '<textarea id="r34th-rules-text"></textarea>',
@@ -378,7 +391,7 @@
                 { label: 'Cancel' },
                 { label: 'Save', afterClose: (_, ov) => {
                     const ta = ov.querySelector('#r34th-rules-text');
-                    saveRules(parseRulesInput(ta ? ta.value : ''));
+                    saveRules(parseRulesInput(ta ? ta.value : ''), targetKey);
                     reapply();
                 } },
             ]);
@@ -386,6 +399,7 @@
             ta.value = rules.map(astToText).filter(Boolean).join('\n');
         };
         const openCookieDialog = () => {
+            const targetKey = rulesKey(); // Profil beim Öffnen einfrieren
             const cookie = getTagsFromCookie();
             if (!cookie.length) { alert("Kein 'tag_blacklist' Cookie gefunden oder Liste ist leer."); return; }
             const currentSet = new Set();
@@ -402,8 +416,8 @@
                 '<div class="hint">Replace = cookie wins · Merge = union · Cancel = keep as is.</div>',
             ].join(''), [
                 { label: 'Cancel' },
-                { label: 'Replace', afterClose: () => { saveRules(parseRulesInput(cookie.join('\n'))); reapply(); } },
-                { label: 'Merge (union)', afterClose: () => { const m = new Set(); currentSet.forEach(t => m.add(t)); cookie.forEach(t => m.add(t)); saveRules(parseRulesInput(Array.from(m).join('\n'))); reapply(); } },
+                { label: 'Replace', afterClose: () => { saveRules(parseRulesInput(cookie.join('\n')), targetKey); reapply(); } },
+                { label: 'Merge (union)', afterClose: () => { const m = new Set(); currentSet.forEach(t => m.add(t)); cookie.forEach(t => m.add(t)); saveRules(parseRulesInput(Array.from(m).join('\n')), targetKey); reapply(); } },
             ]);
         };
 
@@ -639,7 +653,7 @@
             '.r34-tag-list{background:#1a1a1a;padding:6px 8px;border-radius:3px;max-height:14em;overflow-y:auto;font-size:11px;margin:6px 0;line-height:1.4}',
         ].join('\n'));
 
-        return { getEnabled: () => enabled, toggle, reapply, processAll, openRules: openTagsEditor, openCookie: openCookieDialog, initObservers, reloadForRoute };
+        return { getEnabled: () => enabled, toggle, reapply, processAll, openRules: openTagsEditor, openCookie: openCookieDialog, initObservers, reloadForRoute, isRouteLockedOff };
     })();
     // --- UTILS ---
     const debounce = (fn, ms) => {
@@ -1383,9 +1397,15 @@
 
     const setupSidebarIntegration = () => {
         const tryIntegrate = () => {
-            createBlacklistedSidebar();
             const sidebar = document.getElementById('blacklisted-sidebar');
-            if (sidebar) integrateBlacklistedSidebar(sidebar);
+            // Gesperrte Routen (Post-Ansicht, Ausnahme-Favorit): Sidebar komplett entfernen
+            if (TAG.isRouteLockedOff()) {
+                if (sidebar) sidebar.remove();
+                return;
+            }
+            createBlacklistedSidebar();
+            const sb = document.getElementById('blacklisted-sidebar');
+            if (sb) integrateBlacklistedSidebar(sb);
         };
         tryIntegrate();
         // Sicherheitsnetz, falls die Sidebar erst später eingefügt wird
