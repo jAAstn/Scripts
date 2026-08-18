@@ -12,6 +12,7 @@ const EXPORTS = {
     'features.js': ['setupFavoriteOnHover', 'setupCollapsibleHeader', 'dedupeContexts', 'hideBlacklisted', 'removeAnnoyances', 'cleanupFavoritesArtifacts', 'fixPaginatorLinks', 'removePidParameter', 'setNativeLazyLoading', 'hideEmptyThumbSpans', 'removeThumbTitle', 'removeDuplicateThumbnails', 'updateFavicon', 'updatePageIndicator'],
     'sidebar.js': ['setupSidebarIntegration', 'refreshBlacklistedSidebar'],
     'panel.js': ['setupControlPanel'],
+    'css.js': ['TAG_CSS', 'HEADER_CSS', 'PAGE_INDICATOR_CSS', 'BLACKLIST_CSS', 'PANEL_CSS', 'API_MODAL_CSS'],
 };
 
 const files = Object.keys(EXPORTS);

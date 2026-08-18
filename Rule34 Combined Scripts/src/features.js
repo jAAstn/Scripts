@@ -1,4 +1,5 @@
 import { getRoute, getPerPage, safeStorageGet, safeStorageSet, CONSTANTS, AD_SELECTORS, AD_MARKERS, isTyping } from './core.js';
+import { HEADER_CSS, PAGE_INDICATOR_CSS, BLACKLIST_CSS } from './css.js';
 
     // --- CORE FEATURES ---
 
@@ -26,7 +27,10 @@ import { getRoute, getPerPage, safeStorageGet, safeStorageSet, CONSTANTS, AD_SEL
         container.remove();
         if (hasAssociatedScript) nextScript.remove();
     };
+    let blacklistCssInjected = false;
     const hideBlacklisted = (ctx) => {
+        // CSS-Sicherheitsnetz einmalig injizieren (läuft nur, wenn das Feature aktiv ist)
+        if (!blacklistCssInjected) { GM_addStyle(BLACKLIST_CSS); blacklistCssInjected = true; }
         // 1. Fallback für alte Strukturen
         ctx.querySelectorAll?.('.blacklisted').forEach(el => el.remove());
 
@@ -229,6 +233,7 @@ import { getRoute, getPerPage, safeStorageGet, safeStorageSet, CONSTANTS, AD_SEL
     const updatePageIndicator = (() => {
         let indicator = null;
         let totalPages = null;
+        let cssInjected = false;
         const getCurrentPage = () => {
             const { url } = getRoute();
             const pid = parseInt(url.searchParams.get('pid'), 10);
@@ -285,6 +290,7 @@ import { getRoute, getPerPage, safeStorageGet, safeStorageSet, CONSTANTS, AD_SEL
                     if (indicator) indicator.style.display = 'none';
                     return;
                 }
+                if (!cssInjected) { GM_addStyle(PAGE_INDICATOR_CSS); cssInjected = true; }
                 if (!indicator) {
                     indicator = document.createElement('div');
                     indicator.id = 'page-indicator';
@@ -322,6 +328,9 @@ import { getRoute, getPerPage, safeStorageGet, safeStorageSet, CONSTANTS, AD_SEL
     const setupCollapsibleHeader = () => {
         const header = document.querySelector('#header');
         if (!header || getRoute().isFavoritesView) return;
+        // Style gehört zu diesem Feature und wird nur injiziert, wenn es aktiv ist
+        // (zentral definiert in src/css.js).
+        GM_addStyle(HEADER_CSS);
         let expandTimeout, collapseTimeout;
         let isFixed = safeStorageGet('r34_header_fixed') === 'true';
         let fixButton = header.querySelector('.header-fix-btn');

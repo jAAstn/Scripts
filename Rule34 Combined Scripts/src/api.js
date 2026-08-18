@@ -1,4 +1,5 @@
 import { getRoute, safeStorageGet, safeStorageSet, CONSTANTS, API_KEY_NAME, USER_ID_NAME, REMINDER_KEY, gmRequest, buildApiUrl, sleep } from './core.js';
+import { API_MODAL_CSS } from './css.js';
 
     // --- VALIDIERUNG & CREDENTIALS ---
     const validateCredentials = async (apiKey, userId) => {
@@ -43,7 +44,7 @@ import { getRoute, safeStorageGet, safeStorageSet, CONSTANTS, API_KEY_NAME, USER
                         await GM.setValue(API_KEY_NAME, apiKey);
                         await GM.setValue(USER_ID_NAME, userId);
                         const banner = document.createElement('div');
-                        banner.textContent = 'Combined r34 Scripts++: API Key and User ID validated and saved!';
+                        banner.textContent = 'Rule34 Combined Scripts: API Key and User ID validated and saved!';
                         Object.assign(banner.style, { backgroundColor: '#4CAF50', color: 'white', padding: '15px', textAlign: 'center', position: 'fixed', top: '0', left: '0', width: '100%', zIndex: '10000', fontSize: '16px' });
                         document.body.prepend(banner);
                         setTimeout(() => banner.remove(), CONSTANTS.BANNER_DISPLAY_MS);
@@ -60,6 +61,8 @@ import { getRoute, safeStorageGet, safeStorageSet, CONSTANTS, API_KEY_NAME, USER
         const lastReminder = safeStorageGet(REMINDER_KEY);
         if (lastReminder && Date.now() - parseInt(lastReminder, 10) < 24 * 60 * 60 * 1000) return;
 
+        // Modal-Styles zentral aus src/css.js
+        GM_addStyle(API_MODAL_CSS);
         const overlay = document.createElement('div');
         overlay.id = 'r34-modal-overlay';
         overlay.innerHTML = `
@@ -113,7 +116,7 @@ import { getRoute, safeStorageGet, safeStorageSet, CONSTANTS, API_KEY_NAME, USER
         const apiKey = await GM.getValue(API_KEY_NAME);
         const userId = await GM.getValue(USER_ID_NAME);
         if (!apiKey || !userId) {
-            console.log("Combined r34 Scripts++: API key or User ID not found. Displaying prompt.");
+            console.log("Rule34 Combined Scripts: API key or User ID not found. Displaying prompt.");
             showApiKeyPrompt();
             return false;
         }

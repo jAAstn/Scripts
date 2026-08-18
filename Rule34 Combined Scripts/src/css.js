@@ -1,0 +1,68 @@
+// src/css.js – ZENTRALE CSS-SAMMLUNG (eine Quelle für alle Styles)
+//
+// Alle Styles des Scripts an einem Ort, damit man auf einen Blick sieht,
+// was gestylt wird. Jedes Feature importiert NUR seine Konstanten und
+// injiziert sie per GM_addStyle dort, wo es aktiv wird:
+//   TAG_CSS            → tag-hider.js (SmartSkip+-Buttons + Regeln-Modal)
+//   HEADER_CSS         → features.js (setupCollapsibleHeader)
+//   PAGE_INDICATOR_CSS → features.js (updatePageIndicator)
+//   BLACKLIST_CSS      → features.js (hideBlacklisted)
+//   PANEL_CSS          → panel.js (setupControlPanel, inkl. Tooltip-Info)
+//   API_MODAL_CSS      → api.js (showApiKeyPrompt)
+
+// --- Tag Hider++ / SmartSkip+ (tag-hider.js): Buttons + Regeln-Modal (klassenbasiert) ---
+export const TAG_CSS = [
+    '.r34-btn:focus-visible{outline:2px solid #6cf;outline-offset:1px}',
+    '.r34-btn{margin-top:4px;width:100%;cursor:pointer;font-size:12px;background:#333;color:#fff;border:1px solid #555;padding:5px 8px;border-radius:3px;transition:background .15s;box-sizing:border-box;text-align:center}',
+    '.r34-btn:hover{background:#444}',
+    '.r34-btn:active{filter:brightness(1.2)}',
+    '.r34-modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:100000;display:flex;align-items:center;justify-content:center;font-family:ui-sans-serif,system-ui,sans-serif}',
+    '.r34-modal-box{background:#222;color:#fff;border:1px solid #444;border-radius:6px;padding:14px 16px;min-width:340px;max-width:90vw;max-height:none;overflow-y:auto;box-shadow:0 6px 18px rgba(0,0,0,.5);width:800px}',
+    '.r34-modal-box h3{margin:0 0 8px;font-size:14px}',
+    '.r34-modal-box textarea{width:100%;height:800px;min-height:9em;background:#1a1a1a;color:#fff;border:1px solid #444;border-radius:3px;padding:6px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;resize:vertical;box-sizing:border-box;}',
+    '.r34-modal-box .r34-pill{display:inline-block;background:#1a1a1a;padding:2px 6px;border-radius:10px;font-size:11px;margin:2px;color:#ddd}',
+    '.r34-modal-box .actions{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}',
+    '.r34-modal-box .hint{font-size:11px;color:#aaa;margin-top:8px;line-height:1.45}',
+    '.r34-modal-box code{background:#1a1a1a;padding:1px 4px;border-radius:2px;color:#cfc}',
+    '.r34-tag-list{background:#1a1a1a;padding:6px 8px;border-radius:3px;max-height:14em;overflow-y:auto;font-size:11px;margin:6px 0;line-height:1.4}',
+].join('\n');
+
+// --- CollapsibleHeader (features.js): Übergang + Fix-Button ---
+export const HEADER_CSS = [
+    '#header{transition:height .3s ease;overflow:hidden}',
+    '.header-fix-btn{position:absolute;top:5px;right:10px;z-index:1000;padding:2px 6px;font-size:12px;cursor:pointer;background:#222;color:#fff;border:1px solid #444;border-radius:4px}',
+].join('\n');
+
+// --- PageIndicator (features.js) ---
+export const PAGE_INDICATOR_CSS = '#page-indicator{position:fixed;bottom:10px;right:10px;background:rgba(30,30,30,.9);color:#fff;padding:6px 12px;border-radius:20px;font-size:13px;font-family:monospace;z-index:9999;pointer-events:none;backdrop-filter:blur(5px);border:1px solid #444;box-shadow:0 2px 8px rgba(0,0,0,.3);display:none}';
+
+// --- hideBlacklisted (features.js): CSS-Sicherheitsnetz für Blacklist-Bilder ---
+export const BLACKLIST_CSS = 'span.thumb:has(img.blacklist-img),.blacklisted-image.thumb,span.blacklisted-image{display:none!important}';
+
+// --- Control-Panel (panel.js) ---
+// Hinweis: left/top bewusst NICHT per !important gesetzt – das Drag-Handling
+// (r34_button_pos) und die Panel-Positionierung unter dem Button laufen über
+// Inline-Styles und würden sonst überschrieben.
+export const PANEL_CSS = [
+    '.r34-panel-btn{position:absolute;z-index:10000;padding:4px 8px;font-size:16px;background:#222;color:#eee;border:1px solid #444;border-radius:0;cursor:move;user-select:none;width:278px!important;border-bottom-width:0;height:31px}',
+    '.r34-panel{position:absolute;background:#222;color:#eee;padding:10px;border-radius:0;font-size:12px;z-index:9999;display:none;font-family:sans-serif;border:1px solid #555;padding-top:5px}',
+    '.r34-panel form label{display:block;margin-bottom:2px;cursor:pointer}',
+    '.r34-panel form input{margin-right:8px}',
+    '.r34-panel form strong{color:#0af;display:block;border-bottom:1px solid #444;padding-bottom:0;margin-bottom:0}',
+    '.r34-panel button{margin-top:4px;padding:2px 5px;color:#fff;border:none;border-radius:0;cursor:pointer;margin-right:4px}',
+    '.r34-panel .save-btn{background:#0af}',
+    '.r34-panel .cancel-btn{background:#444}',
+    // Tooltip-Info (ℹ️-Spans in den Feature-Listen des Panels)
+    '.tooltip-info{cursor:help;margin-left:4px;opacity:.7}',
+    '.tooltip-info:hover{opacity:1}',
+].join('\n');
+
+// --- API-Key-Prompt (api.js): ID-basiertes Modal ---
+export const API_MODAL_CSS = [
+    '#r34-modal-overlay{position:fixed;top:0;left:0;width:100%;height:100%;background-color:rgba(0,0,0,.7);display:flex;justify-content:center;align-items:center;z-index:99999;font-family:sans-serif}',
+    '#r34-modal-content{background-color:#1e1e1e;color:#eee;padding:20px 30px;border-radius:8px;text-align:center;max-width:400px;border:1px solid #555}',
+    '#r34-modal-content p{margin:0 0 20px;line-height:1.5}',
+    '#r34-modal-buttons button,#r34-manual-input button{background-color:#333;color:#fff;border:1px solid #555;padding:10px 15px;border-radius:5px;cursor:pointer;margin:0 10px}',
+    '#r34-manual-input{margin-top:20px}',
+    '#r34-manual-input input{display:block;width:calc(100% - 20px);margin:10px auto;padding:8px;background-color:#333;border:1px solid #555;color:#fff;border-radius:4px}',
+].join('\n');

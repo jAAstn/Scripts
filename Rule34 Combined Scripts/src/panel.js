@@ -1,7 +1,10 @@
 import { TAG } from './tag-hider.js';
 import { readJson, safeStorageGet, safeStorageSet, DEFAULT_CONFIG, CONFIG, isTyping } from './core.js';
+import { PANEL_CSS } from './css.js';
 
     const setupControlPanel = () => {
+        // Panel-Styles zentral aus src/css.js (inkl. Tooltip-Info)
+        GM_addStyle(PANEL_CSS);
         const storedPos = readJson('r34_button_pos', {});
         const savedPos = {
             top: Number.isFinite(Number(storedPos?.top)) ? Number(storedPos.top) : 10,

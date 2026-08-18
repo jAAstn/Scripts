@@ -1,5 +1,5 @@
 {
-  "name": "combined-r34-scripts",
+  "name": "rule34-combined-scripts",
   "version": "1.0.0",
   "description": "Rule34 Combined Scripts – Userscript für rule34.xxx (src/-Module + esbuild-Build)",
   "main": "Rule34 Combined Scripts.js",

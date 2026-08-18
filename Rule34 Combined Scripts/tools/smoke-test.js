@@ -1,4 +1,4 @@
-// Smoke-Test: lädt das gebaute Bundle (Combined R34 Scripts++.js) in einer
+// Smoke-Test: lädt das gebaute Bundle (Rule34 Combined Scripts.js) in einer
 // Mock-Browser-Umgebung und prüft, dass es ohne Fehler evaluiert und init()
 // durchläuft. Wenn ein Git-Stand existiert (HEAD), wird zusätzlich das zuletzt
 // committete Script als Baseline geladen und verglichen.
@@ -11,7 +11,7 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 
-const BUILT = path.resolve('Combined R34 Scripts++.js');
+const BUILT = path.resolve('Rule34 Combined Scripts.js');
 
 // Baseline = committeter Stand aus Git (falls Repo verfügbar)
 let baselineFile = null;

@@ -1,6 +1,7 @@
 import { getRoute, observers } from './core.js';
 import { normalizeTag, v2ToAst, astToText, walkTokens, parseRulesInput, compileRules, anyRuleMatches } from './parser.js';
 import { refreshBlacklistedSidebar } from './sidebar.js';
+import { TAG_CSS } from './css.js';
 
     // =========================================================================
     // MODUL: Tag Hider++ (integriert – kein Panel, kein Alt+P, kein Guard)
@@ -418,21 +419,7 @@ import { refreshBlacklistedSidebar } from './sidebar.js';
                 processViewPage();
             }
         };
-        GM_addStyle([
-            '.r34-btn:focus-visible{outline:2px solid #6cf;outline-offset:1px}',
-            '.r34-btn{margin-top:4px;width:100%;cursor:pointer;font-size:12px;background:#333;color:#fff;border:1px solid #555;padding:5px 8px;border-radius:3px;transition:background .15s;box-sizing:border-box;text-align:center}',
-            '.r34-btn:hover{background:#444}',
-            '.r34-btn:active{filter:brightness(1.2)}',
-            '.r34-modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:100000;display:flex;align-items:center;justify-content:center;font-family:ui-sans-serif,system-ui,sans-serif}',
-            '.r34-modal-box{background:#222;color:#fff;border:1px solid #444;border-radius:6px;padding:14px 16px;min-width:340px;max-width:90vw;max-height:none;overflow-y:auto;box-shadow:0 6px 18px rgba(0,0,0,.5);width:800px}',
-            '.r34-modal-box h3{margin:0 0 8px;font-size:14px}',
-            '.r34-modal-box textarea{width:100%;height:800px;min-height:9em;background:#1a1a1a;color:#fff;border:1px solid #444;border-radius:3px;padding:6px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;resize:vertical;box-sizing:border-box;}',
-            '.r34-modal-box .r34-pill{display:inline-block;background:#1a1a1a;padding:2px 6px;border-radius:10px;font-size:11px;margin:2px;color:#ddd}',
-            '.r34-modal-box .actions{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}',
-            '.r34-modal-box .hint{font-size:11px;color:#aaa;margin-top:8px;line-height:1.45}',
-            '.r34-modal-box code{background:#1a1a1a;padding:1px 4px;border-radius:2px;color:#cfc}',
-            '.r34-tag-list{background:#1a1a1a;padding:6px 8px;border-radius:3px;max-height:14em;overflow-y:auto;font-size:11px;margin:6px 0;line-height:1.4}',
-        ].join('\n'));
+        GM_addStyle(TAG_CSS);
 
         return { getEnabled: () => enabled, toggle, reapply, processAll, openRules: openTagsEditor, openCookie: openCookieDialog, initObservers, reloadForRoute, isRouteLockedOff, getHiddenCount };
     })();
