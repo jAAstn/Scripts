@@ -2,7 +2,7 @@
 // @name         Combined R34 Scripts++
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      4.51
+// @version      4.55
 // @description  Combines multiple scripts for rule34 with performance improvements, UI Panel, API key support + integrated Tag Hider++ (live toggle, no reload).
 // @match        https://rule34.xxx/*
 // @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAAAAGVQALYondf////+67aQPAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC
@@ -498,10 +498,11 @@
                 const img = document.getElementById('image');
                 if (img) { img.style.visibility = ''; delete img.dataset.r34thHiderSignature; }
             }
-            if (!enabled) return;
+            if (!enabled) { refreshBlacklistedSidebar(); return; }
             if (r.isFavoritesPage) processFavoritesPage();
             else if (r.section === 'list' || !r.page) processListPage();
             else if (r.isPostView && viewCheck) viewCheck();
+            refreshBlacklistedSidebar();
         };
         const processAll = () => {
             if (!enabled) return;
@@ -514,6 +515,8 @@
             enabled = !enabled;
             safeSet(K.enabled, enabled);
             reapply();
+            const panelBtn = document.getElementById('toggleSkip');
+            if (panelBtn) panelBtn.textContent = enabled ? 'Disable 🔴' : 'Enable 🟢';
             return enabled;
         };
 
@@ -546,6 +549,7 @@
                 obs.observe(document.documentElement, observerOptions);
                 observers.push(obs);
                 processListPage();
+                refreshBlacklistedSidebar();
             } else if (r.isFavoritesPage) {
                 const obs = new MutationObserver(makeMutationCoalesced(ms => {
                     const relevant = (ms || []).some(m => m.type === 'attributes'
@@ -558,6 +562,7 @@
                 obs.observe(document.documentElement, observerOptions);
                 observers.push(obs);
                 processFavoritesPage();
+                refreshBlacklistedSidebar();
             } else if (r.isPostView) {
                 processViewPage();
             }
@@ -1251,6 +1256,67 @@
         }
         return unique;
     };
+    // =========================================================================
+    // MODUL: Blacklisted-Sidebar → SmartSkip+ (übernimmt den alten "Hidden"-Link)
+    // =========================================================================
+    const BLACKLISTED_LINK_ON = 'Blacklisted OFF (Disable 🔴)';
+    const BLACKLISTED_LINK_OFF = 'Blacklisted ON (Enable 🟢)';
+
+    const refreshBlacklistedSidebar = () => {
+        const sidebar = document.getElementById('blacklisted-sidebar');
+        if (!sidebar) return;
+        const link = sidebar.querySelector('#blacklistedSidebarLink');
+        if (link) link.textContent = TAG.getEnabled() ? BLACKLISTED_LINK_ON : BLACKLISTED_LINK_OFF;
+        const count = sidebar.querySelector('#blacklist-count');
+        if (count) {
+            const n = document.querySelectorAll('[data-r34th-hider-hidden="1"]').length;
+            count.textContent = n > 0 ? String(n) : '';
+        }
+    };
+
+    const integrateBlacklistedSidebar = (sidebar) => {
+        if (!sidebar || sidebar.dataset.r34thSmartSkip === '1') return;
+        sidebar.dataset.r34thSmartSkip = '1';
+        sidebar.style.display = ''; // Sidebar sichtbar machen (Zeile löschen, wenn versteckt bleiben soll)
+
+        // Alten "Hidden"-Link ersetzen (entfernt dabei auch das alte onclick)
+        const oldLink = sidebar.querySelector('a[href="#"]');
+        const link = document.createElement('a');
+        link.href = '#';
+        link.id = 'blacklistedSidebarLink';
+        link.title = 'Linksklick: SmartSkip+ ein/aus · Rechtsklick: Edit Rules';
+        link.textContent = TAG.getEnabled() ? BLACKLISTED_LINK_ON : BLACKLISTED_LINK_OFF;
+
+        // Linksklick = Toggle (enable ↔ disable)
+        link.addEventListener('click', e => { e.preventDefault(); TAG.toggle(); });
+        // Rechtsklick = Edit Rules (editTags)
+        link.addEventListener('contextmenu', e => { e.preventDefault(); TAG.openRules(); });
+
+        if (oldLink && oldLink.parentNode) oldLink.parentNode.replaceChild(link, oldLink);
+        else sidebar.insertBefore(link, sidebar.firstChild);
+
+        // Zähler-Span sicherstellen und aktualisieren
+        let count = sidebar.querySelector('#blacklist-count');
+        if (!count) {
+            count = document.createElement('span');
+            count.id = 'blacklist-count';
+            count.className = 'post-count';
+            sidebar.appendChild(count);
+        }
+        refreshBlacklistedSidebar();
+    };
+
+    const setupSidebarIntegration = () => {
+        const tryIntegrate = () => {
+            const sidebar = document.getElementById('blacklisted-sidebar');
+            if (sidebar) integrateBlacklistedSidebar(sidebar);
+        };
+        tryIntegrate();
+        // Sicherheitsnetz, falls die Sidebar erst später eingefügt wird
+        const obs = new MutationObserver(tryIntegrate);
+        obs.observe(document.documentElement, { childList: true, subtree: true });
+        observers.push(obs);
+    };
     const setupControlPanel = () => {
         const storedPos = readJson('r34_button_pos', {});
         const savedPos = {
@@ -1338,6 +1404,16 @@
         });
         skipEditBtn.addEventListener('click', TAG.openRules);
         skipImportBtn.addEventListener('click', TAG.openCookie);
+
+        // Rechtsklick auf Button oder Panel → Panel komplett ausblenden (dauerhaft)
+        const hidePanelCompletely = () => {
+            toggleBtn.remove();
+            panel.remove();
+            safeStorageSet('r34_button_visible', 'false');
+            isVisible = false;
+        };
+        toggleBtn.addEventListener('contextmenu', e => { e.preventDefault(); hidePanelCompletely(); });
+        panel.addEventListener('contextmenu', e => { e.preventDefault(); hidePanelCompletely(); });
 
         let suppressNextPanelClick = false;
         toggleBtn.addEventListener('click', () => {
@@ -1435,6 +1511,7 @@
         if (CONFIG.favoriteOnMouse) setupFavoriteOnHover();
         if (CONFIG.collapsibleHeader) setupCollapsibleHeader();
         setupControlPanel();
+        setupSidebarIntegration();
         TAG.initObservers();
         TAG.processAll();
         if (typeof GM_registerMenuCommand === 'function') {
