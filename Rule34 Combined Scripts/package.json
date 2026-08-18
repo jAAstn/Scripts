@@ -1,8 +1,8 @@
 {
   "name": "combined-r34-scripts",
   "version": "1.0.0",
-  "description": "Combined R34 Scripts++ – Userscript für rule34.xxx (src/-Module + esbuild-Build)",
-  "main": "Combined R34 Scripts++.js",
+  "description": "Rule34 Combined Scripts – Userscript für rule34.xxx (src/-Module + esbuild-Build)",
+  "main": "Rule34 Combined Scripts.js",
   "scripts": {
     "build": "node build.js",
     "test:parser": "node test/parser.test.mjs",

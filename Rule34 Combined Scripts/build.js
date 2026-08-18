@@ -1,6 +1,6 @@
 // build.js – baut aus den src/-Modulen die installierbare Einzeldatei.
 //   npm install                     (einmalig, holt esbuild als Dev-Dependency)
-//   npm run build                   → überschreibt Combined R34 Scripts++.js mit dem aktuellen
+//   npm run build                   → überschreibt Rule34 Combined Scripts.js mit dem aktuellen
 //                                     Stand und erhöht danach automatisch die Minor-Version
 //                                     (v5.27 → v5.28 → …)
 //   npm run build -- --no-bump      → baut, OHNE die Version zu erhöhen (lokales Testen)
@@ -9,7 +9,7 @@
 //   node build.js --help            → zeigt diese Hilfe an
 //
 // Die Versionsnummer kommt aus src/version.js – eine Quelle für @version im Build.
-// Die Dateinamen-Konvention [vX.Y]Combined R34 Scripts++.js entfällt als Versionsquelle.
+// Die Dateinamen-Konvention [vX.Y]Rule34 Combined Scripts.js entfällt als Versionsquelle.
 import esbuild from 'esbuild';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -39,7 +39,7 @@ if (process.argv.includes('--help') || process.argv.includes('-h')) {
     process.exit(0);
 }
 
-const OUT_FILE = path.join(import.meta.dirname, 'Combined R34 Scripts++.js');
+const OUT_FILE = path.join(import.meta.dirname, 'Rule34 Combined Scripts.js');
 const VERSION_FILE = path.join(import.meta.dirname, 'src', 'version.js');
 
 const readVersion = () => fs.readFileSync(VERSION_FILE, 'utf8')
@@ -59,7 +59,7 @@ const bumpVersion = () => {
 // Banner = Userscript-Metadaten + äußerer IIFE-Rahmen mit Duplicate-Guard
 // (identisch zur bisherigen Einzeldatei).
 const banner = `// ==UserScript==
-// @name         Combined R34 Scripts++
+// @name         Rule34 Combined Scripts
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
 // @version      ${VERSION}
@@ -108,10 +108,10 @@ const NO_BUMP = process.argv.includes('--no-bump');
 
 const logBuild = () => {
     if (NO_BUMP) {
-        console.log(`Build OK → Combined R34 Scripts++.js (v${VERSION}) – Version NICHT erhöht (--no-bump)`);
+        console.log(`Build OK → Rule34 Combined Scripts.js (v${VERSION}) – Version NICHT erhöht (--no-bump)`);
     } else {
         const next = bumpVersion();
-        console.log(`Build OK → Combined R34 Scripts++.js (v${VERSION}) – Version erhöht: v${next}`);
+        console.log(`Build OK → Rule34 Combined Scripts.js (v${VERSION}) – Version erhöht: v${next}`);
     }
 };
 

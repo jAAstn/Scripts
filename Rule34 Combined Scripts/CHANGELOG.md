@@ -1,4 +1,4 @@
-# CHANGELOG – Combined R34 Scripts++
+# CHANGELOG – Rule34 Combined Scripts
 
 > Userscript für https://rule34.xxx – kombiniert mehrere Helfer: Tag Hider++ (SmartSkip+),
 > R34-Kontrollpanel, Favoriten-/Performance-/Visual-Tweaks, API-Key-Support.
@@ -6,7 +6,7 @@
 ## ⚠️ WICHTIG FÜR KI-AGENTEN (bitte zuerst lesen)
 
 1. **Versionsquelle:** Die Versionsnummern in diesem Changelog beziehen sich auf die
-   **DATEINAMEN** (`[vX.Y]Combined R34 Scripts++.js`). Die `@version`-Metadaten im
+   **DATEINAMEN** (`[vX.Y]Rule34 Combined Scripts.js`). Die `@version`-Metadaten im
    Header weichen teils davon ab (z.B. trägt `[v4.51]` intern `@version 5.1`).
    → **Der Dateiname ist die Quelle der Wahrheit.**
 2. **Skript-Architektur (Kontext für jede Version):**
@@ -281,11 +281,11 @@ gepflegten Werbe-Selektorlisten auf eine Quelle reduzieren.
 - `src/` mit 9 Modulen: `core.js` (Konstanten/Utils/Storage), `parser.js` (Regel-Logik),
   `tag-hider.js` (SmartSkip+), `features.js` (Thumbnails/Tweaks), `api.js` (API-Key/Restore),
   `sidebar.js`, `panel.js`, `init.js` (SPA-Maschine), `version.js` (Versionsnummer).
-- `build.js` (esbuild) baut die Module zu `Combined R34 Scripts++.js` und ÜBERSCHREIBT
+- `build.js` (esbuild) baut die Module zu `Rule34 Combined Scripts.js` und ÜBERSCHREIBT
   die Datei damit direkt im Projekt – die installierbare Datei wird weiterhin versioniert.
 - **Automatische Versionserhöhung:** `npm run build` erhöht nach jedem erfolgreichen
   Build die Minor-Version in `src/version.js` (v5.27 → v5.28 → v5.29 …). Die
-  Dateinamen-Konvention `[vX.Y]Combined R34 Scripts++.js` entfällt damit als
+  Dateinamen-Konvention `[vX.Y]Rule34 Combined Scripts.js` entfällt damit als
   Versionsquelle – maßgeblich sind `src/version.js` + `@version` im Build.
 - Tests: `test/parser.test.mjs` (26 Unit-Tests für den Regel-Parser),
   `tools/smoke-test.js` (Mock-Browser: gebautes Bundle vs. Git-Stand, inkl. `init()`),
@@ -311,7 +311,7 @@ gepflegten Werbe-Selektorlisten auf eine Quelle reduzieren.
 - Verifiziert per Smoke-Test: gebautes Bundle verhält sich identisch zum vorherigen
   Stand (`init()` läuft, Observer/Toggle funktionieren gleich).
 
-**Betroffen:** nur das Build-Artefakt `Combined R34 Scripts++.js`; `@version` 5.28.
+**Betroffen:** nur das Build-Artefakt `Rule34 Combined Scripts.js`; `@version` 5.28.
 
 ---
 
@@ -322,7 +322,7 @@ Kurzreferenz für den täglichen Workflow – alle Befehle im Projektordner `Com
 | Befehl | Wirkung |
 |---|---|
 | `npm install` | einmalig – holt esbuild (Dev-Dependency) |
-| `npm run build` | baut `Combined R34 Scripts++.js` aus `src/` und erhöht die Minor-Version (v5.28 → v5.29) |
+| `npm run build` | baut `Rule34 Combined Scripts.js` aus `src/` und erhöht die Minor-Version (v5.28 → v5.29) |
 | `npm run build -- --no-bump` | baut, ohne die Version zu erhöhen (lokales Testen) |
 | `node build.js --watch` | baut einmal, dann bei jeder Änderung unter `src/` automatisch neu (Bump nur beim ersten Build) |
 | `node build.js --help` | zeigt Hilfe zu allen Optionen |
