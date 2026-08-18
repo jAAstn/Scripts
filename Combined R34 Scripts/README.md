@@ -324,6 +324,23 @@ gepflegten Werbe-Selektorlisten auf eine Quelle reduzieren.
 
 ---
 
+## v5.28 – Erster Build mit neuem Workflow (keine Verhaltensänderung)
+
+**Inhalt:** Inhaltlich identisch zu v5.27 – lediglich neu aus den `src/`-Modulen gebaut
+(erster Build nach dem Modul-Split). Keine Funktions- oder Verhaltensänderungen.
+
+**Hintergrund:**
+- `npm run build` baut die Datei jetzt direkt aus `src/` und erhöht die Minor-Version
+  automatisch (v5.28 → v5.29 → …).
+- `npm run build -- --no-bump` (bzw. direkt `node build.js --no-bump`) baut, ohne
+  die Version zu erhöhen – für lokales Testen.
+- Verifiziert per Smoke-Test: gebautes Bundle verhält sich identisch zum vorherigen
+  Stand (`init()` läuft, Observer/Toggle funktionieren gleich).
+
+**Betroffen:** nur das Build-Artefakt `Combined R34 Scripts++.js`; `@version` 5.28.
+
+---
+
 ## Anhang A – Storage-Keys Übersicht
 
 | Key | Typ | Bedeutung | Seit |
