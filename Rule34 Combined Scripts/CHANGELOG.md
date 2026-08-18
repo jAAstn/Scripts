@@ -317,7 +317,7 @@ gepflegten Werbe-Selektorlisten auf eine Quelle reduzieren.
 
 ## Häufige Befehle (Entwicklung)
 
-Kurzreferenz für den täglichen Workflow – alle Befehle im Projektordner `Combined R34 Scripts/`:
+Kurzreferenz für den täglichen Workflow – alle Befehle im Projektordner `Rule34 Combined Scripts/`:
 
 | Befehl | Wirkung |
 |---|---|
