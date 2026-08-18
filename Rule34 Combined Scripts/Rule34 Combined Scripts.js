@@ -9,7 +9,6 @@
 // @grant        GM_addStyle
 // @grant        GM_getValue
 // @grant        GM_setValue
-// @grant        GM_registerMenuCommand
 // @grant        GM.getValue
 // @grant        GM.setValue
 // @grant        GM.xmlHttpRequest
@@ -1645,12 +1644,6 @@
     if (CONFIG.collapsibleHeader) setupCollapsibleHeader();
     setupControlPanel();
     setupSidebarIntegration();
-    if (typeof GM_registerMenuCommand === "function") {
-      GM_registerMenuCommand("Toggle r34 Panel", () => {
-        const p = document.querySelector(".r34-panel");
-        if (p) p.style.display = p.style.display === "none" ? "block" : "none";
-      });
-    }
     if (CONFIG.restoreDeletedPost && canRestore && getRoute().isPostView) setTimeout(restoreDeletedPost, 500);
     const runAll = (contexts = [document]) => {
       const unique = dedupeContexts(contexts);

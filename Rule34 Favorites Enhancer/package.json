@@ -1,0 +1,16 @@
+{
+  "name": "rule34-favorites-enhancer",
+  "version": "1.0.0",
+  "description": "Rule34 Favorites Enhancer – Userscript für rule34.xxx (src/-Module + esbuild-Build)",
+  "main": "Rule34 Favorites Enhancer.js",
+  "scripts": {
+    "build": "node build.js",
+    "test:smoke": "node --no-experimental-webstorage tools/smoke-test.js",
+    "test:imports": "node tools/check-imports.mjs"
+  },
+  "keywords": [],
+  "type": "module",
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}
