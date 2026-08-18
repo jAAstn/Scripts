@@ -2,7 +2,7 @@
 // @name         Combined R34 Scripts++
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      5
+// @version      5.1
 // @description  Combines multiple scripts for rule34 with performance improvements, UI Panel, API key support + integrated Tag Hider++ (live toggle, no reload).
 // @match        https://rule34.xxx/*
 // @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAAAAGVQALYondf////+67aQPAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC
@@ -135,16 +135,38 @@
         const safeSet = (key, val) => { try { GM_setValue(key, val); } catch (e) { /* ignore */ } };
         const loadBool = (pk, lk, fb) => { const v = safeGet(pk, undefined); const r = v === undefined ? safeGet(lk, fb) : v; return r !== false && r !== 'false'; };
 
-        // --- ZWEI GETRENNTE PROFILE: Favoriten vs. Rest (Tags/Liste/Post) ---
-        // Favoriten speichern Zustand + Regeln unter eigenen Keys (_fav),
-        // damit beides unabhängig bleibt, wenn man zwischen den Seiten wechselt.
+        // --- PROFILE & AN/AUS-MATRIX ---
+        // Regeln: 2 getrennte Profile (Favoriten _fav vs. Rest), damit die Regeln
+        // unabhängig bleiben, wenn man zwischen Favoriten und Tags wechselt.
+        // Zustand: pro Routen-Typ (Favoriten / Post-Ansicht / Listen).
         const isFavProfile = () => getRoute().isFavoritesPage;
-        const profileSuffix = () => (isFavProfile() ? '_fav' : '');
-        const rulesKey = () => K.rules + profileSuffix();
-        const enabledKey = () => K.enabled + profileSuffix();
-        // Favoriten starten standardmäßig AUS, alle anderen Seiten wie bisher AN
-        const defaultEnabled = () => (isFavProfile() ? false : true);
-        let enabled = loadBool(enabledKey(), isFavProfile() ? undefined : K.enabledLegacy, defaultEnabled());
+        // Ausnahme-Posts (Favoriten-Ansicht): SmartSkip ist hier IMMER aus
+        const FAVORITES_EXEMPT_IDS = ['5598646'];
+        const isExemptFavorite = () => {
+            const r = getRoute();
+            return r.isFavoritesPage && r.section === 'view' && FAVORITES_EXEMPT_IDS.indexOf(String(r.id)) !== -1;
+        };
+        // Routen-Typ: 'postview' | 'fav' | 'main'
+        const routeType = () => {
+            const r = getRoute();
+            if (r.page === 'post' && r.section === 'view') return 'postview';
+            if (r.isFavoritesPage) return 'fav';
+            return 'main';
+        };
+        // Fest deaktivierte Routen: Ausnahme-Post & alle Post-Ansichten
+        const isRouteLockedOff = () => (isExemptFavorite() || routeType() === 'postview');
+        const rulesSuffix = () => (isFavProfile() ? '_fav' : '');
+        // '_fav2' = neuer Key: der alte (r34th_enabled_fav) hatte Standard AUS und
+        // würde den neuen Standard AN sonst überschreiben.
+        const enabledSuffix = () => {
+            const t = routeType();
+            return t === 'postview' ? '_postview' : (t === 'fav' ? '_fav2' : '');
+        };
+        const rulesKey = () => K.rules + rulesSuffix();
+        const enabledKey = () => K.enabled + enabledSuffix();
+        // Standard: Favoriten & Listen AN, Post-Ansicht AUS
+        const defaultEnabled = () => (routeType() === 'postview' ? false : true);
+        let enabled = isRouteLockedOff() ? false : loadBool(enabledKey(), routeType() === 'main' ? K.enabledLegacy : undefined, defaultEnabled());
 
         const normalizeTag = t => String(t == null ? '' : t).trim().toLowerCase().replace(/\s+/g, '_');
         const wildcardToRegex = pattern => {
@@ -302,13 +324,13 @@
         rules = loadRules(rulesKey());
         compiled = compileRules(rules);
 
-        // Profil-Cache + Reload für SPA-Navigation (Favoriten ↔ Tags ohne Seitenneuladung)
-        let lastProfile = isFavProfile() ? 'fav' : 'main';
+        // Profil-Cache + Reload für SPA-Navigation (ohne Seitenneuladung)
+        let lastProfile = routeType() + (isExemptFavorite() ? ':exempt' : '');
         const reloadForRoute = () => {
-            const prof = isFavProfile() ? 'fav' : 'main';
+            const prof = routeType() + (isExemptFavorite() ? ':exempt' : '');
             if (prof === lastProfile) return;
             lastProfile = prof;
-            enabled = loadBool(enabledKey(), prof === 'fav' ? undefined : K.enabledLegacy, defaultEnabled());
+            enabled = isRouteLockedOff() ? false : loadBool(enabledKey(), routeType() === 'main' ? K.enabledLegacy : undefined, defaultEnabled());
             rules = loadRules(rulesKey());
             compiled = compileRules(rules);
             reapply();
@@ -540,6 +562,8 @@
             else if (r.isPostView) { if (!viewCheck) processViewPage(); else viewCheck(); }
         };
         const toggle = () => {
+            // Fest deaktivierte Routen können nicht eingeschaltet werden
+            if (isRouteLockedOff()) return false;
             enabled = !enabled;
             safeSet(enabledKey(), enabled);
             reapply();
@@ -1333,7 +1357,6 @@
         const link = document.createElement('a');
         link.href = '#';
         link.id = 'blacklistedSidebarLink';
-        link.title = 'Linksklick: SmartSkip+ ein/aus · Rechtsklick: Edit Rules';
         link.style.color = 'white';
 
         const toggleAction = (e) => { e.preventDefault(); e.stopPropagation(); TAG.toggle(); };
