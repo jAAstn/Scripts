@@ -10,9 +10,10 @@ und per esbuild zu einer installierbaren Einzeldatei gebaut:
 
 ```bash
 npm install          # einmalig – holt esbuild (Dev-Dependency)
-npm run build        # überschreibt Combined R34 Scripts++.js und erhöht danach
-                     # automatisch die Minor-Version (v5.27 → v5.28 → v5.29 → …)
-npm run test:parser  # Unit-Tests für den Regel-Parser (26 Fälle, ohne DOM/GM)
+npm run build              # überschreibt Combined R34 Scripts++.js und erhöht danach
+                           # automatisch die Minor-Version (v5.27 → v5.28 → v5.29 → …)
+npm run build -- --no-bump # baut, ohne die Version zu erhöhen (lokales Testen)
+npm run test:parser        # Unit-Tests für den Regel-Parser (26 Fälle, ohne DOM/GM)
 npm run test:smoke   # Mock-Browser-Test: Bundle vs. Git-Stand
 ```
 

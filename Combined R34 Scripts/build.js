@@ -1,7 +1,9 @@
 // build.js – baut aus den src/-Modulen die installierbare Einzeldatei.
-//   npm install     (einmalig, holt esbuild als Dev-Dependency)
-//   npm run build   → überschreibt Combined R34 Scripts++.js mit dem aktuellen Stand
-//                    und erhöht danach automatisch die Minor-Version (v5.27 → v5.28 → …)
+//   npm install              (einmalig, holt esbuild als Dev-Dependency)
+//   npm run build            → überschreibt Combined R34 Scripts++.js mit dem aktuellen
+//                              Stand und erhöht danach automatisch die Minor-Version
+//                              (v5.27 → v5.28 → …)
+//   npm run build -- --no-bump → baut, OHNE die Version zu erhöhen (lokales Testen)
 //
 // Die Versionsnummer kommt aus src/version.js – eine Quelle für @version im Build.
 // Die Dateinamen-Konvention [vX.Y]Combined R34 Scripts++.js entfällt als Versionsquelle.
@@ -72,6 +74,10 @@ esbuild.build({
     outfile: OUT_FILE,
     logLevel: 'info',
 }).then(() => {
-    const next = bumpVersion();
-    console.log(`Build OK → Combined R34 Scripts++.js (v${VERSION}) – Version erhöht: v${next}`);
+    if (process.argv.includes('--no-bump')) {
+        console.log(`Build OK → Combined R34 Scripts++.js (v${VERSION}) – Version NICHT erhöht (--no-bump)`);
+    } else {
+        const next = bumpVersion();
+        console.log(`Build OK → Combined R34 Scripts++.js (v${VERSION}) – Version erhöht: v${next}`);
+    }
 }).catch(() => process.exit(1));
