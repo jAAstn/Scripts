@@ -2,7 +2,7 @@
 // @name         Combined R34 Scripts++
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      5.2
+// @version      5.25
 // @description  Combines multiple scripts for rule34 with performance improvements, UI Panel, API key support + integrated Tag Hider++ (live toggle, no reload).
 // @match        https://rule34.xxx/*
 // @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAAAAGVQALYondf////+67aQPAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC
@@ -1124,6 +1124,7 @@
         const isDirectSpan = ctx.nodeType === 1 && ctx.matches?.('span.thumb');
         const spans = isDirectSpan ? [ctx] : (ctx.querySelectorAll?.('span.thumb') || []);
         spans.forEach(span => {
+            if (span.dataset.r34thHiderHidden === '1') return; // vom Tag-Hider versteckt: nicht anfassen
             if (isSpanEmpty(span)) removePostContainer(span);
         });
     };
@@ -1150,7 +1151,12 @@
                 if (!id) return;
 
                 if (seenIds.has(id)) {
-                    toRemove.push(el);
+                    // Selbstheilender Duplikat-Check: Nur entfernen, wenn das Original
+                    // wirklich noch im DOM existiert. Nachgeladener Inhalt (Pagetual),
+                    // der nach einem Blacklist-Toggle neu gerendert wird, überlebt so,
+                    // statt massenhaft als "Duplikat" entfernt zu werden.
+                    const liveNode = document.getElementById(el.id);
+                    if (liveNode && liveNode !== el) toRemove.push(el);
                 } else {
                     seenIds.add(id);
                 }
