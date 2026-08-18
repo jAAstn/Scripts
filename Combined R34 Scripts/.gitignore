@@ -1,0 +1,9 @@
+# Build-Artefakte & Dependencies
+node_modules/
+dist/
+
+# .freebuff (Desktop-App-Daten)
+.freebuff/
+*.db
+*.db-shm
+*.db-wal

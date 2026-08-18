@@ -1,0 +1,357 @@
+import { getRoute, getPerPage, safeStorageGet, safeStorageSet, CONSTANTS, AD_SELECTORS, AD_MARKERS, isTyping } from './core.js';
+
+    // --- CORE FEATURES ---
+
+    // Auf den Favorites-Seiten (page=favorites&s=view) ist span.thumb NICHT direktes
+    // Kind von div.image-list, sondern steckt in einem äußeren Wrapper-<span>
+    // (z.B. <span style="display:grid;..."><span class="thumb">...</span></span>).
+    // Direkt danach folgt als Geschwister-Element ein <script> mit posts[id] = {...}.
+    // Wird nur der innere span.thumb entfernt, bleiben der leere Wrapper UND das
+    // verwaiste <script> als Lücke im Grid zurück. Diese Funktion entfernt daher
+    // immer den korrekten äußeren Container plus das zugehörige Script in einem Zug.
+    // Auf der normalen page=post&s=list Seite ist der Wrapper === thumb selbst,
+    // daher funktioniert dieselbe Funktion unverändert für beide Seitentypen.
+    const removePostContainer = (thumbSpan) => {
+        // Wrapper ist der Elternknoten, FALLS dieser kein .image-list ist (Favorites-Fall).
+        // Sonst (normale Liste) ist der thumbSpan selbst direktes Kind von .image-list.
+        const parent = thumbSpan.parentElement;
+        const container = (parent && !parent.classList.contains('image-list') && parent.tagName === 'SPAN')
+        ? parent
+        : thumbSpan;
+
+        const nextScript = container.nextElementSibling;
+        const hasAssociatedScript = nextScript?.tagName === 'SCRIPT' &&
+              nextScript.textContent.includes('posts[');
+
+        container.remove();
+        if (hasAssociatedScript) nextScript.remove();
+    };
+    const hideBlacklisted = (ctx) => {
+        // 1. Fallback für alte Strukturen
+        ctx.querySelectorAll?.('.blacklisted').forEach(el => el.remove());
+
+        // 2. Neue Logik: Sucht das Blacklist-Bild und entfernt den Hauptcontainer
+        //    (inkl. Favorites-Wrapper + zugehöriges Script, siehe removePostContainer)
+        ctx.querySelectorAll?.('img.blacklist-img, img[src*="blacklisted.png"]').forEach(img => {
+            const thumbContainer = img.closest('span.thumb');
+            if (thumbContainer) {
+                removePostContainer(thumbContainer);
+            }
+        });
+    };
+
+    const removeAnnoyances = (ctx) => {
+        // Bekannte Ad-/Stör-Container direkt entfernen (Selektoren aus AD_SELECTORS)
+        ctx.querySelectorAll?.(AD_SELECTORS.join(', ')).forEach(el => el.remove());
+
+        // div[style*="display: inline-flex"] nur entfernen, wenn sie nachweislich
+        // Werbung/iframes enthalten – der alte pauschale Selektor hätte auch
+        // legitime Layouts (z.B. Formularzeilen) zerstört.
+        ctx.querySelectorAll?.('div[style*="display: inline-flex"]').forEach(el => {
+            const hasAdContent = AD_MARKERS.some(sel => el.querySelector(sel));
+            if (hasAdContent) el.remove();
+        });
+    };
+
+    // Räumt Artefakte auf, die spezifisch auf den Favorites-Seiten
+    // (page=favorites&s=view) am Seitenende bzw. nach entfernten Posts zurückbleiben:
+    // 1. Das "Show/Hide"-Steuerelement (id="pi") - erzeugt mit margin-top:200px eine
+    //    sichtbare Lücke am Ende der Liste, wird hier komplett entfernt.
+    // 2. Verwaiste <br>-Elemente direkt in .image-list - kein gültiger Post ist je ein
+    //    <br>, daher sind diese immer Überbleibsel und können bedenkenlos weg.
+    // 3. Verwaiste <script>posts[id]={...}</script>-Tags, deren zugehöriger Wrapper-Span
+    //    bereits entfernt wurde (z.B. durch rule34.xxx's eigenes serverseitiges Markup
+    //    oder durch eine Entfernung, die nicht über removePostContainer lief).
+    //
+    // WICHTIG: ctx wird hier bewusst NICHT als Suchbereich für .image-list verwendet.
+    // Der letzte pagetual-Batch am Seitenende besteht oft NUR aus <br> + dem
+    // Show/Hide-Div, ohne jegliches .thumb-Element. Würde man wie sonst üblich
+    // ctx.querySelector('div.image-list') aufrufen, schlägt das fehl, sobald ctx
+    // selbst INNERHALB von .image-list liegt (z.B. ctx = eines der <br> selbst) -
+    // querySelector findet ja nur Nachkommen, nicht Vorfahren. Daher wird .image-list
+    // hier immer direkt über das Dokument gesucht; das ist ohnehin günstig (einmaliger
+    // Klassen-Lookup) und unabhängig vom jeweils übergebenen ctx zuverlässig.
+    const cleanupFavoritesArtifacts = () => {
+        if (!getRoute().isFavoritesView) return;
+
+        document.querySelectorAll('a#pi').forEach(link => link.closest('div')?.remove());
+
+        const imageList = document.querySelector('div.image-list');
+        if (!imageList) return;
+
+        Array.from(imageList.children).forEach(child => {
+            if (child.tagName === 'BR') {
+                child.remove();
+            } else if (child.tagName === 'SCRIPT' && child.textContent.includes('posts[')) {
+                const prev = child.previousElementSibling;
+                const hasValidWrapper = prev?.tagName === 'SPAN' && prev.querySelector('span.thumb');
+                if (!hasValidWrapper) child.remove();
+            }
+        });
+    };
+    const fixPaginatorLinks = (ctx) => ctx.querySelectorAll?.('#paginator a[onclick]').forEach(link => {
+        const match = (link.getAttribute('onclick') || '').match(/document\.location='([^']+)'/);
+        if (match && link.getAttribute('href') === '#') link.setAttribute('href', match[1]);
+    });
+    const removePidParameter = (ctx) => ctx.querySelectorAll?.('a[onclick*="return_pid="]').forEach(link => {
+        link.setAttribute('onclick', (link.getAttribute('onclick') || '').replace(/[?&]return_pid=\d+/, ''));
+    });
+    const setNativeLazyLoading = (ctx) => {
+        let images;
+        if (ctx.nodeType === 1 && ctx.matches?.('img:not([loading])')) {
+            images = [ctx];
+        } else {
+            images = ctx.querySelectorAll?.('img:not([loading])');
+        }
+        if (images?.length) {
+            // Diese Attribute müssen synchron gesetzt werden: Bei einem verzögerten
+            // Idle-Callback könnte der Browser das Bild bereits angefordert haben,
+            // bevor loading/referrerPolicy wirksam werden.
+            let i = 0;
+            images.forEach(img => {
+                if (i < 15) {
+                    img.loading = 'eager';
+                    img.fetchPriority = 'high';
+                } else {
+                    img.loading = 'lazy';
+                }
+                img.decoding = 'async';
+                if (!img.hasAttribute('referrerpolicy')) img.referrerPolicy = 'no-referrer';
+                i++;
+            });
+        }
+    };
+
+    // Prüft NUR den übergebenen ctx (bei pagetual-Batches: der/die neu eingefügten
+    // Nodes, nicht die komplette, potenziell riesige Liste). Beim initialen Page-Load
+    // ist ctx = document, was weiterhin alles erfasst - das Verhalten bleibt identisch,
+    // nur der Scope bei inkrementellen Batches ist jetzt eng statt künstlich auf
+    // die gesamte #content > div.image-list erweitert.
+    // Relativer Selektor (kein "#content >"-Anker) macht das unabhängig davon, ob
+    // pagetual Spans direkt einfügt oder in einem Wrapper-Container verpackt.
+    const isSpanEmpty = (span) => {
+        if (span.children.length === 0) return true;
+        const links = span.querySelectorAll('a');
+        for (let i = 0; i < links.length; i++) {
+            const link = links[i];
+            // Inline-Style zuerst (günstig), dann getComputedStyle für CSS-Klassen
+            if (/display\s*:\s*none/i.test(link.getAttribute('style') || '')) continue;
+            return false; // alles andere gilt als sichtbar
+        }
+        return true;
+    };
+    const hideEmptyThumbSpans = (ctx) => {
+        const isDirectSpan = ctx.nodeType === 1 && ctx.matches?.('span.thumb');
+        const spans = isDirectSpan ? [ctx] : (ctx.querySelectorAll?.('span.thumb') || []);
+        spans.forEach(span => {
+            if (span.dataset.r34thHiderHidden === '1') return; // vom Tag-Hider versteckt: nicht anfassen
+            if (isSpanEmpty(span)) removePostContainer(span);
+        });
+    };
+    const removeThumbTitle = (ctx) => ctx.querySelectorAll?.('.thumb img[title]').forEach(img => img.removeAttribute('title'));
+
+    // Globaler Cache aller bereits gesehenen Post-IDs über alle pagetual-Batches hinweg.
+    // Vermeidet, dass jedes Element per getElementById gegen das GESAMTE Dokument
+    // geprüft werden muss - ein Set-Lookup ist günstiger und wächst linear mit,
+    // statt bei jedem Batch erneut DOM-weit zu suchen.
+    const removeDuplicateThumbnails = (() => {
+        let seenIds = new Set();
+
+        const fn = (ctx) => {
+            const thumbs = ctx.matches?.('span.thumb')
+            ? [ctx]
+            : Array.from(ctx.querySelectorAll?.('span.thumb') || []);
+
+            if (thumbs.length === 0) return ctx;
+
+            const toRemove = [];
+
+            thumbs.forEach(el => {
+                const id = el.id?.slice(1);
+                if (!id) return;
+
+                if (seenIds.has(id)) {
+                    // Selbstheilender Duplikat-Check: Nur entfernen, wenn das Original
+                    // wirklich noch im DOM existiert. Nachgeladener Inhalt (Pagetual),
+                    // der nach einem Blacklist-Toggle neu gerendert wird, überlebt so,
+                    // statt massenhaft als "Duplikat" entfernt zu werden.
+                    const liveNode = document.getElementById(el.id);
+                    if (liveNode && liveNode !== el) toRemove.push(el);
+                } else {
+                    seenIds.add(id);
+                }
+            });
+
+            toRemove.forEach(el => removePostContainer(el));
+            return ctx;
+        };
+
+        // Beim Seitenwechsel (neue Post-Liste) muss der Cache geleert werden,
+        // sonst hält removeDuplicateThumbnails fälschlich Posts der vorherigen
+        // Seite für Duplikate.
+        fn.reset = () => { seenIds = new Set(); };
+        return fn;
+    })();
+    const updateFavicon = () => {
+        try {
+            // 4 eindeutige Icons; 'profile-name'/'profile-id' teilen denselben URI
+            const ICON_POST = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAAAAGVQALYondf////+67aQPAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC';
+            const ICON_USER = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAABVAHmNAMrNnf////9vNKohAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC';
+            const ICON_PROFILE = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAAATExMgICBISEj///+FO3OXAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC';
+            const ICON_FAVORITES = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAABOAACBEBD/UVH///9FPR7/AAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC';
+            const ICON_MAP = [
+                { match: 'post', icon: ICON_POST },
+                { match: 'user', icon: ICON_USER },
+                { match: 'profile-name', icon: ICON_PROFILE },
+                { match: 'profile-id', icon: ICON_PROFILE },
+                { match: 'favorites', icon: ICON_FAVORITES },
+            ];
+            const route = getRoute();
+            const iconEntry = route.isPostView
+            ? ICON_MAP.find(entry => entry.match === 'post')
+            : route.isUserSearch
+            ? ICON_MAP.find(entry => entry.match === 'user')
+            : route.isOptionsPage
+            ? undefined
+            : route.page === 'account' && route.section === 'profile'
+            ? ICON_MAP.find(entry => entry.match === (route.url.searchParams.has('uname') ? 'profile-name' : 'profile-id'))
+            : route.isFavoritesView
+            ? ICON_MAP.find(entry => entry.match === 'favorites')
+            : undefined;
+            const newIcon = iconEntry?.icon;
+            if (newIcon) {
+                let link = document.querySelector('link[rel="shortcut icon"]') || document.querySelector('link[rel="icon"]');
+                if (!link) { link = document.createElement('link'); link.setAttribute('rel', 'shortcut icon'); document.head.appendChild(link); }
+                link.setAttribute('href', newIcon);
+            }
+        } catch (e) {}
+    };
+    const updatePageIndicator = (() => {
+        let indicator = null;
+        let totalPages = null;
+        const getCurrentPage = () => {
+            const { url } = getRoute();
+            const pid = parseInt(url.searchParams.get('pid'), 10);
+            if (!isNaN(pid)) return Math.floor(pid / getPerPage()) + 1;
+            const paginator = document.querySelector('#paginator');
+            if (paginator) {
+                const currentPageElem = paginator.querySelector('b');
+                if (currentPageElem) return parseInt(currentPageElem.textContent, 10) || 1;
+            }
+            return 1;
+        };
+
+        const getTotalPagesFromPaginator = () => {
+            const paginator = document.querySelector('#paginator');
+            if (!paginator) return null;
+            const perPage = getPerPage();
+            const lastLink = paginator.querySelector('a[href*="pid"]:last-of-type');
+            if (lastLink) {
+                const url = new URL(lastLink.href, location.href);
+                const maxPid = parseInt(url.searchParams.get('pid'), 10) || 0;
+                return Math.floor(maxPid / perPage) + 1;
+            }
+            const pageLinks = paginator.querySelectorAll('a[href*="pid"]');
+            if (pageLinks.length > 0) {
+                const pages = new Set();
+                pageLinks.forEach(link => {
+                    const url = new URL(link.href, location.href);
+                    const pid = parseInt(url.searchParams.get('pid'), 10);
+                    if (!isNaN(pid)) pages.add(Math.floor(pid / perPage) + 1);
+                });
+                return Math.max(...pages, 1);
+            }
+            return null;
+        };
+
+        const updateDisplay = () => {
+            if (!indicator) return;
+            try {
+                const currentPage = getCurrentPage();
+                if (totalPages === null) totalPages = getTotalPagesFromPaginator();
+                let text = `Page ${currentPage}`;
+                if (totalPages !== null && totalPages > 0) text += ` / ${totalPages}`;
+                indicator.textContent = text;
+                indicator.style.display = 'block';
+            } catch (e) {
+                console.debug('[PageIndicator] Fehler:', e);
+            }
+        };
+
+        const fn = () => {
+            try {
+                const route = getRoute();
+                if (route.isPostView || route.isAllPostsList) {
+                    if (indicator) indicator.style.display = 'none';
+                    return;
+                }
+                if (!indicator) {
+                    indicator = document.createElement('div');
+                    indicator.id = 'page-indicator';
+                    document.body.appendChild(indicator);
+                }
+                if (!getRoute().url.hash) totalPages = null;
+                updateDisplay();
+            } catch (e) {
+                console.debug('[PageIndicator] Fehler:', e);
+            }
+        };
+
+        return fn;
+    })();
+
+    // --- USER INTERFACE (MOUSE & UI PANELS) ---
+    const setupFavoriteOnHover = () => {
+        let hoveredElement = null;
+        document.addEventListener('mouseenter', e => { hoveredElement = e.target; }, { passive: true, capture: true });
+        document.addEventListener('mouseleave', e => { if (e.target === hoveredElement) hoveredElement = null; }, { capture: true });
+        // Seitentasten dürfen nicht die Browser-Navigation (Zurück/Vorwärts)
+        // auslösen. X1 (button 3) bleibt zusätzlich der Favorisieren-Auslöser.
+        window.addEventListener('pointerdown', e => {
+            if (e.button !== 3) return;
+
+            const active = document.activeElement;
+            if (active?.tagName === 'INPUT' || active?.tagName === 'TEXTAREA') return;
+            const link = hoveredElement?.closest('a[href*="id="], a[id^="p"]');
+            const postId = link ? (new URL(link.href, location.href).searchParams.get('id') || link.id.slice(1)) : getRoute().id;
+            if (postId && typeof unsafeWindow.addFav === 'function') {
+                unsafeWindow.addFav(postId);
+            }
+        }, true);
+    };
+    const setupCollapsibleHeader = () => {
+        const header = document.querySelector('#header');
+        if (!header || getRoute().isFavoritesView) return;
+        let expandTimeout, collapseTimeout;
+        let isFixed = safeStorageGet('r34_header_fixed') === 'true';
+        let fixButton = header.querySelector('.header-fix-btn');
+        if (!fixButton) {
+            fixButton = document.createElement('button');
+            fixButton.className = 'header-fix-btn';
+            header.appendChild(fixButton);
+        }
+        const updateState = () => {
+            header.style.height = isFixed ? 'auto' : CONSTANTS.HEADER_COLLAPSED_HEIGHT;
+            fixButton.textContent = isFixed ? '❌ Unpin' : '📌 Pin';
+        };
+        const toggleFixed = () => { isFixed = !isFixed; safeStorageSet('r34_header_fixed', String(isFixed)); updateState(); };
+        fixButton.addEventListener('click', toggleFixed);
+        header.addEventListener('mouseenter', () => { if (!isFixed) { clearTimeout(collapseTimeout); expandTimeout = setTimeout(() => header.style.height = 'auto', CONSTANTS.HEADER_EXPAND_DELAY_MS); } });
+        header.addEventListener('mouseleave', () => { if (!isFixed) { clearTimeout(expandTimeout); collapseTimeout = setTimeout(() => header.style.height = CONSTANTS.HEADER_COLLAPSED_HEIGHT, CONSTANTS.HEADER_COLLAPSE_DELAY_MS); } });
+        document.addEventListener('keydown', e => { if (e.altKey && e.key.toLowerCase() === 'h' && !isTyping()) toggleFixed(); });
+        updateState();
+    };
+    const dedupeContexts = (contexts) => {
+        const unique = [];
+        for (const ctx of contexts) {
+            if (!ctx || typeof ctx.querySelectorAll !== 'function') continue;
+            if (unique.some(existing => existing === ctx || existing.contains?.(ctx))) continue;
+            for (let i = unique.length - 1; i >= 0; i--) {
+                if (ctx.contains?.(unique[i])) unique.splice(i, 1);
+            }
+            unique.push(ctx);
+        }
+        return unique;
+    };
+
+export { setupFavoriteOnHover, setupCollapsibleHeader, dedupeContexts, hideBlacklisted, removeAnnoyances, cleanupFavoritesArtifacts, fixPaginatorLinks, removePidParameter, setNativeLazyLoading, hideEmptyThumbSpans, removeThumbTitle, removeDuplicateThumbnails, updateFavicon, updatePageIndicator };

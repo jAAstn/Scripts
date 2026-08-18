@@ -3,6 +3,29 @@
 > Userscript für https://rule34.xxx – kombiniert mehrere Helfer: Tag Hider++ (SmartSkip+),
 > R34-Kontrollpanel, Favoriten-/Performance-/Visual-Tweaks, API-Key-Support.
 
+## 🔨 Build / Entwicklung (seit dem Modul-Split)
+
+Das Script wird nicht mehr direkt in einer Datei entwickelt, sondern in `src/` (9 Module)
+und per esbuild zu einer installierbaren Einzeldatei gebaut:
+
+```bash
+npm install          # einmalig – holt esbuild (Dev-Dependency)
+npm run build        # erzeugt dist/Combined R34 Scripts++.js (@version aus src/version.js)
+npm run test:parser  # Unit-Tests für den Regel-Parser (26 Fälle, ohne DOM/GM)
+npm run test:smoke   # Mock-Browser-Test: lädt Original UND Bundle, vergleicht init()
+```
+
+- **Quelle der Wahrheit:** `src/` – `dist/Combined R34 Scripts++.js` ist nur ein Artefakt.
+- **Versionsnummer:** zentral in `src/version.js` (eine Quelle für `@version` und die
+  Dateinamen-Konvention `[vX.Y]Combined R34 Scripts++.js`).
+- **Module:** `core.js` (Konstanten/Utils/Storage) · `parser.js` (Regel-Logik, getestet) ·
+  `tag-hider.js` (SmartSkip+) · `features.js` (Thumbnails/Tweaks) · `api.js` (API-Key/Restore) ·
+  `sidebar.js` · `panel.js` · `init.js` (SPA-Maschine).
+- **Zirkuläre Kopplung:** `tag-hider.js` ↔ `sidebar.js` rufen sich gegenseitig auf
+  (nur zur Laufzeit) – bewusst so belassen, funktioniert mit dem Bundler.
+
+---
+
 ## ⚠️ WICHTIG FÜR KI-AGENTEN (bitte zuerst lesen)
 
 1. **Versionsquelle:** Die Versionsnummern in diesem Changelog beziehen sich auf die
