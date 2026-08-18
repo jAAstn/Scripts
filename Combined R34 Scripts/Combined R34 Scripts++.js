@@ -2,7 +2,7 @@
 // @name         Combined R34 Scripts++
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      4.55
+// @version      4.6
 // @description  Combines multiple scripts for rule34 with performance improvements, UI Panel, API key support + integrated Tag Hider++ (live toggle, no reload).
 // @match        https://rule34.xxx/*
 // @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAAAAGVQALYondf////+67aQPAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC
@@ -1257,16 +1257,22 @@
         return unique;
     };
     // =========================================================================
-    // MODUL: Blacklisted-Sidebar → SmartSkip+ (übernimmt den alten "Hidden"-Link)
+    // MODUL: Blacklisted-Sidebar → SmartSkip+ (Auto-Create & Color Toggle)
+    // Erstellt die Sidebar in der Navbar, falls keine existiert (z.B. Favoriten).
     // =========================================================================
-    const BLACKLISTED_LINK_ON = 'Blacklisted OFF (Disable 🔴)';
-    const BLACKLISTED_LINK_OFF = 'Blacklisted ON (Enable 🟢)';
+    const BLACKLISTED_LINK_ON = 'Blacklist ON🟢';
+    const BLACKLISTED_LINK_OFF = 'Blacklist OFF🔴';
+    const COLOR_ON = 'rgb(72 239 67 / 43%)';
+    const COLOR_OFF = 'rgb(239 67 67 / 43%)';
 
     const refreshBlacklistedSidebar = () => {
         const sidebar = document.getElementById('blacklisted-sidebar');
         if (!sidebar) return;
+        const enabled = TAG.getEnabled();
         const link = sidebar.querySelector('#blacklistedSidebarLink');
-        if (link) link.textContent = TAG.getEnabled() ? BLACKLISTED_LINK_ON : BLACKLISTED_LINK_OFF;
+        if (link) link.textContent = enabled ? BLACKLISTED_LINK_ON : BLACKLISTED_LINK_OFF;
+        // Hintergrundfarbe je nach Zustand wechseln
+        sidebar.style.backgroundColor = enabled ? COLOR_ON : COLOR_OFF;
         const count = sidebar.querySelector('#blacklist-count');
         if (count) {
             const n = document.querySelectorAll('[data-r34th-hider-hidden="1"]').length;
@@ -1274,40 +1280,59 @@
         }
     };
 
+    const createBlacklistedSidebar = () => {
+        if (document.getElementById('blacklisted-sidebar')) return;
+        const navbar = document.querySelector('ul#navbar.flat-list') || document.getElementById('navbar');
+        if (!navbar) return;
+        const sidebar = document.createElement('div');
+        sidebar.id = 'blacklisted-sidebar';
+        sidebar.style.cssText = 'top: -31px; position: absolute; left: 380px; padding: 5px 10px; color: rgb(255, 255, 255); border: 1px solid rgb(204, 204, 204); border-radius: 3px; cursor: pointer; font-size: 14px; height: 22px; display: flex; align-items: center; margin: 0;';
+        const h5 = document.createElement('h5');
+        h5.style.margin = '0';
+        sidebar.appendChild(h5);
+        // 4. Platz in der Navbar (sonst ans Ende)
+        const ref = navbar.children[3] || null;
+        navbar.insertBefore(sidebar, ref);
+    };
+
     const integrateBlacklistedSidebar = (sidebar) => {
         if (!sidebar || sidebar.dataset.r34thSmartSkip === '1') return;
         sidebar.dataset.r34thSmartSkip = '1';
-        sidebar.style.display = ''; // Sidebar sichtbar machen (Zeile löschen, wenn versteckt bleiben soll)
-
-        // Alten "Hidden"-Link ersetzen (entfernt dabei auch das alte onclick)
+        sidebar.style.display = '';
+        let h5 = sidebar.querySelector('h5');
+        if (!h5) { h5 = document.createElement('h5'); sidebar.appendChild(h5); }
         const oldLink = sidebar.querySelector('a[href="#"]');
         const link = document.createElement('a');
         link.href = '#';
         link.id = 'blacklistedSidebarLink';
         link.title = 'Linksklick: SmartSkip+ ein/aus · Rechtsklick: Edit Rules';
-        link.textContent = TAG.getEnabled() ? BLACKLISTED_LINK_ON : BLACKLISTED_LINK_OFF;
+        link.style.color = 'white';
 
-        // Linksklick = Toggle (enable ↔ disable)
-        link.addEventListener('click', e => { e.preventDefault(); TAG.toggle(); });
-        // Rechtsklick = Edit Rules (editTags)
-        link.addEventListener('contextmenu', e => { e.preventDefault(); TAG.openRules(); });
+        const toggleAction = (e) => { e.preventDefault(); e.stopPropagation(); TAG.toggle(); };
+        const editAction  = (e) => { e.preventDefault(); e.stopPropagation(); TAG.openRules(); };
+        // Events auf Link UND ganze Sidebar (auch Klicks aufs Padding)
+        link.addEventListener('click', toggleAction);
+        link.addEventListener('contextmenu', editAction);
+        sidebar.addEventListener('click', toggleAction);
+        sidebar.addEventListener('contextmenu', editAction);
 
         if (oldLink && oldLink.parentNode) oldLink.parentNode.replaceChild(link, oldLink);
-        else sidebar.insertBefore(link, sidebar.firstChild);
+        else h5.insertBefore(link, h5.firstChild);
 
-        // Zähler-Span sicherstellen und aktualisieren
         let count = sidebar.querySelector('#blacklist-count');
         if (!count) {
             count = document.createElement('span');
             count.id = 'blacklist-count';
             count.className = 'post-count';
-            sidebar.appendChild(count);
+            count.style.marginLeft = '5px';
+            h5.appendChild(count);
         }
         refreshBlacklistedSidebar();
     };
 
     const setupSidebarIntegration = () => {
         const tryIntegrate = () => {
+            createBlacklistedSidebar();
             const sidebar = document.getElementById('blacklisted-sidebar');
             if (sidebar) integrateBlacklistedSidebar(sidebar);
         };
