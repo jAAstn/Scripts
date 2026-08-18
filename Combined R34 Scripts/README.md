@@ -1,0 +1,243 @@
+# CHANGELOG – Combined R34 Scripts++
+
+> Userscript für https://rule34.xxx – kombiniert mehrere Helfer: Tag Hider++ (SmartSkip+),
+> R34-Kontrollpanel, Favoriten-/Performance-/Visual-Tweaks, API-Key-Support.
+
+## ⚠️ WICHTIG FÜR KI-AGENTEN (bitte zuerst lesen)
+
+1. **Versionsquelle:** Die Versionsnummern in diesem Changelog beziehen sich auf die
+   **DATEINAMEN** (`[vX.Y]Combined R34 Scripts++.js`). Die `@version`-Metadaten im
+   Header weichen teils davon ab (z.B. trägt `[v4.51]` intern `@version 5.1`).
+   → **Der Dateiname ist die Quelle der Wahrheit.**
+2. **Skript-Architektur (Kontext für jede Version):**
+   - `TAG` = IIFE-Modul des Tag Hider++/SmartSkip+ (Regeln, Cache, Verstecken, Toggle).
+   - `setupControlPanel()` = schwebendes R34-Panel (Button `.r34-panel-btn`, Panel `.r34-panel`).
+   - Sidebar-Module (`refreshBlacklistedSidebar`, `createBlacklistedSidebar`,
+     `integrateBlacklistedSidebar`, `setupSidebarIntegration`) = Navbar-/Sidebar-Steuerung.
+   - `handleUrlChangeImmediate()` + `scheduleRouteScan()` + `runAll()` = SPA-Navigations-Maschine
+     (Rule34 wechselt Seiten per `pushState`/`popstate` OHNE Reload).
+   - `removeDuplicateThumbnails` / `hideEmptyThumbSpans` / `hideBlacklisted` = entfernen
+     Duplikate/leere Container/Blacklist-Elemente (Achtung: können Inhalte wirklich löschen).
+3. **Storage:** Zustand in `GM_setValue/GM_getValue`, UI-Schalter in `localStorage`
+   (Keys siehe Tabelle am Ende).
+
+---
+
+## v4.51 – Ausgangsbasis (erster beigefügter Stand)
+
+**Ziel:** Stabiler Basiszustand des kombinierten Skripts.
+
+**Enthaltene Funktionalität (Bestand, nicht neu):**
+- **Tag Hider++ (SmartSkip+):** Regeln mit Parser (`&`=UND, `|`=ODER, `!`=NICHT,
+  `*`=Wildcard, `//`=Kommentar), Migration v1/v2/v3 + `tag_blacklist`-Cookie,
+  Live-Verstecken ohne Reload, Cache `window.__r34thFavCache`, Attribute
+  `data-r34th-hider-hidden` / `-processed` / `-parsed` / `-signature`.
+- **Control-Panel:** `r34-panel-btn` (dragbar, Position in `r34_button_pos`),
+  Sektion "SmartSkip+" (`#toggleSkip`, `#editTags`, `#importCookie`),
+  Feature-Flag-Formular (Speichert in `r34_feature_flags`, lädt neu),
+  Alt+P = Panel ein/aus (`r34_button_visible`).
+- **Tweaks:** `favoriteOnMouse`, `removeDuplicates`, `removeAnnoyances`,
+  `collapsibleHeader`, `fixPaginatorLinks`, `removePidParameter`,
+  `nativeLazyLoading`, `restoreDeletedPost`, `hideEmptyThumbSpans`,
+  `faviconChanger`, `pageIndicator`, `removeThumbTitles`, `cleanupFavoritesArtifacts`.
+- **SPA-Navigation:** `pushState`/`replaceState`-Wrapper + `popstate` + Head-Observer.
+
+---
+
+## v4.55 – `#blacklisted-sidebar` wird SmartSkip+-Steuerung
+
+**Problem:** Die alte Seite/Skript erzeugt `<div id="blacklisted-sidebar">` mit einem
+"Hidden"-Link (`onclick="showHideBlacklistedPosts()"`). Der soll SmartSkip+ bedienen.
+
+**Änderungen:**
+- Neues Modul **"Blacklisted-Sidebar → SmartSkip+"** (vor `setupControlPanel`):
+  - `refreshBlacklistedSidebar()` – aktualisiert Label des Links per `TAG.getEnabled()`
+    und `#blacklist-count` (Anzahl `[data-r34th-hider-hidden="1"]`).
+  - `integrateBlacklistedSidebar(sidebar)` – ersetzt alten `a[href="#"]` durch
+    `#blacklistedSidebarLink`; Linksklick → `TAG.toggle()`, Rechtsklick → `TAG.openRules()`;
+    setzt `sidebar.style.display = ''`; `dataset.r34thSmartSkip='1'` als Guard.
+  - `setupSidebarIntegration()` – sucht `#blacklisted-sidebar` (getElementById) +
+    MutationObserver als Sicherheitsnetz; Aufruf in `init()` nach `setupControlPanel()`.
+- **Refresh-Verdrahtung:** `reapply()`, `processListPage()`, `processFavoritesPage()`
+  rufen am Ende `refreshBlacklistedSidebar()` auf.
+- **`toggle()`:** synchronisiert zusätzlich den Panel-Button `#toggleSkip`.
+- **Rechtsklick-Ausblenden des Panels:** In `setupControlPanel` → `hidePanelCompletely()`
+  (entfernt Button+Panel, `safeStorageSet('r34_button_visible','false')`) auf
+  `contextmenu` von `.r34-panel-btn` UND `.r34-panel`.
+- **Labels in dieser Version:** `Blacklisted OFF (Disable 🔴)` (bei aktiv) /
+  `Blacklisted ON (Enable 🔴→🟢)` (bei inaktiv) – aktionsorientiert.
+
+**Betroffen:** TAG-Modul (`reapply`, `toggle`), neue Sidebar-Funktionen, `setupControlPanel`, `init`.
+
+---
+
+## v4.6 – Auto-Erzeugung der Sidebar in der Navbar + Farbwechsel
+
+**Problem:** Auf Seiten ohne vorhandene Sidebar (z.B. Favoriten-Ansicht
+`page=favorites&s=view&id=*`) gibt es keinen Schalter.
+
+**Änderungen:**
+- `createBlacklistedSidebar()` – erzeugt `#blacklisted-sidebar` in
+  `ul#navbar.flat-list` an **4. Stelle** (`navbar.children[3]`), mit Inline-Styles
+  (absolute Position, top -31px, left 380px, Padding, Border, 22px Höhe, flex).
+  Guard: nur wenn noch keine existiert.
+- `setupSidebarIntegration` → `tryIntegrate()`: erst `createBlacklistedSidebar()`,
+  dann `integrateBlacklistedSidebar()`.
+- **Klickfläche vergrößert:** Events (`click`=toggle, `contextmenu`=Edit Rules)
+  jetzt auf Link UND gesamte Sidebar (mit `e.stopPropagation()`, damit kein Doppel-Toggle).
+- **Neue Labels (endgültige Form):** `Blacklist ON🟢` (bei aktiv) /
+  `Blacklist OFF🔴` (bei inaktiv) – zustandsorientiert.
+- **Farbwechsel:** `refreshBlacklistedSidebar()` setzt `sidebar.style.backgroundColor`
+  = grün `rgb(72 239 67 / 43%)` bei ON, rot `rgb(239 67 67 / 43%)` bei OFF.
+
+**Betroffen:** Sidebar-Module, `createBlacklistedSidebar` neu.
+
+---
+
+## v5 – Getrennte Profile: Favoriten vs. Rest + Reload bei SPA-Navigation
+
+**Problem (Bug):** Rule34 wechselt per SPA (`pushState`). `enabled` und `rules` wurden
+nur EINMAL beim Laden eingelesen und in immer dieselben Keys geschrieben → nach
+Wechsel Favoriten ↔ Tags galt der falsche Zustand / die falschen Regeln.
+
+**Änderungen (im TAG-Modul):**
+- Neue Helfer: `isFavProfile()` (`page=favorites`), `profileSuffix()` (`_fav`),
+  `rulesKey()` = `r34th_rules_v3` + Suffix, `enabledKey()` = `r34th_enabled` + Suffix,
+  `defaultEnabled()` (Favoriten starten **AUS**, Rest **AN**).
+- `loadRules(key)` bekommt Key-Parameter; **Legacy-Migration (v1/v2/Cookie) nur für das
+  Haupt-Profil** (`key === K.rules`), damit Favoriten keine alten Global-Regeln erben.
+- `saveRules` schreibt in `rulesKey()`; `toggle` schreibt in `enabledKey()`.
+- `reloadForRoute()`: vergleicht Profil-Cache (`lastProfile`), lädt bei Wechsel
+  `enabled`+`rules` neu, ruft `reapply()` + `refreshBlacklistedSidebar()` und
+  synchronisiert `#toggleSkip`.
+- Export: `reloadForRoute`; Aufruf in `handleUrlChangeImmediate()` direkt nach
+  `lastHref = newUrl.href;`.
+- Edit-Rules-Titel zeigt Profil: `"Edit blacklist rules — Favorites"` / `" — Tags/Posts"`.
+
+**Neue Storage-Keys:** `r34th_rules_v3_fav`, `r34th_enabled_fav`.
+
+**Betroffen:** TAG-Modul (K, loadRules, saveRules, toggle, reloadForRoute, openTagsEditor), `handleUrlChangeImmediate`.
+
+---
+
+## v5.1 – AN/AUS-Matrix nach URL-Typ + Hard-Locks
+
+**Ziel (Wunsch):** Feste Matrix:
+`favorites&s=view&id=*` → AN · `favorites&s=view&id=5598646` → AUS ·
+`post&s=view&id=*` → AUS · `post&s=list&tags=*` → AN.
+
+**Änderungen (im TAG-Modul, ersetzt die v5-Profil-Logik für den Zustand):**
+- `FAVORITES_EXEMPT_IDS = ['5598646']` (editierbare Ausnahmeliste) + `isExemptFavorite()`.
+- `routeType()`: `'postview'` (`post&s=view`) | `'fav'` (alle Favoriten) | `'main'`.
+- `isRouteLockedOff()` = `isExemptFavorite() || routeType()==='postview'` → **hart gesperrt**.
+- `rulesSuffix()` (Regeln: 2 Profile) und `enabledSuffix()` (Zustand: 3 Typen –
+  `_postview`, `_fav2`, `''`). **`_fav2` statt `_fav`:** der alte Key `r34th_enabled_fav`
+  hatte Standard AUS und würde den neuen Standard AN sonst überschreiben.
+- `defaultEnabled()`: postview → false, sonst true.
+- `toggle()`: early return `false` bei `isRouteLockedOff()` (nicht einschaltbar).
+- `reloadForRoute()`: Profil-String inkl. `':exempt'`.
+- `lastProfile` initial = aktueller Routen-Typ (+ `:exempt`).
+
+**Storage:** Favoriten-Zustand jetzt `r34th_enabled_fav2`; alter `r34th_enabled_fav` obsolet.
+
+**Betroffen:** TAG-Modul (Profil-Helfer, toggle, reloadForRoute).
+
+---
+
+## v5.2 – Speichern-Fix (falsches Profil) + Sidebar auf gesperrten Routen entfernen
+
+**Problem 1 (Bug):** Edit Rules / Import Cookie blieben bei SPA-Navigation offen;
+`saveRules()` schrieb in den Key der AKTUELLEN Route → Änderungen landeten im falschen
+Profil und wirkten erst nach Reload.
+
+**Fix 1:**
+- `saveRules(newRules, key)` – optionaler Ziel-Key; Modul-State nur übernehmen, wenn
+  `rulesKey() === target`.
+- `openTagsEditor()` / `openCookieDialog()` frieren `rulesKey()` beim Öffnen ein.
+- `reloadForRoute()` schließt bei JEDEM URL-Wechsel ein offenes
+  `.r34-modal-overlay` (vor dem Profil-Guard).
+
+**Problem 2:** Auf gesperrten Routen (`post&s=view`, Ausnahme-Favorit) soll die
+`#blacklisted-sidebar` nicht existieren.
+
+**Fix 2:**
+- `isRouteLockedOff` in TAG-Export aufgenommen.
+- `setupSidebarIntegration()` → `tryIntegrate()`: wenn `TAG.isRouteLockedOff()`
+  → vorhandene `#blacklisted-sidebar` entfernen und return; sonst create+integrate.
+
+**Betroffen:** TAG-Modul (saveRules, openTagsEditor, openCookieDialog, reloadForRoute, Return), `setupSidebarIntegration`.
+
+---
+
+## v5.21 (bzw. Folgeversion nach v5.2) – Pagetual-Massen-Entfernung gefixt
+
+> ⚠️ Versionsnummer aus der Konversation nicht eindeutig – bitte bestätigen.
+
+**Problem (Bug):** Mit aktivem Infinite-Scroll (Pagetual) und mehreren geladenen
+Seiten führte der Blacklist-Toggle dazu, dass ALLE nachgeladenen Inhalte verschwanden
+und die Seite nach oben sprang; ein Reload war nötig.
+
+**Diagnose:** `TAG.toggle()` → `reapply()` verändert massiv das Layout (viele
+`display:none`). Pagetual rendert daraufhin die geladenen Seiten neu. Der Observer
+verarbeitet die neu eingefügten Nodes über `processAddedNodes()` → `runAll()` →
+`removeDuplicateThumbnails()`. Deren globaler `seenIds`-Cache wird nur bei
+URL-Wechsel geleert (nicht beim Toggle) → jeder neu eingefügte Post gilt als
+"Duplikat" und wird per `removePostContainer()` gelöscht → Inhalt weg, Höhe
+kollabiert, Scroll springt nach oben.
+
+**Fix:**
+1. `removeDuplicateThumbnails` – **selbstheilender Duplikat-Check**:
+   Nur entfernen, wenn das Original wirklich noch im DOM existiert:
+   `const liveNode = document.getElementById(el.id); if (liveNode && liveNode !== el) toRemove.push(el);`
+   → überlebt Re-Rendering, echte Duplikate werden weiter entfernt.
+2. `hideEmptyThumbSpans` – Guard: Spans mit `data-r34th-hider-hidden === '1'`
+   (vom Tag-Hider versteckt) nie entfernen.
+
+**Nebeneffekt:** `reapply()` verarbeitet bereits alle `.thumb`-Elemente im Dokument
+(`clearProcessedState()` + `processListPage()`), d.h. nach dem Fix werden alle
+nachgeladenen Seiten SOFORT mitgefiltert; weitere Pagetual-Batches werden weiterhin
+vom Observer verarbeitet.
+
+**Betroffen:** `removeDuplicateThumbnails`, `hideEmptyThumbSpans`.
+
+---
+
+## v5.22 – v5.25 – ⚠️ UNBEKANNT (Platzhalter)
+
+> Diese Versionen lagen dem Changelog-Autor NICHT vor. Bitte die Dateien
+> (`[v5.22]` … `[v5.25]`) anhängen oder die Änderungen kurz nennen –
+> dann werden die Einträge ergänzt.
+
+- **v5.22:** _offen_
+- **v5.23:** _offen_
+- **v5.24:** _offen_
+- **v5.25:** _offen_ (vom Nutzer als aktuellste Version genannt)
+
+---
+
+## Anhang A – Storage-Keys Übersicht
+
+| Key | Typ | Bedeutung | Seit |
+|---|---|---|---|
+| `r34th_rules_v3` | GM | Regeln Haupt-Profil (Tags/Listen/Post) | Basis |
+| `r34th_rules_v3_fav` | GM | Regeln Favoriten-Profil | v5 |
+| `r34th_enabled` | GM | Zustand Haupt-Profil (Standard AN) | Basis |
+| `r34th_enabled_fav` | GM | Zustand Favoriten (alt, Standard AUS) – **obsolet** | v5 |
+| `r34th_enabled_fav2` | GM | Zustand Favoriten (Standard AN) | v5.1 |
+| `r34th_enabled_postview` | GM | Zustand Post-Ansicht (reserviert, hart AUS) | v5.1 |
+| `forbiddenTags`, `r34th_rules_v2`, `enabled` | GM | Legacy – nur Migration (Haupt-Profil) | Basis |
+| `r34_button_visible` | LS | Panel sichtbar? | Basis |
+| `r34_button_pos` | LS | Panel-Position | Basis |
+| `r34_header_fixed` | LS | Header angepinnt? | Basis |
+| `r34_feature_flags` | LS | Feature-Flags (CONFIG) | Basis |
+| `r34_api_key`, `r34_user_id` | LS | API-Zugang | Basis |
+
+(GM = GM_setValue/GM_getValue · LS = localStorage)
+
+## Anhang B – Wichtige Konstanten & Attribute
+
+- `FAVORITES_EXEMPT_IDS = ['5598646']` – Favoriten-IDs, auf denen SmartSkip hart aus ist (v5.1).
+- `HIDDEN_ATTR = 'r34thHiderHidden'` → `data-r34th-hider-hidden="1"` (vom Tag-Hider versteckt).
+- `PROCESSED_ATTR`, `PARSED_SCRIPT_ATTR`, `PARSED_SIGNATURE_ATTR` – Verarbeitungs-Guards.
+- `r34thSmartSkip` – Guard auf `#blacklisted-sidebar` (1x integrieren).
+- Sidebar-Farben: ON `rgb(72 239 67 / 43%)`, OFF `rgb(239 67 67 / 43%)`.
