@@ -1,15 +1,30 @@
 // build.js – baut aus den src/-Modulen die installierbare Einzeldatei.
 //   npm install     (einmalig, holt esbuild als Dev-Dependency)
-//   npm run build   → erzeugt dist/Combined R34 Scripts++.js
+//   npm run build   → überschreibt Combined R34 Scripts++.js mit dem aktuellen Stand
+//                    und erhöht danach automatisch die Minor-Version (v5.27 → v5.28 → …)
 //
-// Die Versionsnummer kommt aus src/version.js – eine Quelle für @version
-// und die Dateinamen-Konvention ([vX.Y]Combined R34 Scripts++.js).
+// Die Versionsnummer kommt aus src/version.js – eine Quelle für @version im Build.
+// Die Dateinamen-Konvention [vX.Y]Combined R34 Scripts++.js entfällt als Versionsquelle.
 import esbuild from 'esbuild';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const VERSION = fs.readFileSync(path.join(import.meta.dirname, 'src', 'version.js'), 'utf8')
+const OUT_FILE = path.join(import.meta.dirname, 'Combined R34 Scripts++.js');
+const VERSION_FILE = path.join(import.meta.dirname, 'src', 'version.js');
+
+const readVersion = () => fs.readFileSync(VERSION_FILE, 'utf8')
     .match(/VERSION\s*=\s*'([^']+)'/)[1];
+const VERSION = readVersion();
+
+// Nach erfolgreichem Build die Minor-Version erhöhen (bewusst als String-Parsing,
+// NICHT als Float-Arithmetik – 5.27 + 0.01 ergäbe 5.2800000000000002).
+const bumpVersion = () => {
+    const [major, minor] = VERSION.split('.').map(Number);
+    const next = major + '.' + (minor + 1);
+    fs.writeFileSync(VERSION_FILE,
+        "// Eine Quelle für die Versionsnummer (@version im Build, Dateinamen-Konvention [vX.Y]...)\nexport const VERSION = '" + next + "';\n");
+    return next;
+};
 
 // Banner = Userscript-Metadaten + äußerer IIFE-Rahmen mit Duplicate-Guard
 // (identisch zur bisherigen Einzeldatei).
@@ -54,7 +69,9 @@ esbuild.build({
     target: ['es2020'],
     banner: { js: banner },
     footer: { js: footer },
-    outfile: path.join(import.meta.dirname, 'dist', 'Combined R34 Scripts++.js'),
+    outfile: OUT_FILE,
     logLevel: 'info',
-}).then(() => console.log('Build OK → dist/Combined R34 Scripts++.js (v' + VERSION + ')'))
-  .catch(() => process.exit(1));
+}).then(() => {
+    const next = bumpVersion();
+    console.log(`Build OK → Combined R34 Scripts++.js (v${VERSION}) – Version erhöht: v${next}`);
+}).catch(() => process.exit(1));

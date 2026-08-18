@@ -1,6 +1,5 @@
-# Build-Artefakte & Dependencies
+# Dependencies
 node_modules/
-dist/
 
 # .freebuff (Desktop-App-Daten)
 .freebuff/

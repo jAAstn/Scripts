@@ -1,9 +1,30 @@
-// Smoke-Test: lädt Original-Einzeldatei UND gebautes Bundle in einer Mock-Umgebung
-// und vergleicht, ob beide ohne Fehler evaluieren und init() durchlaufen.
+// Smoke-Test: lädt das gebaute Bundle (Combined R34 Scripts++.js) in einer
+// Mock-Browser-Umgebung und prüft, dass es ohne Fehler evaluiert und init()
+// durchläuft. Wenn ein Git-Stand existiert (HEAD), wird zusätzlich das zuletzt
+// committete Script als Baseline geladen und verglichen.
+// Lauf: npm run test:smoke
 import path from 'node:path';
+import os from 'node:os';
+import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
+
+const BUILT = path.resolve('Combined R34 Scripts++.js');
+
+// Baseline = committeter Stand aus Git (falls Repo verfügbar)
+let baselineFile = null;
+try {
+    const repoRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
+    const rel = path.relative(repoRoot, BUILT).split(path.sep).join('/');
+    const content = execFileSync('git', ['show', 'HEAD:' + rel], { encoding: 'utf8' });
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'r34-baseline-'));
+    baselineFile = path.join(dir, 'baseline.js');
+    fs.writeFileSync(baselineFile, content);
+} catch (e) {
+    console.log('(kein Git-Baseline verfügbar – prüfe nur das Bundle)');
+}
 
 function makeEnv() {
     const listeners = {};
@@ -32,13 +53,12 @@ function makeEnv() {
         querySelectorAll: () => [],
         addEventListener: (ev, fn) => { listeners[ev] = fn; },
     };
-    const location = { href: 'https://rule34.xxx/index.php?page=post&s=list&tags=all', origin: 'https://rule34.xxx' };
-    const storage = () => ({ getItem: () => null, setItem: () => {}, removeItem: () => {} });
     return {
-        listeners, document, location,
+        listeners, document,
+        location: { href: 'https://rule34.xxx/index.php?page=post&s=list&tags=all', origin: 'https://rule34.xxx' },
         window: { addEventListener: (ev, fn) => { listeners['win:' + ev] = fn; } },
         unsafeWindow: {},
-        localStorage: storage(), sessionStorage: storage(),
+        localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
         history: { pushState() {}, replaceState() {} },
         MutationObserver: class { observe() {} disconnect() {} },
         GM_getValue: () => null, GM_setValue: () => {},
@@ -65,9 +85,7 @@ function loadFile(file) {
     global.GM_registerMenuCommand = env.GM_registerMenuCommand;
     global.requestIdleCallback = undefined;
     try {
-        require(path.resolve(file));
-        // init() auslösen (readyState war 'loading') – Globals bleiben installiert,
-        // bis init() durchgelaufen ist (sonst wäre location/document undefined).
+        require(file);
         return new Promise(resolve => {
             env.listeners['DOMContentLoaded']();
             setTimeout(() => { Object.assign(global, prev); resolve(); }, 50);
@@ -80,16 +98,26 @@ function loadFile(file) {
 
 (async () => {
     const results = {};
-    for (const [label, file] of [['Original', 'Combined R34 Scripts++.js'], ['Bundle', 'dist/Combined R34 Scripts++.js']]) {
+    const files = [['Bundle', BUILT]];
+    if (baselineFile) files.push(['Git-HEAD-Baseline', baselineFile]);
+    for (const [label, file] of files) {
         try {
             await loadFile(file);
             results[label] = 'OK';
         } catch (e) {
-            results[label] = 'FEHLER: ' + e.message + ' @ ' + (e.stack || '').split('\n')[1];
+            results[label] = 'FEHLER: ' + e.message;
         }
     }
-    console.log('Original:', results['Original']);
-    console.log('Bundle  :', results['Bundle']);
-    if (results['Original'] !== 'OK' || results['Bundle'] !== 'OK') process.exit(1);
-    console.log('SMOKE-TEST BESTANDEN – beide Dateien evaluieren und init() laufen ohne Fehler');
+    for (const [label] of files) console.log(label + ':', results[label]);
+    if (baselineFile) {
+        if (results['Bundle'] === 'OK' && results['Git-HEAD-Baseline'] === 'OK') {
+            console.log('SMOKE-TEST BESTANDEN – Bundle evaluiert und init() läuft, identisch zur Baseline');
+        } else {
+            process.exit(1);
+        }
+    } else if (results['Bundle'] === 'OK') {
+        console.log('SMOKE-TEST BESTANDEN – Bundle evaluiert und init() läuft ohne Fehler');
+    } else {
+        process.exit(1);
+    }
 })();

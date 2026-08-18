@@ -10,14 +10,16 @@ und per esbuild zu einer installierbaren Einzeldatei gebaut:
 
 ```bash
 npm install          # einmalig – holt esbuild (Dev-Dependency)
-npm run build        # erzeugt dist/Combined R34 Scripts++.js (@version aus src/version.js)
+npm run build        # überschreibt Combined R34 Scripts++.js und erhöht danach
+                     # automatisch die Minor-Version (v5.27 → v5.28 → v5.29 → …)
 npm run test:parser  # Unit-Tests für den Regel-Parser (26 Fälle, ohne DOM/GM)
-npm run test:smoke   # Mock-Browser-Test: lädt Original UND Bundle, vergleicht init()
+npm run test:smoke   # Mock-Browser-Test: Bundle vs. Git-Stand
 ```
 
-- **Quelle der Wahrheit:** `src/` – `dist/Combined R34 Scripts++.js` ist nur ein Artefakt.
-- **Versionsnummer:** zentral in `src/version.js` (eine Quelle für `@version` und die
-  Dateinamen-Konvention `[vX.Y]Combined R34 Scripts++.js`).
+- **Quelle der Wahrheit:** `src/` – `Combined R34 Scripts++.js` ist die gebaute,
+  installierbare Datei und bleibt wie bisher Teil des Repos.
+- **Versionsnummer:** zentral in `src/version.js` – `npm run build` erhöht die
+  Minor-Version nach jedem erfolgreichen Build automatisch (bewusst ohne Float-Arithmetik).
 - **Module:** `core.js` (Konstanten/Utils/Storage) · `parser.js` (Regel-Logik, getestet) ·
   `tag-hider.js` (SmartSkip+) · `features.js` (Thumbnails/Tweaks) · `api.js` (API-Key/Restore) ·
   `sidebar.js` · `panel.js` · `init.js` (SPA-Maschine).
@@ -235,6 +237,89 @@ vom Observer verarbeitet.
 - **v5.23:** _offen_
 - **v5.24:** _offen_
 - **v5.25:** _offen_ (vom Nutzer als aktuellste Version genannt)
+
+---
+
+## v5.26 – Performance-Optimierung: weniger DOM-Arbeit, gleiches Verhalten
+
+**Ziel:** Redundante Voll-Dokument-Scans und doppelte Observer-Verarbeitung entfernen,
+ohne das sichtbare Verhalten zu ändern.
+
+**Änderungen:**
+- **Doppelte Observer-Initialisierung entfernt:** `TAG.initObservers()` +
+  `TAG.processAll()` liefen in `init()` zweimal; der zweite Aufruf registrierte einen
+  zweiten MutationObserver auf `document.documentElement`, sodass jede Mutation doppelt
+  verarbeitet wurde. `initObservers()` ist jetzt idempotent (Guard `observersInitialized`);
+  `runAll()` direkt darunter übernimmt die Verarbeitung.
+- **`processAll()` aus dem Context-Loop:** `runAll()` rief den Voll-Dokument-Scan pro
+  Context auf (bei Pagetual-Batches mit vielen Nodes = mehrfache identische Arbeit);
+  jetzt läuft er einmal pro Batch. Das `dedupeContexts`-Ergebnis wird für den Haupt-Loop
+  und die deferred `hideEmptyThumbSpans`-Prüfung wiederverwendet.
+- **Inkrementeller Versteckt-Zähler:** Das TAG-Modul pflegt ein `Set` aller aktuell
+  versteckten Elemente (`hideElement`/`restoreHiddenElements`) und exportiert
+  `getHiddenCount()` (räumt verwaiste Einträge z.B. nach SPA-Navigation auf).
+  `refreshBlacklistedSidebar()` zählt damit O(versteckt) statt eines Voll-Dokument-Scans.
+- **Sidebar-Integration debounced:** Der `tryIntegrate`-MutationObserver in
+  `setupSidebarIntegration()` läuft jetzt debounced (150 ms) + Early-Exit für bereits
+  integrierte Sidebars – vorher: URL-Parse + ggf. DOM-Umbau bei JEDER Mutation.
+- **Icon-Dedup:** `updateFavicon()` nutzt 4 eindeutige Konstanten
+  (`ICON_POST`/`ICON_USER`/`ICON_PROFILE`/`ICON_FAVORITES`); `profile-name`/`profile-id`
+  teilen denselben Daten-URI (vorher 5× je ~470 Zeichen dupliziert).
+
+**Hinweis:** Datei minimal gewachsen (Guard + Zähler + Kommentare), Laufzeit-Arbeit
+spürbar reduziert.
+
+**Betroffen:** TAG-Modul (initObservers, hideElement, restoreHiddenElements, Export),
+`runAll`, `refreshBlacklistedSidebar`, `setupSidebarIntegration`, `updateFavicon`.
+
+---
+
+## v5.27 – Aufräumen: toter Code entfernt + Werbe-Selektoren vereinheitlicht
+
+**Ziel:** Toten Code aus der Standalone-Tag-Hider-Ära entfernen und die doppelt
+gepflegten Werbe-Selektorlisten auf eine Quelle reduzieren.
+
+**Änderungen:**
+- **Tote CSS-Regeln entfernt:** `#r34_tag_hider_ui`, `#r34_tag_hider_ui_header` und
+  `.r34-tag-action` (Styling der alten Standalone-Tag-Hider-UI, existiert nicht mehr)
+  aus `GM_addStyle` gelöscht.
+- **Ungenutzte Storage-Konstanten entfernt:** `K.uiVisible`, `K.uiPos`,
+  `K.uiVisibleLegacy`, `K.uiPosLegacy` – nirgends mehr referenziert (Panel-Zustand
+  läuft über `r34_button_visible`/`r34_button_pos` im Control-Panel).
+- **Werbe-Selektoren vereinheitlicht:** `AD_SELECTORS` (direkt entfernte Stör-Container)
+  und `AD_MARKERS` (Marker für die inline-flex-Prüfung) stehen jetzt zentral VOR den
+  Styles; die CSS-Regel (`display:none`) und `removeAnnoyances()` erzeugen beide ihre
+  Selektoren aus `AD_SELECTORS.join(', ')` statt sie doppelt zu pflegen. Ausgabe ist
+  byte-identisch zur vorherigen hartkodierten CSS-Regel.
+
+**Betroffen:** TAG-Modul (K, GM_addStyle), Styles-Block, neue Konstanten
+`AD_SELECTORS`/`AD_MARKERS`, `removeAnnoyances`.
+
+---
+
+## Modul-Split (Entwicklungs-Infrastruktur – keine Versionsänderung)
+
+**Ziel:** Die Einzeldatei in getrennte Module zerlegen, ohne das Laufzeit-Verhalten zu
+ändern. Die gebaute Datei bleibt wie bisher Teil des Repos und wird direkt installiert.
+
+**Änderungen:**
+- `src/` mit 9 Modulen: `core.js` (Konstanten/Utils/Storage), `parser.js` (Regel-Logik),
+  `tag-hider.js` (SmartSkip+), `features.js` (Thumbnails/Tweaks), `api.js` (API-Key/Restore),
+  `sidebar.js`, `panel.js`, `init.js` (SPA-Maschine), `version.js` (Versionsnummer).
+- `build.js` (esbuild) baut die Module zu `Combined R34 Scripts++.js` und ÜBERSCHREIBT
+  die Datei damit direkt im Projekt – die installierbare Datei wird weiterhin versioniert.
+- **Automatische Versionserhöhung:** `npm run build` erhöht nach jedem erfolgreichen
+  Build die Minor-Version in `src/version.js` (v5.27 → v5.28 → v5.29 …). Die
+  Dateinamen-Konvention `[vX.Y]Combined R34 Scripts++.js` entfällt damit als
+  Versionsquelle – maßgeblich sind `src/version.js` + `@version` im Build.
+- Tests: `test/parser.test.mjs` (26 Unit-Tests für den Regel-Parser),
+  `tools/smoke-test.js` (Mock-Browser: gebautes Bundle vs. Git-Stand, inkl. `init()`),
+  `tools/check-imports.mjs` (prüft Vollständigkeit aller Module-Imports).
+- Der Regel-Parser ist jetzt isoliert testbar (pure Logik, kein DOM/GM nötig).
+- Bekannte zirkuläre Kopplung `tag-hider.js` ↔ `sidebar.js` bleibt bewusst bestehen
+  (nur Laufzeit-Zugriff, funktioniert mit dem Bundler).
+
+**Betroffen:** Entwicklungs-Infrastruktur; `@version` wird automatisch erhöht.
 
 ---
 

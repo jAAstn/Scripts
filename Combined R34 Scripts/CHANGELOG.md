@@ -272,6 +272,32 @@ gepflegten Werbe-Selektorlisten auf eine Quelle reduzieren.
 
 ---
 
+## Modul-Split (Entwicklungs-Infrastruktur – keine Versionsänderung)
+
+**Ziel:** Die Einzeldatei in getrennte Module zerlegen, ohne das Laufzeit-Verhalten zu
+ändern. Die gebaute Datei bleibt wie bisher Teil des Repos und wird direkt installiert.
+
+**Änderungen:**
+- `src/` mit 9 Modulen: `core.js` (Konstanten/Utils/Storage), `parser.js` (Regel-Logik),
+  `tag-hider.js` (SmartSkip+), `features.js` (Thumbnails/Tweaks), `api.js` (API-Key/Restore),
+  `sidebar.js`, `panel.js`, `init.js` (SPA-Maschine), `version.js` (Versionsnummer).
+- `build.js` (esbuild) baut die Module zu `Combined R34 Scripts++.js` und ÜBERSCHREIBT
+  die Datei damit direkt im Projekt – die installierbare Datei wird weiterhin versioniert.
+- **Automatische Versionserhöhung:** `npm run build` erhöht nach jedem erfolgreichen
+  Build die Minor-Version in `src/version.js` (v5.27 → v5.28 → v5.29 …). Die
+  Dateinamen-Konvention `[vX.Y]Combined R34 Scripts++.js` entfällt damit als
+  Versionsquelle – maßgeblich sind `src/version.js` + `@version` im Build.
+- Tests: `test/parser.test.mjs` (26 Unit-Tests für den Regel-Parser),
+  `tools/smoke-test.js` (Mock-Browser: gebautes Bundle vs. Git-Stand, inkl. `init()`),
+  `tools/check-imports.mjs` (prüft Vollständigkeit aller Module-Imports).
+- Der Regel-Parser ist jetzt isoliert testbar (pure Logik, kein DOM/GM nötig).
+- Bekannte zirkuläre Kopplung `tag-hider.js` ↔ `sidebar.js` bleibt bewusst bestehen
+  (nur Laufzeit-Zugriff, funktioniert mit dem Bundler).
+
+**Betroffen:** Entwicklungs-Infrastruktur; `@version` wird automatisch erhöht.
+
+---
+
 ## Anhang A – Storage-Keys Übersicht
 
 | Key | Typ | Bedeutung | Seit |
