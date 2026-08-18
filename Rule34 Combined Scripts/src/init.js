@@ -32,12 +32,6 @@ import { setupSidebarIntegration } from './sidebar.js';
         setupSidebarIntegration();
         // Kein zweites initObservers/processAll: Guard macht es idempotent,
         // runAll() darunter verarbeitet den kompletten DOM.
-        if (typeof GM_registerMenuCommand === 'function') {
-            GM_registerMenuCommand('Toggle r34 Panel', () => {
-                const p = document.querySelector('.r34-panel');
-                if (p) p.style.display = p.style.display === 'none' ? 'block' : 'none';
-            });
-        }
         if (CONFIG.restoreDeletedPost && canRestore && getRoute().isPostView) setTimeout(restoreDeletedPost, 500);
 
         const runAll = (contexts = [document]) => {
