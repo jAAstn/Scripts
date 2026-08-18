@@ -40,10 +40,10 @@ export const PAGE_INDICATOR_CSS = '#page-indicator{position:fixed;bottom:10px;ri
 export const BLACKLIST_CSS = 'span.thumb:has(img.blacklist-img),.blacklisted-image.thumb,span.blacklisted-image{display:none!important}';
 
 // --- Control-Panel (panel.js) ---
-// Hinweis: left/top stehen bewusst MIT !important (feste Position 100px/1px).
-// Konsequenz: Das Drag-Handling (r34_button_pos) und die Panel-Positionierung
-// unter dem Button laufen über Inline-Styles und werden von !important
-// überschrieben – der Button ist nicht mehr verschiebbar (bewusste Wahl).
+// Hinweis: left/top stehen hier MIT !important (feste Ausgangsposition 100px/1px).
+// Das Drag-Handling (r34_button_pos) und die Panel-Positionierung unter dem Button
+// setzen ihre Inline-Styles daher ebenfalls per setProperty(..., 'important') –
+// so bleibt der Button trotz der CSS-Regeln verschiebbar.
 export const PANEL_CSS = [
   '.r34-panel-btn{position:absolute;z-index:10000;padding:4px 8px;font-size:16px;background:#222;color:#eee;border:1px solid #444;border-radius:0px;cursor:move;user-select:none;width:278px!important;left:100px!important;top:1px!important;border-bottom-width:0px;height:31px;}',
   '.r34-panel{position:absolute;background:#222;color:#eee;padding:10px;border-radius:0;font-size:12px;z-index:9999;display:none;font-family:sans-serif;border:1px solid #555;top:27px!important;width:255.859px!important;left:100px!important;padding-top:5px;}',

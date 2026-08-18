@@ -29,8 +29,13 @@ try {
 function makeEnv() {
     const listeners = {};
     const mkEl = () => {
+        const mkStyle = () => {
+            const s = {};
+            s.setProperty = (prop, value) => { s[prop] = value; };
+            return s;
+        };
         const el = {
-            dataset: {}, style: {}, classList: { contains: () => false, add: () => {} },
+            dataset: {}, style: mkStyle(), classList: { contains: () => false, add: () => {} },
             children: [], firstChild: null, parentElement: null, parentNode: null,
             nextElementSibling: null, tagName: 'DIV', id: '', href: 'https://rule34.xxx/index.php?page=post&s=list&tags=all',
             textContent: '', innerHTML: '', value: '',

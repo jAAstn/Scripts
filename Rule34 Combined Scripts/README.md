@@ -363,8 +363,9 @@ lesbare Diffs erzeugen.
   Zentralisierung entfernt, weil sie das Drag-Handling des Panel-Buttons überschreiben
   (`r34_button_pos` und die Panel-Positionierung unter dem Button laufen über
   Inline-Styles, die gegen `!important` verlieren). Auf Wunsch des Users
-  **wiederhergestellt** – Konsequenz: Der Button steht fest auf 100px/1px und ist nicht
-  mehr verschiebbar, die gespeicherte Position wird ignoriert.
+  **wiederhergestellt** (feste Ausgangsposition 100px/1px) – das Drag-Handling setzt
+  seine Inline-Styles jetzt aber ebenfalls mit `!important` (`setProperty`), damit der
+  Button weiterhin verschiebbar bleibt und die gespeicherte Position wieder greift.
 
 **Betroffen:** neu `src/css.js`; `tag-hider.js`, `features.js`, `panel.js`, `api.js`
 (CSS-Importe); Build-Artefakt `Rule34 Combined Scripts.js` (@version 5.29).

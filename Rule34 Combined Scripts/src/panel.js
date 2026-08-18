@@ -14,7 +14,14 @@ import { PANEL_CSS } from './css.js';
         const toggleBtn = document.createElement('button');
         toggleBtn.textContent = 'R34 Panel⚙️';
         toggleBtn.className = 'r34-panel-btn';
-        Object.assign(toggleBtn.style, { top: `${savedPos.top}px`, left: `${savedPos.left}px` });
+        // Inline-Styles bewusst mit !important setzen (setProperty): PANEL_CSS definiert
+        // left/top mit !important (feste Ausgangsposition 100px/1px) – ohne !important
+        // würden Drag-Position und gespeicherte Position (r34_button_pos) dagegen verlieren.
+        const setPos = (el, left, top) => {
+            el.style.setProperty('left', `${left}px`, 'important');
+            el.style.setProperty('top', `${top}px`, 'important');
+        };
+        setPos(toggleBtn, savedPos.left, savedPos.top);
         const panel = document.createElement('div');
         panel.className = 'r34-panel';
 
@@ -109,8 +116,7 @@ import { PANEL_CSS } from './css.js';
                 return;
             }
             const rect = toggleBtn.getBoundingClientRect();
-            panel.style.left = `${rect.left}px`;
-            panel.style.top = `${rect.bottom + window.scrollY + 5}px`;
+            setPos(panel, rect.left, rect.bottom + window.scrollY + 5);
             panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
         });
         toggleBtn.addEventListener('mousedown', e => {
@@ -124,8 +130,7 @@ import { PANEL_CSS } from './css.js';
             let hasMoved = false;
             const dragThreshold = 5;
             const moveAt = (pageX, pageY) => {
-                toggleBtn.style.left = `${pageX - shiftX}px`;
-                toggleBtn.style.top = `${pageY - shiftY}px`;
+                setPos(toggleBtn, pageX - shiftX, pageY - shiftY);
             };
             const onMouseMove = moveEvent => {
                 if (!hasMoved && Math.hypot(moveEvent.pageX - startX, moveEvent.pageY - startY) < dragThreshold) return;
