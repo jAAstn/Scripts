@@ -2,7 +2,7 @@
 // @name         Combined R34 Scripts++
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      4.6
+// @version      5
 // @description  Combines multiple scripts for rule34 with performance improvements, UI Panel, API key support + integrated Tag Hider++ (live toggle, no reload).
 // @match        https://rule34.xxx/*
 // @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAAAAGVQALYondf////+67aQPAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC
@@ -134,7 +134,17 @@
         const safeGet = (key, fb) => { try { const v = GM_getValue(key, fb); return (v === undefined || v === null) ? fb : v; } catch (e) { return fb; } };
         const safeSet = (key, val) => { try { GM_setValue(key, val); } catch (e) { /* ignore */ } };
         const loadBool = (pk, lk, fb) => { const v = safeGet(pk, undefined); const r = v === undefined ? safeGet(lk, fb) : v; return r !== false && r !== 'false'; };
-        let enabled = loadBool(K.enabled, K.enabledLegacy, true);
+
+        // --- ZWEI GETRENNTE PROFILE: Favoriten vs. Rest (Tags/Liste/Post) ---
+        // Favoriten speichern Zustand + Regeln unter eigenen Keys (_fav),
+        // damit beides unabhängig bleibt, wenn man zwischen den Seiten wechselt.
+        const isFavProfile = () => getRoute().isFavoritesPage;
+        const profileSuffix = () => (isFavProfile() ? '_fav' : '');
+        const rulesKey = () => K.rules + profileSuffix();
+        const enabledKey = () => K.enabled + profileSuffix();
+        // Favoriten starten standardmäßig AUS, alle anderen Seiten wie bisher AN
+        const defaultEnabled = () => (isFavProfile() ? false : true);
+        let enabled = loadBool(enabledKey(), isFavProfile() ? undefined : K.enabledLegacy, defaultEnabled());
 
         const normalizeTag = t => String(t == null ? '' : t).trim().toLowerCase().replace(/\s+/g, '_');
         const wildcardToRegex = pattern => {
@@ -264,30 +274,48 @@
         };
         let rules = [];
         let compiled = [];
-        const loadRules = () => {
-            const v3 = safeGet(K.rules, null);
+        const loadRules = (key) => {
+            const v3 = safeGet(key, null);
             if (Array.isArray(v3) && v3.length > 0) {
                 if (v3.every(r => r && typeof r.kind === 'string')) return v3;
                 const conv = v3.map(r => (r && typeof r.kind === 'string') ? r : (r && Array.isArray(r.orGroups)) ? v2ToAst(r) : null).filter(Boolean);
-                if (conv.length) { safeSet(K.rules, conv); return conv; }
+                if (conv.length) { safeSet(key, conv); return conv; }
             }
-            const v2 = safeGet(K.rulesLegacyV2, null);
-            if (Array.isArray(v2) && v2.length > 0) {
-                const mig = v2.map(v2ToAst).filter(Boolean);
-                if (mig.length) { safeSet(K.rules, mig); return mig; }
+            // Legacy-Migration + Cookie-Import NUR für das Haupt-Profil (r34th_rules_v3)
+            if (key === K.rules) {
+                const v2 = safeGet(K.rulesLegacyV2, null);
+                if (Array.isArray(v2) && v2.length > 0) {
+                    const mig = v2.map(v2ToAst).filter(Boolean);
+                    if (mig.length) { safeSet(K.rules, mig); return mig; }
+                }
+                const v1 = safeGet(K.rulesLegacy, []);
+                if (Array.isArray(v1) && v1.length) {
+                    const seed = v1.map(t => { const w = normalizeTag(t); return w ? { kind: 'word', value: w } : null; }).filter(Boolean);
+                    if (seed.length) { safeSet(K.rules, seed); return seed; }
+                }
+                const cookie = getTagsFromCookie();
+                if (cookie.length) { const fromCookie = cookie.map(t => ({ kind: 'word', value: t })); safeSet(K.rules, fromCookie); return fromCookie; }
             }
-            const v1 = safeGet(K.rulesLegacy, []);
-            if (Array.isArray(v1) && v1.length) {
-                const seed = v1.map(t => { const w = normalizeTag(t); return w ? { kind: 'word', value: w } : null; }).filter(Boolean);
-                if (seed.length) { safeSet(K.rules, seed); return seed; }
-            }
-            const cookie = getTagsFromCookie();
-            if (cookie.length) { const fromCookie = cookie.map(t => ({ kind: 'word', value: t })); safeSet(K.rules, fromCookie); return fromCookie; }
             return [];
         };
-        const saveRules = newRules => { rules = newRules; compiled = compileRules(rules); safeSet(K.rules, rules); };
-        rules = loadRules();
+        const saveRules = newRules => { rules = newRules; compiled = compileRules(rules); safeSet(rulesKey(), rules); };
+        rules = loadRules(rulesKey());
         compiled = compileRules(rules);
+
+        // Profil-Cache + Reload für SPA-Navigation (Favoriten ↔ Tags ohne Seitenneuladung)
+        let lastProfile = isFavProfile() ? 'fav' : 'main';
+        const reloadForRoute = () => {
+            const prof = isFavProfile() ? 'fav' : 'main';
+            if (prof === lastProfile) return;
+            lastProfile = prof;
+            enabled = loadBool(enabledKey(), prof === 'fav' ? undefined : K.enabledLegacy, defaultEnabled());
+            rules = loadRules(rulesKey());
+            compiled = compileRules(rules);
+            reapply();
+            refreshBlacklistedSidebar();
+            const panelBtn = document.getElementById('toggleSkip');
+            if (panelBtn) panelBtn.textContent = enabled ? 'Disable 🔴' : 'Enable 🟢';
+        };
 
         const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
         const buildModal = (title, bodyHtml, actions) => {
@@ -321,7 +349,7 @@
             return overlay;
         };
         const openTagsEditor = () => {
-            const overlay = buildModal('Edit blacklist rules', [
+            const overlay = buildModal('Edit blacklist rules' + (isFavProfile() ? ' — Favorites' : ' — Tags/Posts'), [
                 '<div class="hint">One rule per line (comma also accepted).<br>Whitespace / <code>&amp;</code> = AND, <code>|</code> = OR. Wildcards: <code>furry*</code> · Comments after <code>//</code>.</div>',
                 '<textarea id="r34th-rules-text"></textarea>',
             ].join(''), [
@@ -513,7 +541,7 @@
         };
         const toggle = () => {
             enabled = !enabled;
-            safeSet(K.enabled, enabled);
+            safeSet(enabledKey(), enabled);
             reapply();
             const panelBtn = document.getElementById('toggleSkip');
             if (panelBtn) panelBtn.textContent = enabled ? 'Disable 🔴' : 'Enable 🟢';
@@ -587,7 +615,7 @@
             '.r34-tag-list{background:#1a1a1a;padding:6px 8px;border-radius:3px;max-height:14em;overflow-y:auto;font-size:11px;margin:6px 0;line-height:1.4}',
         ].join('\n'));
 
-        return { getEnabled: () => enabled, toggle, reapply, processAll, openRules: openTagsEditor, openCookie: openCookieDialog, initObservers };
+        return { getEnabled: () => enabled, toggle, reapply, processAll, openRules: openTagsEditor, openCookie: openCookieDialog, initObservers, reloadForRoute };
     })();
     // --- UTILS ---
     const debounce = (fn, ms) => {
@@ -645,7 +673,7 @@
     cursor: move;
     user-select: none;
     width: 278px !important;
-    left: 265px !important;
+    left: 100px !important;
     top: 1px !important;
     border-bottom-width: 0px;
     height: 31px;
@@ -663,7 +691,7 @@
     border: 1px solid #555;
     top: 27px !important;
     width: 255.859px !important;
-    left: 265px !important;
+    left: 100px !important;
     padding-top: 5px;
 }
         .r34-panel form label { display:block; margin-bottom: 2px; cursor:pointer; }
@@ -1769,6 +1797,7 @@
                   newUrl.search !== oldUrl.search;
 
             lastHref = newUrl.href;
+            TAG.reloadForRoute();
 
             if (CONFIG.removeDuplicates && typeof removeDuplicateThumbnails.reset === 'function') {
                 removeDuplicateThumbnails.reset();
