@@ -1,15 +1,43 @@
 // build.js – baut aus den src/-Modulen die installierbare Einzeldatei.
-//   npm install              (einmalig, holt esbuild als Dev-Dependency)
-//   npm run build            → überschreibt Combined R34 Scripts++.js mit dem aktuellen
-//                              Stand und erhöht danach automatisch die Minor-Version
-//                              (v5.27 → v5.28 → …)
-//   npm run build -- --no-bump → baut, OHNE die Version zu erhöhen (lokales Testen)
+//   npm install                     (einmalig, holt esbuild als Dev-Dependency)
+//   npm run build                   → überschreibt Combined R34 Scripts++.js mit dem aktuellen
+//                                     Stand und erhöht danach automatisch die Minor-Version
+//                                     (v5.27 → v5.28 → …)
+//   npm run build -- --no-bump      → baut, OHNE die Version zu erhöhen (lokales Testen)
+//   node build.js --watch           → baut einmal und dann bei jeder Änderung unter src/ neu
+//                                     (Entwicklung; Bump nur beim allerersten Build)
+//   node build.js --help            → zeigt diese Hilfe an
 //
 // Die Versionsnummer kommt aus src/version.js – eine Quelle für @version im Build.
 // Die Dateinamen-Konvention [vX.Y]Combined R34 Scripts++.js entfällt als Versionsquelle.
 import esbuild from 'esbuild';
 import fs from 'node:fs';
 import path from 'node:path';
+
+const HELP = `build.js – baut die installierbare Einzeldatei aus den src/-Modulen
+
+Verwendung:
+  node build.js [optionen]
+
+Optionen:
+  --no-bump   Version NICHT automatisch erhöhen (lokales Testen)
+  --watch     Einmal bauen, dann bei jeder Änderung unter src/ automatisch neu bauen.
+              Die Versionserhöhung passiert nur beim allerersten Build.
+  --help      Diese Hilfe anzeigen
+
+Beispiele:
+  node build.js                     Build + Minor-Version erhöhen (v5.28 → v5.29)
+  node build.js --no-bump           Build ohne Versionserhöhung
+  node build.js --watch             Auto-Rebuild bei src/-Änderungen (Entwicklung)
+
+Hinweis: npm run build ist nur ein Wrapper für "node build.js";
+Argumente müssen bei npm hinter "--" stehen: npm run build -- --no-bump
+`;
+
+if (process.argv.includes('--help') || process.argv.includes('-h')) {
+    process.stdout.write(HELP);
+    process.exit(0);
+}
 
 const OUT_FILE = path.join(import.meta.dirname, 'Combined R34 Scripts++.js');
 const VERSION_FILE = path.join(import.meta.dirname, 'src', 'version.js');
@@ -63,7 +91,7 @@ const banner = `// ==UserScript==
 const footer = `
 })();`;
 
-esbuild.build({
+const options = {
     entryPoints: ['src/init.js'],
     bundle: true,
     format: 'iife',
@@ -73,11 +101,29 @@ esbuild.build({
     footer: { js: footer },
     outfile: OUT_FILE,
     logLevel: 'info',
-}).then(() => {
-    if (process.argv.includes('--no-bump')) {
+};
+
+const WATCH = process.argv.includes('--watch');
+const NO_BUMP = process.argv.includes('--no-bump');
+
+const logBuild = () => {
+    if (NO_BUMP) {
         console.log(`Build OK → Combined R34 Scripts++.js (v${VERSION}) – Version NICHT erhöht (--no-bump)`);
     } else {
         const next = bumpVersion();
         console.log(`Build OK → Combined R34 Scripts++.js (v${VERSION}) – Version erhöht: v${next}`);
     }
-}).catch(() => process.exit(1));
+};
+
+if (WATCH) {
+    // Watch-Modus: erster Build erhöht die Version (außer --no-bump), alle
+    // weiteren Rebuilds bauen nur noch mit demselben Stand – ohne erneuten Bump.
+    esbuild.context(options).then(async (ctx) => {
+        await ctx.rebuild();
+        logBuild();
+        console.log('Watch aktiv – warte auf Änderungen unter src/ (Strg+C zum Beenden)…');
+        await ctx.watch();
+    }).catch(() => process.exit(1));
+} else {
+    esbuild.build(options).then(logBuild).catch(() => process.exit(1));
+}

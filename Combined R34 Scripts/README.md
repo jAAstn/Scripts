@@ -341,6 +341,35 @@ gepflegten Werbe-Selektorlisten auf eine Quelle reduzieren.
 
 ---
 
+## Häufige Befehle (Entwicklung)
+
+Kurzreferenz für den täglichen Workflow – alle Befehle im Projektordner `Combined R34 Scripts/`:
+
+| Befehl | Wirkung |
+|---|---|
+| `npm install` | einmalig – holt esbuild (Dev-Dependency) |
+| `npm run build` | baut `Combined R34 Scripts++.js` aus `src/` und erhöht die Minor-Version (v5.28 → v5.29) |
+| `npm run build -- --no-bump` | baut, ohne die Version zu erhöhen (lokales Testen) |
+| `node build.js --watch` | baut einmal, dann bei jeder Änderung unter `src/` automatisch neu (Bump nur beim ersten Build) |
+| `node build.js --help` | zeigt Hilfe zu allen Optionen |
+| `npm run test:parser` | 26 Unit-Tests für den Regel-Parser (ohne DOM/GM) |
+| `npm run test:smoke` | Mock-Browser-Test: gebautes Bundle vs. Git-Stand |
+| `npm run test:imports` | prüft, ob alle Module-Imports vollständig sind |
+
+**Beispiele:**
+
+```bash
+npm run build                            # Release: bauen + Version 5.28 → 5.29
+npm run build -- --no-bump               # nur bauen, Version bleibt unverändert
+node build.js --watch                    # während der Entwicklung offen lassen
+npm run test:parser && npm run test:smoke && npm run test:imports   # alles testen
+```
+
+**Hinweis:** Bei `npm run` müssen Argumente hinter `--` stehen (`npm run build -- --no-bump`),
+sonst interpretiert npm sie als eigene Optionen. Direkt mit `node build.js --no-bump` entfällt das.
+
+---
+
 ## Anhang A – Storage-Keys Übersicht
 
 | Key | Typ | Bedeutung | Seit |

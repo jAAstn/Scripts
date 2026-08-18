@@ -6,7 +6,8 @@
   "scripts": {
     "build": "node build.js",
     "test:parser": "node test/parser.test.mjs",
-    "test:smoke": "node tools/smoke-test.js"
+    "test:smoke": "node tools/smoke-test.js",
+    "test:imports": "node tools/check-imports.mjs"
   },
   "keywords": [],
   "type": "module",
