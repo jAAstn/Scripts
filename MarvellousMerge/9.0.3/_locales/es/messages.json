@@ -1,0 +1,1333 @@
+{
+  "ext_extension_name": {
+    "message": "The Marvellous Suspender"
+  },
+  "ext_extension_description": {
+    "message": "Libera tu memoria. Suspende ahora mismo las pestañas que no necesitas."
+  },
+  "ext_default_title": {
+    "message": "The Marvellous Suspender"
+  },
+  "ext_cmd_toggle_tab_suspension_description": {
+    "message": "Suspender/Anular suspensión de la pestaña activa"
+  },
+  "ext_cmd_toggle_tab_pause_description": {
+    "message": "Pausar/Reanudar suspensión de la pestaña activa"
+  },
+  "ext_cmd_suspend_selected_tabs_description": {
+    "message": "Suspender pestañas seleccionadas"
+  },
+  "ext_cmd_unsuspend_selected_tabs_description": {
+    "message": "Anular suspensión de las pestañas seleccionadas"
+  },
+  "ext_cmd_soft_suspend_active_window_description": {
+    "message": "Suspender todas las demás pestañas en la ventana activa"
+  },
+  "ext_cmd_force_suspend_active_window_description": {
+    "message": "Forzar suspensión de todas las otras pestañas en la ventana activa"
+  },
+  "ext_cmd_unsuspend_active_window_description": {
+    "message": "Anular suspensión de todas las pestañas en la ventana activa"
+  },
+  "ext_cmd_soft_suspend_all_windows_description": {
+    "message": "Suspender todas las pestañas en todas las ventanas"
+  },
+  "ext_cmd_force_suspend_all_windows_description": {
+    "message": "Forzar suspensión de todas las pestañas en todas las ventanas"
+  },
+  "ext_cmd_unsuspend_all_windows_description": {
+    "message": "Anular suspensión de todas las pestañas en todas las ventanas"
+  },
+  "js_context_open_link_in_suspended_tab": {
+    "message": "Abrir Enlace en una Nueva Pestaña Suspendida"
+  },
+  "js_context_toggle_suspend_state": {
+    "message": "Suspender/Anular suspensión de esta pestaña"
+  },
+  "js_context_toggle_pause_suspension": {
+    "message": "Pausar/Reanudar suspensión de esta pestaña"
+  },
+  "js_context_never_suspend_domain": {
+    "message": "Nunca suspender este dominio"
+  },
+  "js_context_never_suspend_page": {
+    "message": "Nunca suspenda esta URL"
+  },
+  "js_context_suspend_selected_tabs": {
+    "message": "Suspender pestañas seleccionadas"
+  },
+  "js_context_unsuspend_selected_tabs": {
+    "message": "Anular suspensión de las pestañas seleccionadas"
+  },
+  "js_context_soft_suspend_other_tabs_in_window": {
+    "message": "Suspender todas las demás pestañas en esta ventana"
+  },
+  "js_context_force_suspend_other_tabs_in_window": {
+    "message": "Forzar suspensión de todas las otras pestañas en esta ventana"
+  },
+  "js_context_unsuspend_all_tabs_in_window": {
+    "message": "Anular suspensión de todas las pestañas en esta ventana"
+  },
+  "js_context_soft_suspend_all_tabs": {
+    "message": "Suspender todas las pestañas en todas las ventanas"
+  },
+  "js_context_force_suspend_all_tabs": {
+    "message": "Forzar suspensión de todas las pestañas en todas las ventanas"
+  },
+  "js_context_unsuspend_all_tabs": {
+    "message": "Anular suspensión de todas las pestañas en todas las ventanas"
+  },
+  "html_health_title": {
+    "message": "Estado de las pestañas (Beta)"
+  },
+  "html_health_title_intro": {
+    "message": "Si tienes problemas con tus pestañas suspendidas, especialmente con los favicons, haz clic en \"Escanear pestañas\" para ver si podemos repararlas."
+  },
+  "html_health_all_good": {
+    "message": "No hemos encontrado ningún problema con tus pestañas suspendidas. Si sigues viendo algo raro, avísanos abajo e intentaremos ampliar esta comprobación."
+  },
+  "html_health_reload_intro": {
+    "message": "Algunas de tus pestañas suspendidas no se han cargado por completo. Podemos recargarlas para solucionarlo."
+  },
+  "html_health_restore_intro": {
+    "message": "Algunas de tus pestañas suspendidas usan el favicon predeterminado del navegador. Eso significa que la caché de TMS no las tiene. Podemos restaurar y volver a suspender un número mínimo de pestañas para obtener esos favicons que faltan."
+  },
+  "html_health_scan_button": {
+    "message": "Escanear pestañas"
+  },
+  "html_health_copy_button": {
+    "message": "Copiar resultados"
+  },
+  "html_health_scan_label": {
+    "message": "Escaneando pestañas..."
+  },
+  "html_health_num_tms_tabs": {
+    "message": "Pestañas suspendidas por TMS"
+  },
+  "html_health_num_tms_cache": {
+    "message": "favicons en la caché de TMS"
+  },
+  "html_health_num_tabs_empty": {
+    "message": "pestañas no se han cargado"
+  },
+  "html_health_num_tabs_extension": {
+    "message": "pestañas tienen el favicon de TMS"
+  },
+  "html_health_num_tabs_default": {
+    "message": "pestañas tienen un favicon predeterminado"
+  },
+  "html_health_num_hostnames": {
+    "message": "nombres de host únicos"
+  },
+  "html_health_small_cache": {
+    "message": "Es posible que la caché local de favicons de TMS no cubra todas las pestañas. Si se borra la caché del navegador, TMS podría no mostrar algunos favicons."
+  },
+  "html_health_reload_button": {
+    "message": "Siguiente: recargar $count$ pestañas",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "html_health_restore_button": {
+    "message": "Siguiente: restaurar $count$ pestañas para almacenar favicons",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "html_health_action_label": {
+    "message": "Restaurando favicons..."
+  },
+  "html_health_after_reload": {
+    "message": "Cuando tus pestañas terminen de cargarse en segundo plano, puedes volver a hacer clic en \"Escanear pestañas\" para ver si algo ha mejorado."
+  },
+  "html_health_after_restore": {
+    "message": "Puedes volver a hacer clic en \"Escanear pestañas\" para ver si algo ha mejorado."
+  },
+  "html_health_need_help1": {
+    "message": "Si sigues teniendo problemas con las pestañas o los favicons, puedes hacer clic en \"Copiar resultados\" y pegarlo en un nuevo"
+  },
+  "html_health_need_help2": {
+    "message": "Issue en GitHub."
+  },
+  "html_health_num_grouped_broken": {
+    "message": "pestañas agrupadas en estado defectuoso (error de grupos de pestañas)"
+  },
+  "html_health_repair_intro": {
+    "message": "Algunas pestañas en grupos están en un estado defectuoso: se muestran como una nueva pestaña en lugar de cargarse correctamente tras reiniciar el navegador. TMS puede intentar restaurarlas."
+  },
+  "html_health_repair_button": {
+    "message": "Reparar $count$ pestaña(s) agrupada(s)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "html_health_after_repair": {
+    "message": "Listo. Vuelve a escanear para verificar que las pestañas agrupadas volvieron a su estado suspendido."
+  },
+  "html_about_title": {
+    "message": "Acerca de"
+  },
+  "html_about_version_label": {
+    "message": "Versión"
+  },
+  "html_about_tagline": {
+    "message": "El sucesor espiritual de la suspensión moderna de pestañas: sustituye las pestañas inactivas por una ligera página de hibernación, dándote un control preciso sobre cuándo despiertan."
+  },
+  "html_about_section_credits": {
+    "message": "Créditos"
+  },
+  "html_about_contributors_and": {
+    "message": " y "
+  },
+  "html_about_community_thanks_link": {
+    "message": "todos los colaboradores en GitHub"
+  },
+  "html_about_fork_beginning": {
+    "message": "Basado en el original"
+  },
+  "html_about_fork_mid": {
+    "message": "disponible en GitHub, sin seguimiento ADS"
+  },
+  "html_about_fork_end": {
+    "message": "Más información disponible en"
+  },
+  "html_about_contributors": {
+    "message": "Creado por"
+  },
+  "html_about_report_issues_prefix": {
+    "message": "Si tiene comentarios o desea reportar un problema, puede hacerlo en el"
+  },
+  "html_about_report_issues_suffix": {
+    "message": ". Por favor, compruebe si su idea o problema ya existe antes de crear una nueva. ¡Gracias!"
+  },
+  "html_about_debugging_prefix": {
+    "message": "Para capturar registros y generar un informe de diagnóstico, ve a la "
+  },
+  "html_about_debugging_suffix": {
+    "message": "página de diagnóstico."
+  },
+  "html_about_the_github_issues_page": {
+    "message": "Página de incidencias de GitHub"
+  },
+  "html_about_section_support": {
+    "message": "Apoyar el desarrollo"
+  },
+  "html_about_support_text": {
+    "message": "The Marvellous Suspender es gratuito y de código abierto. Si te resulta útil, considera hacer una pequeña contribución: ayuda a mantener el proyecto vivo y en crecimiento."
+  },
+  "html_broken_title": {
+    "message": "está roto"
+  },
+  "html_broken_ruh_roh": {
+    "message": "¡Oh oh!"
+  },
+  "html_broken_line1": {
+    "message": "no se pudo iniciar. ¿Quizás estás usando un navegador incompatible?"
+  },
+  "html_broken_line2": {
+    "message": "Intente reiniciar la extensión. Si el problema persiste, pida ayuda en la"
+  },
+  "html_broken_line2_github_page": {
+    "message": "Página del proyecto en GitHub"
+  },
+  "html_broken_line3": {
+    "message": "Puede recuperar las pestañas perdidas de la"
+  },
+  "html_broken_line3_session_management": {
+    "message": "página de gestión de sesión"
+  },
+  "html_broken_button_restart_extension": {
+    "message": "Reiniciar extensión"
+  },
+  "html_history_title": {
+    "message": "Administración de sesión"
+  },
+  "html_history_page_desc": {
+    "message": "TMS mantiene una instantánea continua de tus pestañas abiertas, sin necesidad de configuración. Las sesiones se actualizan automáticamente mientras navegas, pero viven dentro de Chrome: si el perfil del navegador se pierde o se corrompe, se pierden con él."
+  },
+  "html_history_current_session": {
+    "message": "Sesión actual"
+  },
+  "html_history_recent_sessions": {
+    "message": "Sesiones recientes"
+  },
+  "html_history_saved_sessions": {
+    "message": "Sesiones guardadas"
+  },
+  "html_history_import_session": {
+    "message": "Importar sesión"
+  },
+  "html_history_migrate_tabs": {
+    "message": "Migrar pestañas"
+  },
+  "html_history_migrate_old_id": {
+    "message": "ID de la extensión"
+  },
+  "html_history_migrate_section_title": {
+    "message": "Migración de pestañas"
+  },
+  "html_history_migrate_section_desc": {
+    "message": "Recupera pestañas suspendidas por una versión anterior u otro fork de esta extensión. Introduce abajo el ID de la extensión antigua y haz clic en \"Migrar pestañas\" para convertir las URL suspendidas."
+  },
+  "html_options_title": {
+    "message": "Configuración"
+  },
+  "html_options_suspend_title": {
+    "message": "Suspensión automática de pestaña"
+  },
+  "html_options_suspended_title": {
+    "message": "Pestañas suspendidas"
+  },
+  "html_options_suspended_append_url_to_title": {
+    "message": "Añadir la URL original al título de la pestaña suspendida"
+  },
+  "html_options_suspended_append_url_to_title_tooltip_line1a": {
+    "message": "Si está activado, la URL original se añade al título de la pestaña"
+  },
+  "html_options_suspended_append_url_to_title_tooltip_line1b": {
+    "message": "del navegador en las páginas suspendidas."
+  },
+  "html_options_suspended_append_url_to_title_tooltip_line2a": {
+    "message": "Esto permite encontrar pestañas suspendidas por nombre de host"
+  },
+  "html_options_suspended_append_url_to_title_tooltip_line2b": {
+    "message": "usando \"Buscar pestañas\" de Chrome (Ctrl+Shift+A)."
+  },
+  "html_options_suspended_add_youtube_timestamp": {
+    "message": "Conservar la posición de reproducción de YouTube al suspender"
+  },
+  "html_options_other_title": {
+    "message": "General"
+  },
+  "html_options_language": {
+    "message": "Idioma"
+  },
+  "html_options_language_auto": {
+    "message": "Predeterminado del sistema"
+  },
+  "html_options_suspend_automatically_after": {
+    "message": "Suspender automáticamente las pestañas después de"
+  },
+  "html_options_suspend_never": {
+    "message": "Nunca"
+  },
+  "html_options_suspend_seconds": {
+    "message": "segundos"
+  },
+  "html_options_suspend_minute": {
+    "message": "min"
+  },
+  "html_options_suspend_minutes": {
+    "message": "minutos"
+  },
+  "html_options_suspend_hour": {
+    "message": "hora"
+  },
+  "html_options_suspend_hours": {
+    "message": "horas"
+  },
+  "html_options_suspend_day": {
+    "message": "día"
+  },
+  "html_options_suspend_days": {
+    "message": "días"
+  },
+  "html_options_suspend_week": {
+    "message": "semana"
+  },
+  "html_options_suspend_weeks": {
+    "message": "semanas"
+  },
+  "html_options_suspend_no_pinned": {
+    "message": "Nunca suspender pestañas fijadas"
+  },
+  "html_options_suspend_no_forms": {
+    "message": "Nunca suspender pestañas que contengan entradas de formulario no guardadas"
+  },
+  "html_options_suspend_no_audio": {
+    "message": "Nunca suspender pestañas que estén reproduciendo audio"
+  },
+  "html_options_suspend_only_connected": {
+    "message": "Nunca suspender pestañas cuando estén fuera de línea"
+  },
+  "html_options_suspend_claim_by_default": {
+    "message": "Reclamar de forma predeterminada"
+  },
+  "html_options_suspend_claim_by_default_tooltip_line1a": {
+    "message": "Toma automáticamente el control de las pestañas ya suspendidas por otra extensión compatible"
+  },
+  "html_options_suspend_claim_by_default_tooltip_line1b": {
+    "message": "(p. ej. The Great Suspender, u otra instalación de esta)."
+  },
+  "html_options_suspend_claim_by_default_tooltip_line2a": {
+    "message": "Una pestaña se considera \"suspendida\" si su URL contiene 'suspended.html'."
+  },
+  "html_options_suspend_claim_by_default_tooltip_line2b": {
+    "message": "Activar esto reescribe esa URL hacia esta instalación"
+  },
+  "html_options_suspend_claim_by_default_tooltip_line2c": {
+    "message": "para que TMS pueda gestionar la pestaña en adelante."
+  },
+  "html_options_suspend_only_on_battery": {
+    "message": "Nunca suspender pestañas cuando esté conectado a la fuente de alimentación"
+  },
+  "html_options_suspend_no_active_tabs": {
+    "message": "Nunca suspender la pestaña activa en cada ventana"
+  },
+  "html_options_suspend_automatically_unsuspend": {
+    "message": "Anular suspensión automáticamente de la pestaña cuando sea vista"
+  },
+  "html_options_suspend_discard_after_suspend": {
+    "message": "Aplicar el ahorro de memoria integrado del navegador al suspender"
+  },
+  "html_options_suspend_discard_after_suspend_tooltip_line1a": {
+    "message": "Reduce el uso de memoria de una pestaña suspendida aún más, mediante la utilización"
+  },
+  "html_options_suspend_discard_after_suspend_tooltip_line1b": {
+    "message": "la función integrada de \"descarte de pestañas\" de tu navegador. Esto puede suponer hasta"
+  },
+  "html_options_suspend_discard_after_suspend_tooltip_line1c": {
+    "message": "al 500% de ahorro de memoria cuando se trabaja con un gran número de pestañas."
+  },
+  "html_options_suspend_discard_after_suspend_tooltip_line2a": {
+    "message": "Sin embargo, también causará un ligero retraso al seleccionar"
+  },
+  "html_options_suspend_discard_after_suspend_tooltip_line2b": {
+    "message": "pestañas suspendidas"
+  },
+  "html_options_suspend_discard_after_suspend_tooltip_line3a": {
+    "message": "Para más información sobre el descarte de pestañas, consulta:"
+  },
+  "html_options_suspend_discard_after_suspend_tooltip_line3b": {
+    "message": "https://developers.google.com/web/updates/2015/09/tab-discarding"
+  },
+  "html_options_suspend_theme": {
+    "message": "Tema"
+  },
+  "html_options_suspend_theme_light": {
+    "message": "Claro"
+  },
+  "html_options_suspend_theme_dark": {
+    "message": "Oscuro"
+  },
+  "html_options_suspend_theme_system": {
+    "message": "Sistema"
+  },
+  "html_options_suspend_screen_capturing": {
+    "message": "Captura de pantalla"
+  },
+  "html_options_suspend_screen_capturing_disabled": {
+    "message": "Deshabilitada"
+  },
+  "html_options_suspend_screen_capturing_screen_only": {
+    "message": "Capturar solo la parte superior de la pantalla"
+  },
+  "html_options_suspend_screen_capturing_entire_page": {
+    "message": "Capturar toda la página"
+  },
+  "html_options_suspend_screen_capturing_tooltip_line1a": {
+    "message": "En una pestaña suspendida, la extensión puede mostrar una vista previa de la imagen de lo que la pestaña"
+  },
+  "html_options_suspend_screen_capturing_tooltip_line1b": {
+    "message": "parecía justo antes de que se suspendiera."
+  },
+  "html_options_suspend_screen_capturing_tooltip_line2a": {
+    "message": "La función de captura de pantalla es experimental y puede causar un uso significativo de la CPU como"
+  },
+  "html_options_suspend_screen_capturing_tooltip_line2b": {
+    "message": "así como un uso de memoria ligeramente mayor."
+  },
+  "html_options_suspend_screen_capturing_tooltip_line3a": {
+    "message": "Si notas un comportamiento extraño, como que las pestañas tardan mucho en suspenderse o que el navegador"
+  },
+  "html_options_suspend_screen_capturing_tooltip_line3b": {
+    "message": "falla inesperadamente, intente deshabilitar esta función."
+  },
+  "html_options_suspend_force_screen_capture": {
+    "message": "Habilitar el modo de captura de pantalla de alta calidad"
+  },
+  "html_options_suspend_force_screen_capture_tooltip_line1": {
+    "message": "Cuando están deshabilitadas, las capturas de pantalla tienen las siguientes limitaciones para ayudar en el rendimiento:"
+  },
+  "html_options_suspend_force_screen_capture_tooltip_line2": {
+    "message": "- Captura de pantalla de baja calidad"
+  },
+  "html_options_suspend_force_screen_capture_tooltip_line4": {
+    "message": "- No capturará la pantalla si tarda más de 1 minuto en generar la imagen"
+  },
+  "html_options_suspend_force_screen_capture_tooltip_line5": {
+    "message": "- Altura máxima de captura de pantalla limitada a 5000px"
+  },
+  "html_options_suspend_force_screen_capture_tooltip_line6": {
+    "message": "Habilitar el modo de captura de pantalla de alta calidad puede aumentar significativamente la carga de la CPU"
+  },
+  "html_options_suspend_force_screen_capture_tooltip_line7": {
+    "message": "y uso de memoria."
+  },
+  "html_options_whitelist_title": {
+    "message": "Nunca suspenda pestañas con URL de la siguiente lista:"
+  },
+  "html_options_always_suspend_title": {
+    "message": "Suspender siempre las pestañas con URLs de la siguiente lista:"
+  },
+  "html_options_always_suspend_tooltip_line1a": {
+    "message": "Las pestañas que coincidan con esta lista siempre se suspenden tras"
+  },
+  "html_options_always_suspend_tooltip_line1b": {
+    "message": "el tiempo de espera normal, sin importar el audio, la entrada de formularios o si están fijadas."
+  },
+  "html_options_always_suspend_tooltip_line2a": {
+    "message": "Una entrada por línea, mismas reglas de coincidencia que la lista anterior"
+  },
+  "html_options_always_suspend_tooltip_line2b": {
+    "message": "(coincidencia de texto plano en cualquier parte de la URL, o /regex/ entre barras)."
+  },
+  "html_options_whitelist_tooltip_line1": {
+    "message": "Agregue la URL de cada página que desea permitir en una nueva línea. Por ejemplo:"
+  },
+  "html_options_whitelist_tooltip_line2": {
+    "message": "Para incluir múltiples sitios en una línea, puede especificar parte de la url en su lugar:"
+  },
+  "html_options_whitelist_tooltip_line3": {
+    "message": "También puede especificar expresiones regulares adjuntando el texto en las barras delanteras:"
+  },
+  "html_options_changelog_modal_title": {
+    "message": "Novedades de la versión v$version$",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      }
+    }
+  },
+  "html_options_whitelist_close": {
+    "message": "Cerrar"
+  },
+  "html_options_whitelist_unsuspend": {
+    "message": "Despertar ahora las pestañas coincidentes"
+  },
+  "html_options_list_test_btn": {
+    "message": "Probar lista"
+  },
+  "html_options_always_suspend_force": {
+    "message": "Suspender ahora las pestañas coincidentes"
+  },
+  "html_options_other_enable_context_menu": {
+    "message": "Añadir The Marvellous Suspender al menú contextual del clic derecho"
+  },
+  "html_options_other_enable_context_menu_tooltip_line1": {
+    "message": "Añadir controles para esta extensión al menú de clic derecho de una página web."
+  },
+  "html_options_other_enable_context_menu_tooltip_line2": {
+    "message": "Esto le dará acceso a acciones avanzadas de suspensión no disponibles"
+  },
+  "html_options_other_enable_context_menu_tooltip_line3": {
+    "message": "en otra parte de la extensión."
+  },
+  "html_options_other_enable_sync": {
+    "message": "Sincronizar la configuración con tu perfil del navegador"
+  },
+  "html_options_other_enable_sync_tooltip_line1a": {
+    "message": "La configuración de la extensión se sincronizará en todos los navegadores que estén"
+  },
+  "html_options_other_enable_sync_tooltip_line1b": {
+    "message": "conectado con el mismo perfil."
+  },
+  "html_options_other_enable_sync_tooltip_line2": {
+    "message": "Esto también sincronizará la configuración en modo incógnito."
+  },
+  "html_options_other_enable_sync_warning": {
+    "message": "Activar esto sobrescribirá la configuración en todos los demás navegadores conectados con el mismo perfil"
+  },
+  "html_options_suspend_on_low_memory": {
+    "message": "Suspender instantáneamente cuando la memoria del sistema es muy baja"
+  },
+  "html_options_suspend_on_low_memory_tooltip_line1": {
+    "message": "Esta opción anulará la función de descarte automático de pestañas."
+  },
+  "html_options_suspend_on_low_memory_tooltip_line2": {
+    "message": "Si está activada, forzará la suspensión de una pestaña en lugar de descartarla."
+  },
+  "html_options_suspend_on_low_memory_tooltip_line3": {
+    "message": "Normalmente, tu navegador solo descarta pestañas cuando la memoria del sistema es muy baja."
+  },
+  "html_options_suspend_on_low_memory_tooltip_line4": {
+    "message": "Tenga en cuenta: Esto puede causar que las pestañas se suspendan antes del tiempo que ha"
+  },
+  "html_options_suspend_on_low_memory_tooltip_line5": {
+    "message": "especificado en las opciones de suspensión Automática de pestañas."
+  },
+  "html_options_suspend_on_low_memory_tooltip_line6": {
+    "message": "Para más información sobre el descarte de pestañas, consulta:"
+  },
+  "html_options_suspend_on_low_memory_tooltip_discarding_link": {
+    "message": "https://developers.google.com/web/updates/2015/09/tab-discarding"
+  },
+  "html_popup_unsuspend_tab": {
+    "message": "Anular suspensión de esta pestaña"
+  },
+  "html_popup_suspend_tab": {
+    "message": "Suspender esta pestaña ahora"
+  },
+  "html_popup_never_suspend_domain": {
+    "message": "Nunca suspenda este dominio"
+  },
+  "html_popup_never_suspend_page": {
+    "message": "Nunca suspenda esta URL"
+  },
+  "html_popup_suspend_other_tabs": {
+    "message": "Suspender el resto de pestañas"
+  },
+  "html_popup_unsuspend_all_tabs": {
+    "message": "Anular suspensión de todas las pestañas"
+  },
+  "html_popup_unsuspend_whitelisted_tabs": {
+    "message": "Despertar ahora las pestañas coincidentes"
+  },
+  "html_popup_suspend_selected_tabs": {
+    "message": "Suspender pestañas seleccionadas"
+  },
+  "html_popup_unsuspend_selected_tabs": {
+    "message": "Anular suspensión de las pestañas seleccionadas"
+  },
+  "html_popup_settings": {
+    "message": "Configuración"
+  },
+  "html_popup_backup_now_local": {
+    "message": "Hacer copia de la sesión ahora (Local)"
+  },
+  "html_popup_backup_now_cloud": {
+    "message": "Hacer copia de la sesión ahora (Nube)"
+  },
+  "html_restoring_title": {
+    "message": "Restaurando ventana"
+  },
+  "html_restoring_heading": {
+    "message": "Restaurando pestañas"
+  },
+  "html_restoring_detail": {
+    "message": "Por favor, espere mientras restauro esta ventana..."
+  },
+  "html_recovery_title": {
+    "message": "Recuperación"
+  },
+  "html_recovery_ruh_roh": {
+    "message": "¡Oh oh!"
+  },
+  "html_recovery_description_line1": {
+    "message": "Parece que está recuperando de un fallo de extensión."
+  },
+  "html_recovery_description_line2": {
+    "message": "Es posible que las pestañas suspendidas hayan fallado o desaparecido."
+  },
+  "html_recovery_restore_tabs_automatically": {
+    "message": "Restaurar pestañas automáticamente"
+  },
+  "html_recovery_go_to_session_manager": {
+    "message": "Ir al gestor de sesiones"
+  },
+  "html_recovery_important_message": {
+    "message": "Actualmente tiene activada la captura de pantalla. Si esta extensión se bloquea repetidamente, se recomienda desactivar esta opción."
+  },
+  "html_recovery_disable_screen_capturing": {
+    "message": "Desactivar captura de pantalla"
+  },
+  "html_recovery_tabs_to_restore": {
+    "message": "Pestañas a restaurar"
+  },
+  "html_shortcuts_title": {
+    "message": "Atajos del teclado"
+  },
+  "html_shortcuts_keyboard_shortcuts": {
+    "message": "Atajos del teclado"
+  },
+  "html_shortcuts_context_menu_note": {
+    "message": "Nota: Estas acciones también están disponibles a través del menú contextual del clic derecho."
+  },
+  "html_shortcuts_remap_keys": {
+    "message": "Cambiar atajos"
+  },
+  "html_sidebar_general_settings": {
+    "message": "Configuración"
+  },
+  "html_sidebar_session_management": {
+    "message": "Sesiones"
+  },
+  "html_sidebar_tab_health": {
+    "message": "Estado de las pestañas"
+  },
+  "html_sidebar_shortcuts": {
+    "message": "Atajos del teclado"
+  },
+  "html_sidebar_support": {
+    "message": "Acerca de"
+  },
+  "html_sidebar_backup": {
+    "message": "Copia de seguridad"
+  },
+  "html_sidebar_news": {
+    "message": "Novedades"
+  },
+  "html_news_title": {
+    "message": "Novedades y actualizaciones"
+  },
+  "html_news_desc": {
+    "message": "Mantente al día de los últimos lanzamientos, problemas conocidos y anuncios del blog de Marvellous Codeworks."
+  },
+  "html_news_loading": {
+    "message": "Cargando novedades…"
+  },
+  "html_news_empty": {
+    "message": "Aún no hay novedades. ¡Vuelve pronto!"
+  },
+  "html_news_new_pill": {
+    "message": "NUEVO"
+  },
+  "html_news_mark_all_read": {
+    "message": "Marcar todo como leído"
+  },
+  "html_backup_page_title": {
+    "message": "Copia de seguridad y restauración"
+  },
+  "html_success_great_success": {
+    "message": "¡Maravilloso éxito!"
+  },
+  "html_success_all_tabs_restored": {
+    "message": "Todas sus pestañas se han restaurado."
+  },
+  "html_success_goto_advanced_prefix": {
+    "message": "Para la gestión avanzada de sesiones, visite el"
+  },
+  "html_success_goto_advanced_suffix": {
+    "message": "página"
+  },
+  "html_session_manager": {
+    "message": "gestión de sesiones"
+  },
+  "html_suspended_title": {
+    "message": "Pestañas suspendidos"
+  },
+  "html_suspended_click_to_reload": {
+    "message": "Actualizar o hacer clic para recargar"
+  },
+  "html_suspended_toast_not_connected": {
+    "message": "No estás conectado a internet"
+  },
+  "html_suspended_toast_reload_disabled": {
+    "message": "La recarga automática de pestañas está temporalmente desactivada."
+  },
+  "html_permissions_title": {
+    "message": "Permisos"
+  },
+  "html_permissions_heading": {
+    "message": "Por favor, dame acceso a las URL del archivo local"
+  },
+  "html_permissions_info": {
+    "message": "Actualmente, esta extensión no puede suspender las URL que comienzan con la palabra \"archivo\".\nPara cambiar esto, marque \"Permitir el acceso a las URL de archivos\" en la página de configuración de la extensión."
+  },
+  "html_permissions_backup": {
+    "message": "Tenga en cuenta: si cambia esta opción, todas las pestañas suspendidas desaparecerán brevemente.\nPor si acaso, ahora podría ser un buen momento para guardar una copia de seguridad de su sesión de pestañas actual."
+  },
+  "html_update_title": {
+    "message": "Actualizar"
+  },
+  "html_update_heading2": {
+    "message": "está listo para ser aún más marav<i>illoso</i>"
+  },
+  "html_update_info": {
+    "message": "Se instalará una nueva versión de The Marvellous Suspender la próxima vez que reinicies tu navegador."
+  },
+  "html_update_info_withbackup": {
+    "message": "IMPORTANTE: No pudimos crear un punto de restauración para tus pestañas.<br>¡Guarda una copia de seguridad AHORA!"
+  },
+  "html_update_info_nobackup_prefix": {
+    "message": "Se recomienda encarecidamente que exporte una copia de su sesión actual desde "
+  },
+  "html_update_info_nobackup_suffix": {
+    "message": " antes de continuar con la actualización."
+  },
+  "html_updated_title": {
+    "message": "Actualizado"
+  },
+  "html_updating_heading": {
+    "message": "actualizando"
+  },
+  "html_updating_message": {
+    "message": "Espere mientras restauro sus pestañas suspendidas..."
+  },
+  "html_updated_great_suspender_updated": {
+    "message": "ha sido actualizado"
+  },
+  "html_updated_info_line1": {
+    "message": "Se realizó una copia de seguridad automática de sus pestañas antes de la actualización."
+  },
+  "html_updated_info_line2_prefix": {
+    "message": "Si encontró algún problema durante la actualización, puede recuperar las pestañas perdidas del "
+  },
+  "html_updated_info_line2_suffix": {
+    "message": " página."
+  },
+  "html_updated_patch_message": {
+    "message": "Perdone la molestia. Solo necesitaba realizar un pequeño mantenimiento."
+  },
+  "html_welcome_text_line1": {
+    "message": "Gracias por intentarlo"
+  },
+  "html_welcome_text_line2": {
+    "message": "Hago que su computadora funcione sin problemas al suspender las pestañas que no está usando."
+  },
+  "html_welcome_text_line3": {
+    "message": "Puede ajustar cualquiera de las configuraciones a continuación."
+  },
+  "js_popup_normal": {
+    "message": "Tab se suspenderá automáticamente."
+  },
+  "js_popup_normal_pause": {
+    "message": "No ahora"
+  },
+  "js_popup_special": {
+    "message": "La pestaña no se puede suspender"
+  },
+  "js_popup_suspended": {
+    "message": "Tab suspendidos"
+  },
+  "js_popup_suspended_pause": {
+    "message": "No suspender"
+  },
+  "js_popup_whitelisted": {
+    "message": "Sitio permitido."
+  },
+  "js_popup_whitelisted_remove": {
+    "message": "Eliminar de la lista de permitidos"
+  },
+  "js_popup_audible": {
+    "message": "Tab está reproduciendo audio."
+  },
+  "js_popup_form_input": {
+    "message": "Tab está recibiendo entrada de formulario."
+  },
+  "js_popup_form_input_unpause": {
+    "message": "Reanudar"
+  },
+  "js_popup_pinned": {
+    "message": "Se ha fijado la pestaña"
+  },
+  "js_popup_temp_whitelist": {
+    "message": "Suspensión de pestaña pausa."
+  },
+  "js_popup_temp_whitelist_unpause": {
+    "message": "Reanudar"
+  },
+  "js_popup_never": {
+    "message": "Suspensión automática de pestañas desactivada."
+  },
+  "js_popup_no_connectivity": {
+    "message": "No hay conexion de red"
+  },
+  "js_popup_charging": {
+    "message": "Conectado a fuente de energía"
+  },
+  "js_popup_blockedFile": {
+    "message": "Los archivos locales no pueden ser suspendidos."
+  },
+  "js_popup_blockedFile_enable": {
+    "message": "Habilitar"
+  },
+  "js_popup_unknown": {
+    "message": "Esperando a que la pestaña se cargue..."
+  },
+  "js_popup_initialising": {
+    "message": "Esperando a que la extensión se inicialice..."
+  },
+  "js_popup_error": {
+    "message": "Auto-suspensión no disponible para esta pestaña"
+  },
+  "js_history_delete": {
+    "message": "eliminar"
+  },
+  "js_history_export": {
+    "message": "exportar"
+  },
+  "js_history_reload": {
+    "message": "abrir y cargar"
+  },
+  "js_history_resuspend": {
+    "message": "abrir y suspender"
+  },
+  "js_history_save": {
+    "message": "guardar"
+  },
+  "js_history_window": {
+    "message": "Ventana"
+  },
+  "js_history_windows": {
+    "message": "Ventanas"
+  },
+  "js_history_tab": {
+    "message": "Pestaña"
+  },
+  "js_history_tabs": {
+    "message": "Pestañas"
+  },
+  "js_history_enter_name_for_session": {
+    "message": "Introduzca un nombre para esta sesión"
+  },
+  "js_history_confirm_delete": {
+    "message": "¿Está seguro de que desea eliminar esta sesión?"
+  },
+  "js_history_confirm_session_overwrite": {
+    "message": "Ya hay una sesión guardada con este nombre. ¿Sobrescribir sesión existente?"
+  },
+  "js_history_import_fail": {
+    "message": "Error al cargar el archivo. Asegúrese de que el archivo es de texto plano y contiene una única url por línea."
+  },
+  "js_history_migrate_fail": {
+    "message": "Necesita un id de extensión de 32 caracteres para migrar desde"
+  },
+  "js_history_migrate_success": {
+    "message": "Se migraron correctamente $tabcount$ pestañas. Reinicia el navegador si las pestañas migradas no se recargan automáticamente.",
+    "placeholders": {
+      "tabcount": {
+        "content": "$1"
+      }
+    }
+  },
+  "js_suspended_hotkey_to_reload": {
+    "message": "Definir los atajos del teclado"
+  },
+  "js_suspended_low_memory": {
+    "message": "Pestaña suspendida debido a poca memoria del sistema"
+  },
+  "js_options_incognito_warning": {
+    "message": "Está en modo incógnito. Algunas características no estarán disponibles."
+  },
+  "js_options_whitelist_no_matches": {
+    "message": "No hay pestañas abiertas que coincidan con la lista de permitidos actual."
+  },
+  "js_options_whitelist_matches_heading": {
+    "message": "Pestañas abiertas de la lista de permitidos:"
+  },
+  "js_options_always_suspend_no_matches": {
+    "message": "No hay pestañas abiertas que coincidan con la lista de suspensión forzada actual."
+  },
+  "js_options_always_suspend_matches_heading": {
+    "message": "Pestañas abiertas que coinciden con la lista de suspensión forzada:"
+  },
+  "js_options_whitelist_matches_overflow_prefix": {
+    "message": "y"
+  },
+  "js_options_whitelist_matches_overflow_suffix": {
+    "message": "más."
+  },
+  "js_permissions_button_export": {
+    "message": "Hacer copia de seguridad"
+  },
+  "js_permissions_button_set": {
+    "message": "Abrir ajustes de extensión"
+  },
+  "js_update_confirm": {
+    "message": "Aún no ha guardado una copia de seguridad. ¿Actualizar la extensión de todos modos?"
+  },
+  "js_update_button_export": {
+    "message": "Hacer copia de seguridad"
+  },
+  "js_update_button_reload": {
+    "message": "Actualizar extensión ahora"
+  },
+  "js_suspend_button_backup": {
+    "message": "Guardar una copia de seguridad antes de actualizar"
+  },
+  "js_shortcuts_default_command": {
+    "message": "Activar la extensión (mostrar ventana emergente)"
+  },
+  "js_shortcuts_not_set": {
+    "message": "no establecido"
+  },
+  "js_session_save_point": {
+    "message": "Punto de guardado automático para v"
+  },
+  "html_options_backup_title": {
+    "message": "Copia de seguridad automática de la sesión"
+  },
+  "html_backup_session_desc": {
+    "message": "A diferencia de las sesiones, las copias de seguridad se guardan como archivos JSON fuera de Chrome: en tu carpeta de descargas o en Google Drive. Sobreviven a bloqueos del navegador, restablecimientos de perfil e instalaciones nuevas. Esta es tu verdadera red de seguridad."
+  },
+  "html_options_backup_enable": {
+    "message": "Hacer copia de seguridad de tu sesión automáticamente"
+  },
+  "html_options_backup_enable_tooltip_line1a": {
+    "message": "Guarda silenciosamente una copia de tu sesión actual como archivo JSON."
+  },
+  "html_options_backup_enable_tooltip_line1b": {
+    "message": "Elige guardarla localmente (carpeta tms-backups dentro de tus Descargas)"
+  },
+  "html_options_backup_enable_tooltip_line1c": {
+    "message": "o en una carpeta 'TMS Backups' en Google Drive."
+  },
+  "html_options_backup_enable_tooltip_line2a": {
+    "message": "Para copias de seguridad locales, Chrome debe estar configurado para descargar archivos automáticamente (sin preguntar)."
+  },
+  "html_options_backup_enable_tooltip_line2b": {
+    "message": "Consulta chrome://settings/downloads."
+  },
+  "html_options_backup_enable_tooltip_line2c": {
+    "message": "Las copias en Google Drive no tienen este requisito."
+  },
+  "html_options_backup_interval": {
+    "message": "Copia de seguridad cada"
+  },
+  "html_options_backup_daily_time": {
+    "message": "A qué hora"
+  },
+  "html_backup_interval_warning": {
+    "message": "Aviso: con un intervalo tan largo, puede pasar mucho entre copias de seguridad. Considera un intervalo más corto para reducir el riesgo de pérdida de datos."
+  },
+  "html_options_backup_note": {
+    "message": "Tanto las copias locales como las de Drive incluyen un identificador de dispositivo (p. ej., tms-session-a3f7b2c8-2026-06-18T14-30.json), de modo que cada instalación del navegador mantiene su propio conjunto independiente de copias de seguridad. Se conservan las N copias locales más recientes por dispositivo; las copias en Drive también conservan N por dispositivo, de modo que las sesiones de diferentes equipos o navegadores nunca se sobrescriben entre sí.\n\n<strong>Incluso con Google Drive seleccionado, al cerrar el navegador se sigue escribiendo un archivo local de seguridad, que se sube a Drive en el siguiente inicio. Que aparezca aquí un archivo local es normal, no un error.</strong>"
+  },
+  "html_backup_max_files_label": {
+    "message": "Máximo de copias de seguridad a conservar"
+  },
+  "html_backup_device_name_label": {
+    "message": "Nombre del dispositivo (opcional)"
+  },
+  "html_backup_device_name_save": {
+    "message": "Guardar"
+  },
+  "js_backup_restore_legacy_group": {
+    "message": "Copias de seguridad antiguas"
+  },
+  "html_options_backup_now": {
+    "message": "Hacer copia de seguridad ahora"
+  },
+  "html_options_back_to_top": {
+    "message": "↑ Arriba"
+  },
+  "html_history_backup_hint_prefix": {
+    "message": "Las sesiones se almacenan solo dentro de Chrome: no sobrevivirán a un bloqueo del navegador ni a un restablecimiento de perfil."
+  },
+  "html_history_backup_settings_link": {
+    "message": "Configura una copia de seguridad para guardar tus pestañas fuera del navegador →"
+  },
+  "js_options_backup_now_running": {
+    "message": "Ejecutando copia de seguridad…"
+  },
+  "js_options_backup_now_done": {
+    "message": "Copia de seguridad guardada."
+  },
+  "js_backup_option_saved": {
+    "message": "Guardado"
+  },
+  "js_backup_permission_denied": {
+    "message": "Permiso denegado: la copia de seguridad automática no se activó."
+  },
+  "html_options_other_enable_news_feed": {
+    "message": "Activar feed de noticias"
+  },
+  "html_options_other_enable_news_feed_tooltip_line1a": {
+    "message": "Comprueba periódicamente marvellouscode.works en busca de novedades"
+  },
+  "html_options_other_enable_news_feed_tooltip_line1b": {
+    "message": "de TMS y las muestra en la barra lateral."
+  },
+  "html_options_other_enable_news_feed_tooltip_line2": {
+    "message": "Desactívalo para evitar esta solicitud en segundo plano."
+  },
+  "html_options_other_legacy_mascot": {
+    "message": "Usar la gráfica clásica de The Great Suspender en lugar de la nueva mascota"
+  },
+  "html_options_other_legacy_mascot_tooltip_line1": {
+    "message": "Vuelve a mostrar iconos e ilustraciones con el estilo original de The"
+  },
+  "html_options_other_legacy_mascot_tooltip_line2": {
+    "message": "Great Suspender, cuando existe una versión antigua de la imagen."
+  },
+  "html_options_other_legacy_mascot_tooltip_line3": {
+    "message": "Las imágenes sin equivalente antiguo siguen usando la gráfica nueva."
+  },
+  "html_permissions_notice_text": {
+    "message": "A partir de esta versión, TMS solo solicita acceso al sistema de archivos/cuenta de Google cuando activas realmente la copia de seguridad local o en Google Drive, en lugar de pedirlo por adelantado."
+  },
+  "html_permissions_notice_link": {
+    "message": "Más información sobre los permisos."
+  },
+  "html_permissions_notice_dismiss": {
+    "message": "Entendido"
+  },
+  "html_permissions_info_note": {
+    "message": "TMS solicita los permisos de Descargas y cuenta de Google solo cuando activas la copia de seguridad local o en Google Drive a continuación."
+  },
+  "html_permissions_info_note_link": {
+    "message": "Ver el desglose completo de permisos."
+  },
+  "js_options_backup_now_error": {
+    "message": "Chrome está preguntando dónde guardar los archivos, por lo que las copias de seguridad automáticas no funcionarán en silencio. Desactiva \"Preguntar dónde guardar cada archivo\" en chrome://settings/downloads."
+  },
+  "js_options_backup_next_run": {
+    "message": "Próxima ejecución: $time$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "js_options_backup_last_local": {
+    "message": "Última copia de seguridad: $date$",
+    "placeholders": {
+      "date": {
+        "content": "$1"
+      }
+    }
+  },
+  "html_options_backup_destination": {
+    "message": "Destino de la copia de seguridad"
+  },
+  "html_options_backup_dest_local": {
+    "message": "Local (carpeta de descargas)"
+  },
+  "html_options_backup_dest_drive": {
+    "message": "Google Drive"
+  },
+  "html_options_backup_drive_connect": {
+    "message": "Conectar cuenta de Google"
+  },
+  "html_options_backup_drive_disconnect": {
+    "message": "Desconectar"
+  },
+  "html_popup_backup_drive_error": {
+    "message": "Error en la copia de seguridad automática: no hay ninguna cuenta de Google conectada. Haz clic aquí para solucionarlo."
+  },
+  "html_popup_backup_downloads_error": {
+    "message": "Copia de seguridad automática fallida: falta el permiso de Descargas. Haz clic aquí para solucionarlo."
+  },
+  "html_popup_backup_nudge_text": {
+    "message": "La copia de seguridad automática está desactivada. Protege tus sesiones."
+  },
+  "html_backup_nudge_dismiss": {
+    "message": "Recordármelo en 10 días"
+  },
+  "html_backup_nudge_note_text": {
+    "message": "La copia de seguridad automática está desactivada. Activarla protege tus sesiones si este perfil del navegador llega a restablecerse o corromperse."
+  },
+  "html_backup_nudge_optout": {
+    "message": "No me interesa, deja de recordármelo"
+  },
+  "html_backup_downloads_permission_missing": {
+    "message": "La copia de seguridad automática está activada, pero el permiso de Descargas no está concedido en este dispositivo (puede ocurrir tras importar configuración o sincronizar desde otro navegador). Las copias no se ejecutarán hasta que lo concedas."
+  },
+  "html_backup_downloads_permission_grant": {
+    "message": "Conceder permiso"
+  },
+  "js_options_backup_drive_connecting": {
+    "message": "Conectando…"
+  },
+  "js_options_backup_drive_auth_error": {
+    "message": "No se pudo conectar con Google. Inténtalo de nuevo."
+  },
+  "html_options_settings_backup": {
+    "message": "Copia de seguridad de la configuración"
+  },
+  "html_backup_settings_desc": {
+    "message": "Exporta toda la configuración de la extensión a un archivo JSON, útil como copia de seguridad o para transferir tu configuración a otro perfil del navegador. Al importar un archivo se reemplaza la configuración actual."
+  },
+  "html_backup_local_folder_hint": {
+    "message": "Las copias locales se guardan en la carpeta tms-backups dentro de tus descargas."
+  },
+  "html_backup_drive_folder_note": {
+    "message": "Las copias de seguridad se guardan en la carpeta 'TMS Backups' de tu Google Drive."
+  },
+  "html_backup_drive_open_folder": {
+    "message": "Abrir la carpeta TMS Backups en Drive ↗"
+  },
+  "html_backup_drive_label_account": {
+    "message": "Cuenta"
+  },
+  "html_backup_drive_label_folder": {
+    "message": "Carpeta"
+  },
+  "html_backup_settings_local_title": {
+    "message": "Local"
+  },
+  "html_backup_settings_drive_title": {
+    "message": "Google Drive"
+  },
+  "html_backup_drive_save_settings": {
+    "message": "Guardar configuración en Drive"
+  },
+  "html_backup_settings_drive_restore": {
+    "message": "Restaurar configuración desde Drive"
+  },
+  "js_backup_drive_settings_saving": {
+    "message": "Guardando en Drive…"
+  },
+  "js_backup_drive_settings_saved": {
+    "message": "Configuración guardada en Drive."
+  },
+  "js_backup_drive_settings_error": {
+    "message": "No se pudo guardar la configuración en Drive. Inténtalo de nuevo."
+  },
+  "js_backup_cooldown": {
+    "message": "Espera $seconds$s antes de la próxima copia de seguridad.",
+    "placeholders": {
+      "seconds": {
+        "content": "$1"
+      }
+    }
+  },
+  "js_backup_settings_drive_downloading": {
+    "message": "Descargando configuración desde Drive…"
+  },
+  "js_backup_settings_drive_not_found": {
+    "message": "No se encontró ningún archivo de configuración en Drive. Guarda primero tu configuración en Drive."
+  },
+  "js_backup_settings_drive_restore_success": {
+    "message": "Configuración restaurada. Recargando…"
+  },
+  "js_backup_settings_drive_restore_error": {
+    "message": "No se pudo restaurar la configuración desde Drive. Inténtalo de nuevo."
+  },
+  "js_backup_settings_drive_last_backup": {
+    "message": "Última copia de seguridad: $date$",
+    "placeholders": {
+      "date": {
+        "content": "$1"
+      }
+    }
+  },
+  "js_backup_settings_drive_overwrite_confirm": {
+    "message": "Ya existe una copia de seguridad de configuración del $date$. ¿Sobrescribir?",
+    "placeholders": {
+      "date": {
+        "content": "$1"
+      }
+    }
+  },
+  "html_options_settings_export": {
+    "message": "Exportar configuración"
+  },
+  "html_options_settings_import": {
+    "message": "Importar configuración"
+  },
+  "js_options_settings_import_confirm": {
+    "message": "Esto sobrescribirá tu configuración actual. ¿Continuar?"
+  },
+  "js_options_settings_import_success": {
+    "message": "Configuración importada. Recargando…"
+  },
+  "js_options_settings_import_error": {
+    "message": "Archivo de configuración no válido."
+  },
+  "html_history_migrate_nav": {
+    "message": "Migrar"
+  },
+  "html_backup_restore_title": {
+    "message": "Restaurar desde una copia de seguridad"
+  },
+  "html_backup_restore_desc": {
+    "message": "Importa un archivo de copia de seguridad para restaurarlo como sesión guardada. Una vez importado, abre Sesiones para elegir qué ventanas restaurar."
+  },
+  "html_backup_restore_local_title": {
+    "message": "Archivo local"
+  },
+  "html_backup_restore_drive_title": {
+    "message": "Google Drive"
+  },
+  "html_backup_restore_from_file": {
+    "message": "Elegir archivo de copia de seguridad"
+  },
+  "html_backup_restore_drive_select_label": {
+    "message": "Selecciona una copia de seguridad de Drive"
+  },
+  "html_backup_restore_import": {
+    "message": "Importar selección"
+  },
+  "js_backup_restore_importing": {
+    "message": "Importando…"
+  },
+  "js_backup_restore_success": {
+    "message": "Importado como \"$name$\".",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "js_backup_restore_go_sessions": {
+    "message": "→ Abrir Sesiones para restaurar"
+  },
+  "js_backup_restore_error_invalid": {
+    "message": "Archivo de copia de seguridad no válido."
+  },
+  "js_backup_restore_error_drive": {
+    "message": "No se pudo descargar desde Drive. Comprueba tu conexión e inténtalo de nuevo."
+  },
+  "js_backup_restore_error_generic": {
+    "message": "Error al importar. Inténtalo de nuevo."
+  },
+  "html_backup_drive_import_modal_title": {
+    "message": "¿Guardar la copia de seguridad de Drive antes de cambiar?"
+  },
+  "html_backup_drive_import_modal_body": {
+    "message": "Tu copia de seguridad de Drive más reciente es del $date$. Guárdala como sesión en el Administrador de sesiones para poder restaurarla sin necesitar Google Drive.",
+    "placeholders": {
+      "date": {
+        "content": "$1"
+      }
+    }
+  },
+  "html_backup_drive_import_modal_confirm": {
+    "message": "Guardar en Sesiones"
+  },
+  "html_backup_drive_import_modal_cancel": {
+    "message": "Omitir"
+  },
+  "html_backup_drive_files_title": {
+    "message": "Archivos de copia de seguridad de Drive"
+  },
+  "html_backup_drive_download_btn": {
+    "message": "Descargar"
+  },
+  "html_backup_drive_delete_btn": {
+    "message": "Eliminar"
+  },
+  "js_backup_drive_delete_confirm": {
+    "message": "¿Eliminar este archivo de copia de seguridad de Drive? Esto no se puede deshacer."
+  },
+  "html_backup_drive_delete_device_btn": {
+    "message": "Eliminar todo"
+  },
+  "html_backup_drive_delete_device_modal_title": {
+    "message": "¿Eliminar todos los backups de este dispositivo?"
+  },
+  "html_backup_drive_delete_device_modal_body": {
+    "message": "Esto eliminará permanentemente los $count$ archivos de backup de \"$device$\" en Google Drive. Esta acción no se puede deshacer.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "device": {
+        "content": "$2"
+      }
+    }
+  },
+  "html_backup_drive_delete_device_modal_confirm": {
+    "message": "Eliminar todo"
+  },
+  "html_backup_drive_delete_device_modal_cancel": {
+    "message": "Cancelar"
+  },
+  "js_backup_drive_delete_device_error": {
+    "message": "No se pudieron eliminar algunos archivos de backup. Inténtalo de nuevo."
+  },
+  "html_backup_drive_no_files": {
+    "message": "No se encontraron archivos de copia de seguridad en Drive."
+  },
+  "html_backup_drive_files_loading": {
+    "message": "Cargando…"
+  }
+}
