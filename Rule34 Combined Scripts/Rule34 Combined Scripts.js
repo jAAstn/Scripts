@@ -2,13 +2,14 @@
 // @name         Rule34 Combined Scripts
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      5.31
+// @version      5.32
 // @description  Combines multiple scripts for rule34 with performance improvements, UI Panel, API key support + integrated Tag Hider++ (live toggle, no reload).
 // @match        https://rule34.xxx/*
 // @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAAAAGVQALYondf////+67aQPAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC
 // @grant        GM_addStyle
 // @grant        GM_getValue
 // @grant        GM_setValue
+// @grant        GM_deleteValue
 // @grant        GM.getValue
 // @grant        GM.setValue
 // @grant        GM.xmlHttpRequest
@@ -484,11 +485,17 @@
   // src/tag-hider.js
   var TAG = (() => {
     const K = {
-      rules: "r34th_rules_v3",
+      config: "r34th_config",
+      // Alte Keys – nur noch für die einmalige Migration
+      rulesV3: "r34th_rules_v3",
+      rulesV3Fav: "r34th_rules_v3_fav",
       rulesLegacyV2: "r34th_rules_v2",
       rulesLegacy: "forbiddenTags",
-      enabledLegacy: "enabled",
-      enabled: "r34th_enabled"
+      enabled: "r34th_enabled",
+      enabledFav: "r34th_enabled_fav",
+      enabledFav2: "r34th_enabled_fav2",
+      enabledPostview: "r34th_enabled_postview",
+      enabledLegacy: "enabled"
     };
     const safeGet = (key, fb) => {
       try {
@@ -501,6 +508,17 @@
     const safeSet = (key, val) => {
       try {
         GM_setValue(key, val);
+      } catch (e) {
+      }
+    };
+    const safeDelete = (key) => {
+      try {
+        GM_deleteValue(key);
+        return;
+      } catch (e) {
+      }
+      try {
+        if (typeof GM !== "undefined" && GM.deleteValue) GM.deleteValue(key);
       } catch (e) {
       }
     };
@@ -522,15 +540,74 @@
       return "main";
     };
     const isRouteLockedOff = () => isExemptFavorite() || routeType() === "postview";
-    const rulesSuffix = () => isFavProfile() ? "_fav" : "";
-    const enabledSuffix = () => {
-      const t = routeType();
-      return t === "postview" ? "_postview" : t === "fav" ? "_fav2" : "";
+    const profile = () => isFavProfile() ? "fav" : "main";
+    let config = null;
+    const migrateRules = (v3Key, v2Key, v1Key, withCookie) => {
+      const v3 = safeGet(v3Key, null);
+      if (Array.isArray(v3)) {
+        if (v3.length > 0) {
+          if (v3.every((r) => r && typeof r.kind === "string")) return v3;
+          const conv = v3.map((r) => r && typeof r.kind === "string" ? r : r && Array.isArray(r.orGroups) ? v2ToAst(r) : null).filter(Boolean);
+          if (conv.length) return conv;
+        }
+        return [];
+      }
+      if (v2Key) {
+        const v2 = safeGet(v2Key, null);
+        if (Array.isArray(v2) && v2.length > 0) {
+          const mig = v2.map(v2ToAst).filter(Boolean);
+          if (mig.length) return mig;
+        }
+      }
+      if (v1Key) {
+        const v1 = safeGet(v1Key, []);
+        if (Array.isArray(v1) && v1.length) {
+          const seed = v1.map((t) => {
+            const w = normalizeTag(t);
+            return w ? { kind: "word", value: w } : null;
+          }).filter(Boolean);
+          if (seed.length) return seed;
+        }
+      }
+      if (withCookie) {
+        const cookie = getTagsFromCookie();
+        if (cookie.length) return cookie.map((t) => ({ kind: "word", value: t }));
+      }
+      return [];
     };
-    const rulesKey = () => K.rules + rulesSuffix();
-    const enabledKey = () => K.enabled + enabledSuffix();
-    const defaultEnabled = () => routeType() === "postview" ? false : true;
-    let enabled = isRouteLockedOff() ? false : loadBool(enabledKey(), routeType() === "main" ? K.enabledLegacy : void 0, defaultEnabled());
+    const loadConfig2 = () => {
+      const existing = safeGet(K.config, null);
+      if (existing && typeof existing === "object" && existing.rules && typeof existing.rules === "object") {
+        if (!existing.enabled || typeof existing.enabled !== "object") existing.enabled = { main: true, fav: true };
+        if (!Array.isArray(existing.rules.main)) existing.rules.main = [];
+        if (!Array.isArray(existing.rules.fav)) existing.rules.fav = [];
+        return existing;
+      }
+      const migrated = {
+        enabled: {
+          main: loadBool(K.enabled, K.enabledLegacy, true),
+          fav: loadBool(K.enabledFav2, K.enabledFav, true)
+        },
+        rules: {
+          main: migrateRules(K.rulesV3, K.rulesLegacyV2, K.rulesLegacy, true),
+          fav: migrateRules(K.rulesV3Fav, null, null, false)
+        }
+      };
+      safeSet(K.config, migrated);
+      [K.rulesV3, K.rulesV3Fav, K.rulesLegacyV2, K.rulesLegacy, K.enabled, K.enabledFav, K.enabledFav2, K.enabledPostview, K.enabledLegacy].forEach(safeDelete);
+      return migrated;
+    };
+    const saveConfig = () => safeSet(K.config, config);
+    const rulesFor = (prof) => {
+      const p = prof || profile();
+      if (!Array.isArray(config.rules[p])) config.rules[p] = [];
+      return config.rules[p];
+    };
+    const enabledFor = (prof) => config.enabled[prof] !== false;
+    const setEnabledFor = (prof, val) => {
+      config.enabled[prof] = val;
+      saveConfig();
+    };
     const getTagsFromCookie = () => {
       try {
         const m = document.cookie.match(new RegExp("(^| )tag_blacklist=([^;]+)"));
@@ -563,71 +640,42 @@
       if (!tags.length) return null;
       return compileRules(tags.map((t) => ({ kind: "word", value: t })));
     };
-    let rules = [];
-    let compiled = [];
-    const loadRules = (key) => {
-      const v3 = safeGet(key, null);
-      if (Array.isArray(v3) && v3.length > 0) {
-        if (v3.every((r) => r && typeof r.kind === "string")) return v3;
-        const conv = v3.map((r) => r && typeof r.kind === "string" ? r : r && Array.isArray(r.orGroups) ? v2ToAst(r) : null).filter(Boolean);
-        if (conv.length) {
-          safeSet(key, conv);
-          return conv;
-        }
-      }
-      if (key === K.rules) {
-        const v2 = safeGet(K.rulesLegacyV2, null);
-        if (Array.isArray(v2) && v2.length > 0) {
-          const mig = v2.map(v2ToAst).filter(Boolean);
-          if (mig.length) {
-            safeSet(K.rules, mig);
-            return mig;
-          }
-        }
-        const v1 = safeGet(K.rulesLegacy, []);
-        if (Array.isArray(v1) && v1.length) {
-          const seed = v1.map((t) => {
-            const w = normalizeTag(t);
-            return w ? { kind: "word", value: w } : null;
-          }).filter(Boolean);
-          if (seed.length) {
-            safeSet(K.rules, seed);
-            return seed;
-          }
-        }
-        const cookie = getTagsFromCookie();
-        if (cookie.length) {
-          const fromCookie = cookie.map((t) => ({ kind: "word", value: t }));
-          safeSet(K.rules, fromCookie);
-          return fromCookie;
-        }
-      }
-      return [];
-    };
-    const saveRules = (newRules, key) => {
-      const target = key || rulesKey();
-      safeSet(target, newRules);
-      if (rulesKey() === target) {
+    config = loadConfig2();
+    let enabled = isRouteLockedOff() ? false : enabledFor(profile());
+    let rules = rulesFor(profile());
+    let compiled = compileRules(rules);
+    const saveRules = (newRules, prof) => {
+      const p = prof || profile();
+      config.rules[p] = newRules;
+      saveConfig();
+      if (profile() === p) {
         rules = newRules;
         compiled = compileRules(rules);
       }
     };
-    rules = loadRules(rulesKey());
-    compiled = compileRules(rules);
     let lastProfile = routeType() + (isExemptFavorite() ? ":exempt" : "");
+    const updatePanelState = () => {
+      const panelBtn = document.getElementById("toggleSkip");
+      if (panelBtn) {
+        const locked = isRouteLockedOff();
+        panelBtn.disabled = locked;
+        panelBtn.textContent = locked ? "Locked \u{1F512}" : enabled ? "Disable \u{1F534}" : "Enable \u{1F7E2}";
+      }
+      const hint = document.getElementById("skipLockedHint");
+      if (hint) hint.style.display = isRouteLockedOff() ? "block" : "none";
+    };
     const reloadForRoute = () => {
       const openModal = document.querySelector(".r34-modal-overlay");
       if (openModal) openModal.remove();
       const prof = routeType() + (isExemptFavorite() ? ":exempt" : "");
       if (prof === lastProfile) return;
       lastProfile = prof;
-      enabled = isRouteLockedOff() ? false : loadBool(enabledKey(), routeType() === "main" ? K.enabledLegacy : void 0, defaultEnabled());
-      rules = loadRules(rulesKey());
+      enabled = isRouteLockedOff() ? false : enabledFor(profile());
+      rules = rulesFor(profile());
       compiled = compileRules(rules);
       reapply();
       refreshBlacklistedSidebar();
-      const panelBtn = document.getElementById("toggleSkip");
-      if (panelBtn) panelBtn.textContent = enabled ? "Disable \u{1F534}" : "Enable \u{1F7E2}";
+      updatePanelState();
     };
     const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
     const buildModal = (title, bodyHtml, actions) => {
@@ -667,30 +715,30 @@
       return overlay;
     };
     const openTagsEditor = () => {
-      const targetKey = rulesKey();
-      const overlay = buildModal("Edit blacklist rules" + (isFavProfile() ? " \u2014 Favorites" : " \u2014 Tags/Posts"), [
+      const prof = profile();
+      const overlay = buildModal("Edit blacklist rules" + (prof === "fav" ? " \u2014 Favorites" : " \u2014 Tags"), [
         '<div class="hint">One rule per line (comma also accepted).<br>Whitespace / <code>&amp;</code> = AND, <code>|</code> = OR. Wildcards: <code>furry*</code> \xB7 Comments after <code>//</code>.</div>',
         '<textarea id="r34th-rules-text"></textarea>'
       ].join(""), [
         { label: "Cancel" },
         { label: "Save", afterClose: (_, ov) => {
           const ta2 = ov.querySelector("#r34th-rules-text");
-          saveRules(parseRulesInput(ta2 ? ta2.value : ""), targetKey);
+          saveRules(parseRulesInput(ta2 ? ta2.value : ""), prof);
           reapply();
         } }
       ]);
       const ta = overlay.querySelector("#r34th-rules-text");
-      ta.value = rules.map(astToText).filter(Boolean).join("\n");
+      ta.value = rulesFor(prof).map(astToText).filter(Boolean).join("\n");
     };
     const openCookieDialog = () => {
-      const targetKey = rulesKey();
+      const prof = profile();
       const cookie = getTagsFromCookie();
       if (!cookie.length) {
         alert("Kein 'tag_blacklist' Cookie gefunden oder Liste ist leer.");
         return;
       }
       const currentSet = /* @__PURE__ */ new Set();
-      rules.forEach((ast) => {
+      rulesFor(prof).forEach((ast) => {
         const toks = [];
         walkTokens(ast, toks);
         toks.forEach((t) => currentSet.add(t));
@@ -710,14 +758,14 @@
       ].join(""), [
         { label: "Cancel" },
         { label: "Replace", afterClose: () => {
-          saveRules(parseRulesInput(cookie.join("\n")), targetKey);
+          saveRules(parseRulesInput(cookie.join("\n")), prof);
           reapply();
         } },
         { label: "Merge (union)", afterClose: () => {
           const m = /* @__PURE__ */ new Set();
           currentSet.forEach((t) => m.add(t));
           cookie.forEach((t) => m.add(t));
-          saveRules(parseRulesInput(Array.from(m).join("\n")), targetKey);
+          saveRules(parseRulesInput(Array.from(m).join("\n")), prof);
           reapply();
         } }
       ]);
@@ -924,10 +972,9 @@
     const toggle = () => {
       if (isRouteLockedOff()) return false;
       enabled = !enabled;
-      safeSet(enabledKey(), enabled);
+      setEnabledFor(profile(), enabled);
       reapply();
-      const panelBtn = document.getElementById("toggleSkip");
-      if (panelBtn) panelBtn.textContent = enabled ? "Disable \u{1F534}" : "Enable \u{1F7E2}";
+      updatePanelState();
       return enabled;
     };
     const observerOptions = { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["title", "alt", "src"] };
@@ -997,12 +1044,12 @@
         observers.push(obs);
         processFavoritesPage();
         refreshBlacklistedSidebar();
-      } else if (r.isPostView) {
+      } else if (r.isPostView && !isRouteLockedOff()) {
         processViewPage();
       }
     };
     GM_addStyle(TAG_CSS);
-    return { getEnabled: () => enabled, toggle, reapply, processAll, openRules: openTagsEditor, openCookie: openCookieDialog, initObservers, reloadForRoute, isRouteLockedOff, getHiddenCount };
+    return { getEnabled: () => enabled, toggle, reapply, processAll, openRules: openTagsEditor, openCookie: openCookieDialog, initObservers, reloadForRoute, isRouteLockedOff, getHiddenCount, updatePanelState };
   })();
 
   // src/features.js
@@ -1591,7 +1638,8 @@
       "<strong>SmartSkip+</strong>",
       '<button id="toggleSkip" class="r34-btn" type="button">' + (TAG.getEnabled() ? "Disable \u{1F534}" : "Enable \u{1F7E2}") + "</button>",
       '<button id="editTags" class="r34-btn" type="button">Edit Rules</button>',
-      '<button id="importCookie" class="r34-btn" type="button">Import Cookie</button>'
+      '<button id="importCookie" class="r34-btn" type="button">Import Cookie</button>',
+      '<div id="skipLockedHint" style="display:none;color:#fc6;font-size:11px;margin-top:4px;line-height:1.4">\u{1F512} Tag-Hider is disabled on this page (post view / your own favorites). Rules stay active on other pages.</div>'
     ].join("");
     panel.appendChild(smartSkip);
     const form = document.createElement("form");
@@ -1729,6 +1777,7 @@
       document.body.appendChild(toggleBtn);
       document.body.appendChild(panel);
     }
+    TAG.updatePanelState();
   };
 
   // src/overlay.js

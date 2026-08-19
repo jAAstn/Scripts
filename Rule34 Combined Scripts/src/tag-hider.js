@@ -9,18 +9,33 @@ import { TAG_CSS } from './css.js';
     // removeThumbTitle läuft) pro Post-ID in den Cache übernommen.
     // =========================================================================
     const TAG = (() => {
+        // --- SPEICHER (konsolidiert: EIN Key 'r34th_config') ---
+        // Vorher gab es 3 Enable-Keys (r34th_enabled / _fav / _fav2), 2 Rules-Keys
+        // (r34th_rules_v3 / _fav) plus Legacy-Keys (r34th_rules_v2, forbiddenTags,
+        // enabled) – niemand wusste, was was ist. Jetzt alles in einem Objekt:
+        //   { enabled: { main, fav }, rules: { main, fav } }
+        // 'postview' (Post-Ansicht) und die eigene Favoriten-Seite sind HART aus
+        // (isRouteLockedOff) und werden gar nicht erst gespeichert.
         const K = {
-            rules: 'r34th_rules_v3', rulesLegacyV2: 'r34th_rules_v2', rulesLegacy: 'forbiddenTags',
-            enabledLegacy: 'enabled', enabled: 'r34th_enabled',
+            config: 'r34th_config',
+            // Alte Keys – nur noch für die einmalige Migration
+            rulesV3: 'r34th_rules_v3', rulesV3Fav: 'r34th_rules_v3_fav',
+            rulesLegacyV2: 'r34th_rules_v2', rulesLegacy: 'forbiddenTags',
+            enabled: 'r34th_enabled', enabledFav: 'r34th_enabled_fav', enabledFav2: 'r34th_enabled_fav2',
+            enabledPostview: 'r34th_enabled_postview', enabledLegacy: 'enabled',
         };
         const safeGet = (key, fb) => { try { const v = GM_getValue(key, fb); return (v === undefined || v === null) ? fb : v; } catch (e) { return fb; } };
         const safeSet = (key, val) => { try { GM_setValue(key, val); } catch (e) { /* ignore */ } };
+        const safeDelete = (key) => {
+            try { GM_deleteValue(key); return; } catch (e) { /* ignore */ }
+            try { if (typeof GM !== 'undefined' && GM.deleteValue) GM.deleteValue(key); } catch (e) { /* ignore */ }
+        };
         const loadBool = (pk, lk, fb) => { const v = safeGet(pk, undefined); const r = v === undefined ? safeGet(lk, fb) : v; return r !== false && r !== 'false'; };
 
         // --- PROFILE & AN/AUS-MATRIX ---
-        // Regeln: 2 getrennte Profile (Favoriten _fav vs. Rest), damit die Regeln
-        // unabhängig bleiben, wenn man zwischen Favoriten und Tags wechselt.
-        // Zustand: pro Routen-Typ (Favoriten / Post-Ansicht / Listen).
+        // Zwei Regel-Profile: 'main' (Suche/Listen) und 'fav' (Favoriten-Seiten).
+        // Zustand pro Profil getrennt (enabled + rules), damit Favoriten und
+        // Suche unabhängig bleiben.
         const isFavProfile = () => getRoute().isFavoritesPage;
         // Ausnahme-Posts (Favoriten-Ansicht): SmartSkip ist hier IMMER aus
         const FAVORITES_EXEMPT_IDS = ['5598646'];
@@ -35,20 +50,76 @@ import { TAG_CSS } from './css.js';
             if (r.isFavoritesPage) return 'fav';
             return 'main';
         };
-        // Fest deaktivierte Routen: Ausnahme-Post & alle Post-Ansichten
+        // Fest deaktivierte Routen: Ausnahme-Post (eigene Favoriten) & alle
+        // Post-Ansichten. Dort ist SmartSkip+/Tag-Hider VOLLSTÄNDIG aus – Regeln
+        // greifen nicht, der Toggle ist gesperrt; alle anderen Features laufen
+        // normal weiter.
         const isRouteLockedOff = () => (isExemptFavorite() || routeType() === 'postview');
-        const rulesSuffix = () => (isFavProfile() ? '_fav' : '');
-        // '_fav2' = neuer Key: der alte (r34th_enabled_fav) hatte Standard AUS und
-        // würde den neuen Standard AN sonst überschreiben.
-        const enabledSuffix = () => {
-            const t = routeType();
-            return t === 'postview' ? '_postview' : (t === 'fav' ? '_fav2' : '');
+        const profile = () => (isFavProfile() ? 'fav' : 'main');
+
+        // --- KONSOLIDIERTER STORAGE (Definitionen; init unten nach den Cookie-Helfern) ---
+        let config = null;
+        const migrateRules = (v3Key, v2Key, v1Key, withCookie) => {
+            const v3 = safeGet(v3Key, null);
+            if (Array.isArray(v3)) {
+                if (v3.length > 0) {
+                    if (v3.every(r => r && typeof r.kind === 'string')) return v3;
+                    const conv = v3.map(r => (r && typeof r.kind === 'string') ? r : (r && Array.isArray(r.orGroups)) ? v2ToAst(r) : null).filter(Boolean);
+                    if (conv.length) return conv;
+                }
+                // Key existiert – auch wenn leer. Dann ist das eine bewusste
+                // Leerung des Nutzers und wird NICHT neu importiert (Bugfix:
+                // geleerte Regeln kamen nach Reload aus Legacy/Cookie zurück).
+                return [];
+            }
+            if (v2Key) {
+                const v2 = safeGet(v2Key, null);
+                if (Array.isArray(v2) && v2.length > 0) {
+                    const mig = v2.map(v2ToAst).filter(Boolean);
+                    if (mig.length) return mig;
+                }
+            }
+            if (v1Key) {
+                const v1 = safeGet(v1Key, []);
+                if (Array.isArray(v1) && v1.length) {
+                    const seed = v1.map(t => { const w = normalizeTag(t); return w ? { kind: 'word', value: w } : null; }).filter(Boolean);
+                    if (seed.length) return seed;
+                }
+            }
+            // Cookie-Import nur beim allerersten Start (noch kein r34th_config da)
+            if (withCookie) {
+                const cookie = getTagsFromCookie();
+                if (cookie.length) return cookie.map(t => ({ kind: 'word', value: t }));
+            }
+            return [];
         };
-        const rulesKey = () => K.rules + rulesSuffix();
-        const enabledKey = () => K.enabled + enabledSuffix();
-        // Standard: Favoriten & Listen AN, Post-Ansicht AUS
-        const defaultEnabled = () => (routeType() === 'postview' ? false : true);
-        let enabled = isRouteLockedOff() ? false : loadBool(enabledKey(), routeType() === 'main' ? K.enabledLegacy : undefined, defaultEnabled());
+        const loadConfig = () => {
+            const existing = safeGet(K.config, null);
+            if (existing && typeof existing === 'object' && existing.rules && typeof existing.rules === 'object') {
+                if (!existing.enabled || typeof existing.enabled !== 'object') existing.enabled = { main: true, fav: true };
+                if (!Array.isArray(existing.rules.main)) existing.rules.main = [];
+                if (!Array.isArray(existing.rules.fav)) existing.rules.fav = [];
+                return existing;
+            }
+            // --- Einmalige Migration der alten, verwirrenden Keys ---
+            const migrated = {
+                enabled: {
+                    main: loadBool(K.enabled, K.enabledLegacy, true),
+                    fav: loadBool(K.enabledFav2, K.enabledFav, true),
+                },
+                rules: {
+                    main: migrateRules(K.rulesV3, K.rulesLegacyV2, K.rulesLegacy, true),
+                    fav: migrateRules(K.rulesV3Fav, null, null, false),
+                },
+            };
+            safeSet(K.config, migrated);
+            [K.rulesV3, K.rulesV3Fav, K.rulesLegacyV2, K.rulesLegacy, K.enabled, K.enabledFav, K.enabledFav2, K.enabledPostview, K.enabledLegacy].forEach(safeDelete);
+            return migrated;
+        };
+        const saveConfig = () => safeSet(K.config, config);
+        const rulesFor = (prof) => { const p = prof || profile(); if (!Array.isArray(config.rules[p])) config.rules[p] = []; return config.rules[p]; };
+        const enabledFor = (prof) => config.enabled[prof] !== false;
+        const setEnabledFor = (prof, val) => { config.enabled[prof] = val; saveConfig(); };
 
 
         const getTagsFromCookie = () => {
@@ -84,46 +155,36 @@ import { TAG_CSS } from './css.js';
             if (!tags.length) return null;
             return compileRules(tags.map(t => ({ kind: 'word', value: t })));
         };
-        let rules = [];
-        let compiled = [];
-        const loadRules = (key) => {
-            const v3 = safeGet(key, null);
-            if (Array.isArray(v3) && v3.length > 0) {
-                if (v3.every(r => r && typeof r.kind === 'string')) return v3;
-                const conv = v3.map(r => (r && typeof r.kind === 'string') ? r : (r && Array.isArray(r.orGroups)) ? v2ToAst(r) : null).filter(Boolean);
-                if (conv.length) { safeSet(key, conv); return conv; }
-            }
-            // Legacy-Migration + Cookie-Import NUR für das Haupt-Profil (r34th_rules_v3)
-            if (key === K.rules) {
-                const v2 = safeGet(K.rulesLegacyV2, null);
-                if (Array.isArray(v2) && v2.length > 0) {
-                    const mig = v2.map(v2ToAst).filter(Boolean);
-                    if (mig.length) { safeSet(K.rules, mig); return mig; }
-                }
-                const v1 = safeGet(K.rulesLegacy, []);
-                if (Array.isArray(v1) && v1.length) {
-                    const seed = v1.map(t => { const w = normalizeTag(t); return w ? { kind: 'word', value: w } : null; }).filter(Boolean);
-                    if (seed.length) { safeSet(K.rules, seed); return seed; }
-                }
-                const cookie = getTagsFromCookie();
-                if (cookie.length) { const fromCookie = cookie.map(t => ({ kind: 'word', value: t })); safeSet(K.rules, fromCookie); return fromCookie; }
-            }
-            return [];
-        };
-        const saveRules = (newRules, key) => {
-            const target = key || rulesKey();
-            safeSet(target, newRules);
+        // Storage-Init: erst jetzt, nachdem die Cookie-Helfer definiert sind
+        config = loadConfig();
+        let enabled = isRouteLockedOff() ? false : enabledFor(profile());
+        let rules = rulesFor(profile());
+        let compiled = compileRules(rules);
+        const saveRules = (newRules, prof) => {
+            const p = prof || profile();
+            config.rules[p] = newRules;
+            saveConfig();
             // Nur in den Arbeitsspeicher übernehmen, wenn noch das gleiche Profil aktiv ist
-            if (rulesKey() === target) {
+            if (profile() === p) {
                 rules = newRules;
                 compiled = compileRules(rules);
             }
         };
-        rules = loadRules(rulesKey());
-        compiled = compileRules(rules);
+
 
         // Profil-Cache + Reload für SPA-Navigation (ohne Seitenneuladung)
         let lastProfile = routeType() + (isExemptFavorite() ? ':exempt' : '');
+        // Panel-Zustand (Toggle + Sperr-Hinweis) bei Route-Wechsel synchronisieren
+        const updatePanelState = () => {
+            const panelBtn = document.getElementById('toggleSkip');
+            if (panelBtn) {
+                const locked = isRouteLockedOff();
+                panelBtn.disabled = locked;
+                panelBtn.textContent = locked ? 'Locked 🔒' : (enabled ? 'Disable 🔴' : 'Enable 🟢');
+            }
+            const hint = document.getElementById('skipLockedHint');
+            if (hint) hint.style.display = isRouteLockedOff() ? 'block' : 'none';
+        };
         const reloadForRoute = () => {
             // Offenes Bearbeitungsfenster bei Seitenwechsel schließen – verhindert
             // versehentliches Speichern ins falsche Profil (SPA-Navigation).
@@ -132,13 +193,12 @@ import { TAG_CSS } from './css.js';
             const prof = routeType() + (isExemptFavorite() ? ':exempt' : '');
             if (prof === lastProfile) return;
             lastProfile = prof;
-            enabled = isRouteLockedOff() ? false : loadBool(enabledKey(), routeType() === 'main' ? K.enabledLegacy : undefined, defaultEnabled());
-            rules = loadRules(rulesKey());
+            enabled = isRouteLockedOff() ? false : enabledFor(profile());
+            rules = rulesFor(profile());
             compiled = compileRules(rules);
             reapply();
             refreshBlacklistedSidebar();
-            const panelBtn = document.getElementById('toggleSkip');
-            if (panelBtn) panelBtn.textContent = enabled ? 'Disable 🔴' : 'Enable 🟢';
+            updatePanelState();
         };
 
         const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -173,27 +233,29 @@ import { TAG_CSS } from './css.js';
             return overlay;
         };
         const openTagsEditor = () => {
-            const targetKey = rulesKey(); // Profil beim Öffnen einfrieren
-            const overlay = buildModal('Edit blacklist rules' + (isFavProfile() ? ' — Favorites' : ' — Tags/Posts'), [
+            const prof = profile(); // Profil beim Öffnen einfrieren
+            // Titel klar: 'Favorites' für das Favoriten-Profil, sonst 'Tags'
+            // (Post-Ansicht hat KEINE Regeln – deshalb nicht mehr 'Tags/Posts').
+            const overlay = buildModal('Edit blacklist rules' + (prof === 'fav' ? ' — Favorites' : ' — Tags'), [
                 '<div class="hint">One rule per line (comma also accepted).<br>Whitespace / <code>&amp;</code> = AND, <code>|</code> = OR. Wildcards: <code>furry*</code> · Comments after <code>//</code>.</div>',
                 '<textarea id="r34th-rules-text"></textarea>',
             ].join(''), [
                 { label: 'Cancel' },
                 { label: 'Save', afterClose: (_, ov) => {
                     const ta = ov.querySelector('#r34th-rules-text');
-                    saveRules(parseRulesInput(ta ? ta.value : ''), targetKey);
+                    saveRules(parseRulesInput(ta ? ta.value : ''), prof);
                     reapply();
                 } },
             ]);
             const ta = overlay.querySelector('#r34th-rules-text');
-            ta.value = rules.map(astToText).filter(Boolean).join('\n');
+            ta.value = rulesFor(prof).map(astToText).filter(Boolean).join('\n');
         };
         const openCookieDialog = () => {
-            const targetKey = rulesKey(); // Profil beim Öffnen einfrieren
+            const prof = profile(); // Profil beim Öffnen einfrieren
             const cookie = getTagsFromCookie();
             if (!cookie.length) { alert("Kein 'tag_blacklist' Cookie gefunden oder Liste ist leer."); return; }
             const currentSet = new Set();
-            rules.forEach(ast => { const toks = []; walkTokens(ast, toks); toks.forEach(t => currentSet.add(t)); });
+            rulesFor(prof).forEach(ast => { const toks = []; walkTokens(ast, toks); toks.forEach(t => currentSet.add(t)); });
             const cookieSet = new Set(cookie);
             const inBoth = [], onlyCookie = [], onlyLocal = [];
             cookie.forEach(t => currentSet.has(t) ? inBoth.push(t) : onlyCookie.push(t));
@@ -206,8 +268,8 @@ import { TAG_CSS } from './css.js';
                 '<div class="hint">Replace = cookie wins · Merge = union · Cancel = keep as is.</div>',
             ].join(''), [
                 { label: 'Cancel' },
-                { label: 'Replace', afterClose: () => { saveRules(parseRulesInput(cookie.join('\n')), targetKey); reapply(); } },
-                { label: 'Merge (union)', afterClose: () => { const m = new Set(); currentSet.forEach(t => m.add(t)); cookie.forEach(t => m.add(t)); saveRules(parseRulesInput(Array.from(m).join('\n')), targetKey); reapply(); } },
+                { label: 'Replace', afterClose: () => { saveRules(parseRulesInput(cookie.join('\n')), prof); reapply(); } },
+                { label: 'Merge (union)', afterClose: () => { const m = new Set(); currentSet.forEach(t => m.add(t)); cookie.forEach(t => m.add(t)); saveRules(parseRulesInput(Array.from(m).join('\n')), prof); reapply(); } },
             ]);
         };
 
@@ -385,10 +447,9 @@ import { TAG_CSS } from './css.js';
             // Fest deaktivierte Routen können nicht eingeschaltet werden
             if (isRouteLockedOff()) return false;
             enabled = !enabled;
-            safeSet(enabledKey(), enabled);
+            setEnabledFor(profile(), enabled);
             reapply();
-            const panelBtn = document.getElementById('toggleSkip');
-            if (panelBtn) panelBtn.textContent = enabled ? 'Disable 🔴' : 'Enable 🟢';
+            updatePanelState();
             return enabled;
         };
 
@@ -439,13 +500,13 @@ import { TAG_CSS } from './css.js';
                 observers.push(obs);
                 processFavoritesPage();
                 refreshBlacklistedSidebar();
-            } else if (r.isPostView) {
+            } else if (r.isPostView && !isRouteLockedOff()) {
                 processViewPage();
             }
         };
         GM_addStyle(TAG_CSS);
 
-        return { getEnabled: () => enabled, toggle, reapply, processAll, openRules: openTagsEditor, openCookie: openCookieDialog, initObservers, reloadForRoute, isRouteLockedOff, getHiddenCount };
+        return { getEnabled: () => enabled, toggle, reapply, processAll, openRules: openTagsEditor, openCookie: openCookieDialog, initObservers, reloadForRoute, isRouteLockedOff, getHiddenCount, updatePanelState };
     })();
 
 export { TAG };

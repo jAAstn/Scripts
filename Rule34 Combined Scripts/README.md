@@ -464,6 +464,47 @@ bestehende `runAll()`-Batch-Verarbeitung, mit RateLimiter und Pagetual-Hinweis.
 
 ---
 
+## v5.32 – Blacklist-Storage aufgeräumt + geleerte Regeln bleiben leer (Bugfix)
+
+**Ziel:** Den verwirrenden Storage (3 Enable- + 2 Rules- + 3 Legacy-Keys mit
+kryptischen Namen) auf EINEN verständlichen Key konsolidieren und den Bug fixen,
+dass geleerte Blacklist-Regeln nach einem Reload wieder auftauchten.
+
+**Änderungen:**
+
+1. **Bugfix – geleerte Regeln kamen zurück (TAG-Modul):**
+   - Ursache: `loadRules()` fiel bei einem LEEREN Regel-Array in die
+     Legacy-Migration + Cookie-Import zurück – `r34th_rules_v2`/`forbiddenTags`
+     und der `tag_blacklist`-Cookie wurden bei jedem Start erneut importiert.
+     Wer die Regeln leerte, hatte sie nach dem nächsten Laden wieder da.
+   - Fix: Migration + Cookie-Import laufen nur noch, wenn der Rules-Key
+     GAR NICHT existiert. Existiert er (auch leer), ist das eine bewusste
+     Leerung des Nutzers und bleibt erhalten.
+
+2. **Storage konsolidiert – EIN Key `r34th_config`:**
+   - Vorher: `r34th_enabled`, `r34th_enabled_fav`, `r34th_enabled_fav2`
+     (3 Enable-Keys), `r34th_rules_v3`, `r34th_rules_v3_fav` (2 Rules-Keys)
+     plus Legacy `r34th_rules_v2`/`forbiddenTags`/`enabled`.
+   - Jetzt: `r34th_config = { enabled: { main, fav }, rules: { main, fav } }` –
+     ein Objekt, klar benannt (main = Suche/Listen, fav = Favoriten).
+   - Einmalige Migration beim ersten Start übernimmt alle alten Werte
+     (inkl. v1/v2-Legacy und Cookie-Seed) und löscht danach die alten Keys.
+
+3. **Post-Ansicht & eigene Favoriten hart aus – jetzt auch sichtbar:**
+   - `page=post&s=view&id=*` und `page=favorites&s=view&id=5598646` bleiben
+     vollständig von SmartSkip+/Tag-Hider ausgenommen (Regeln greifen nicht,
+     Toggle gesperrt) – alle anderen Features laufen dort normal weiter.
+   - Panel zeigt auf diesen Routen den Toggle als „Locked 🔒“ (deaktiviert)
+     plus Hinweistext; der Editor heißt jetzt „Tags“ statt „Tags/Posts“
+     (Post-Ansicht hat keine Regeln), Favoriten-Editor bleibt „Favorites“.
+   - Auf gesperrten Routen wird kein View-Observer mehr aufgebaut.
+
+**Betroffen:** TAG-Modul (Storage, loadRules/saveRules, toggle, reloadForRoute,
+openTagsEditor, openCookieDialog, initObservers), panel.js (Sperr-Hinweis),
+build.js (@grant GM_deleteValue); Build-Artefakt `Rule34 Combined Scripts.js` (@version 5.32).
+
+---
+
 ## Häufige Befehle (Entwicklung)
 
 Kurzreferenz für den täglichen Workflow – alle Befehle im Projektordner `Rule34 Combined Scripts/`:
@@ -497,13 +538,9 @@ sonst interpretiert npm sie als eigene Optionen. Direkt mit `node build.js --no-
 
 | Key | Typ | Bedeutung | Seit |
 |---|---|---|---|
-| `r34th_rules_v3` | GM | Regeln Haupt-Profil (Tags/Listen/Post) | Basis |
-| `r34th_rules_v3_fav` | GM | Regeln Favoriten-Profil | v5 |
-| `r34th_enabled` | GM | Zustand Haupt-Profil (Standard AN) | Basis |
-| `r34th_enabled_fav` | GM | Zustand Favoriten (alt, Standard AUS) – **obsolet** | v5 |
-| `r34th_enabled_fav2` | GM | Zustand Favoriten (Standard AN) | v5.1 |
-| `r34th_enabled_postview` | GM | Zustand Post-Ansicht (reserviert, hart AUS) | v5.1 |
-| `forbiddenTags`, `r34th_rules_v2`, `enabled` | GM | Legacy – nur Migration (Haupt-Profil) | Basis |
+| `r34th_config` | GM | **EIN Key für alles:** `{ enabled: { main, fav }, rules: { main, fav } }` | v5.32 |
+| `r34th_rules_v3`, `r34th_rules_v3_fav`, `r34th_enabled`, `r34th_enabled_fav`, `r34th_enabled_fav2`, `r34th_enabled_postview` | GM | **alte Keys** – bei der v5.32-Migration nach `r34th_config` überführt und gelöscht | Basis–v5.1 |
+| `forbiddenTags`, `r34th_rules_v2`, `enabled` | GM | Legacy – nur Migration (Haupt-Profil), wird gelöscht | Basis |
 | `r34_button_visible` | LS | Panel sichtbar? | Basis |
 | `r34_button_pos` | LS | Panel-Position | Basis |
 | `r34_header_fixed` | LS | Header angepinnt? | Basis |

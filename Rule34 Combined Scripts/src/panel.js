@@ -36,6 +36,7 @@ import { PANEL_CSS } from './css.js';
             '<button id="toggleSkip" class="r34-btn" type="button">' + (TAG.getEnabled() ? 'Disable 🔴' : 'Enable 🟢') + '</button>',
             '<button id="editTags" class="r34-btn" type="button">Edit Rules</button>',
             '<button id="importCookie" class="r34-btn" type="button">Import Cookie</button>',
+            '<div id="skipLockedHint" style="display:none;color:#fc6;font-size:11px;margin-top:4px;line-height:1.4">🔒 Tag-Hider is disabled on this page (post view / your own favorites). Rules stay active on other pages.</div>',
         ].join('');
         panel.appendChild(smartSkip);
 
@@ -181,6 +182,8 @@ import { PANEL_CSS } from './css.js';
             document.body.appendChild(toggleBtn);
             document.body.appendChild(panel);
         }
+        // Panel-Zustand initial setzen (Sperr-Hinweis auf gesperrten Routen)
+        TAG.updatePanelState();
     };
 
 export { setupControlPanel };
