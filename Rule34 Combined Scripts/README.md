@@ -9,12 +9,13 @@ Das Script wird nicht mehr direkt in einer Datei entwickelt, sondern in `src/` (
 und per esbuild zu einer installierbaren Einzeldatei gebaut:
 
 ```bash
-npm install          # einmalig – holt esbuild (Dev-Dependency)
+npm install          # einmalig – holt esbuild + ESLint (Dev-Dependencies)
 npm run build              # überschreibt Rule34 Combined Scripts.js und erhöht danach
                            # automatisch die Minor-Version (v5.27 → v5.28 → v5.29 → …)
 npm run build -- --no-bump # baut, ohne die Version zu erhöhen (lokales Testen)
 npm run test:parser        # Unit-Tests für den Regel-Parser (26 Fälle, ohne DOM/GM)
 npm run test:smoke   # Mock-Browser-Test: Bundle vs. Git-Stand
+npm run lint         # ESLint – eslint:recommended + eqeqeq
 ```
 
 - **Quelle der Wahrheit:** `src/` – `Rule34 Combined Scripts.js` ist die gebaute,
@@ -505,13 +506,43 @@ build.js (@grant GM_deleteValue); Build-Artefakt `Rule34 Combined Scripts.js` (@
 
 ---
 
+## v5.33 – ESLint eingeführt + Lint-Fixes
+
+**Ziel:** Statische Code-Analyse (eslint:recommended + `eqeqeq`) einführen und
+alle 23 gemeldeten Funde beheben – keine Verhaltensänderung, nur striktere
+Vergleiche und sauberere Catch-Blöcke.
+
+**Änderungen (Entwicklungs-Infrastruktur):**
+- **Neu: `eslint.config.mjs`** (Flat Config, ESLint 10) – `eslint:recommended`
+  + `eqeqeq: ['error', 'always']`. Getrennte Globals: Browser + Userscript
+  (`GM*`, `unsafeWindow`) für `src/`, Node für `build.js`/`tools`/`test`. Das
+  gebaute Bundle ist vom Lint ausgenommen.
+- **Neu: `npm run lint`**; devDependencies `eslint`, `@eslint/js`, `globals`.
+
+**Lint-Fixes:**
+- **`eqeqeq` (parser.js):** die beiden `== null`-Prüfungen bewusst NICHT zu
+  `=== null` umgeschrieben (das hätte `undefined` nicht mehr abgefangen),
+  sondern semantisch äquivalent auf `?? ''`.
+- **`no-unused-vars` / `no-empty`:** alle unbenutzten `catch (e)` → optionale
+  Catch-Bindings (`catch { … }`); der leere `catch (e) {}` in `features.js`
+  (`updateFavicon`) → `catch { /* ignore */ }`. Betroffen: `tag-hider.js`,
+  `features.js`, `api.js`, `overlay.js`, `infinite-scroll.js`,
+  `tools/smoke-test.js`.
+- Verifiziert: `npm run lint` Exit 0, alle Tests grün (Parser 26, Smoke,
+  Imports).
+
+**Betroffen:** Entwicklungs-Infrastruktur (ESLint) + Lint-Fixes in `src/`;
+Build-Artefakt `Rule34 Combined Scripts.js` neu gebaut (@version 5.33).
+
+---
+
 ## Häufige Befehle (Entwicklung)
 
 Kurzreferenz für den täglichen Workflow – alle Befehle im Projektordner `Rule34 Combined Scripts/`:
 
 | Befehl | Wirkung |
 |---|---|
-| `npm install` | einmalig – holt esbuild (Dev-Dependency) |
+| `npm install` | einmalig – holt esbuild + ESLint (Dev-Dependencies) |
 | `npm run build` | baut `Rule34 Combined Scripts.js` aus `src/` und erhöht die Minor-Version (v5.28 → v5.29) |
 | `npm run build -- --no-bump` | baut, ohne die Version zu erhöhen (lokales Testen) |
 | `node build.js --watch` | baut einmal, dann bei jeder Änderung unter `src/` automatisch neu (Bump nur beim ersten Build) |
@@ -519,6 +550,7 @@ Kurzreferenz für den täglichen Workflow – alle Befehle im Projektordner `Rul
 | `npm run test:parser` | 26 Unit-Tests für den Regel-Parser (ohne DOM/GM) |
 | `npm run test:smoke` | Mock-Browser-Test: gebautes Bundle vs. Git-Stand |
 | `npm run test:imports` | prüft, ob alle Module-Imports vollständig sind |
+| `npm run lint` | ESLint – eslint:recommended + eqeqeq |
 
 **Beispiele:**
 

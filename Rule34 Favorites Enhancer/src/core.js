@@ -68,7 +68,7 @@ export function getPostIdFromLink(link) {
   if (!link) return null;
   try {
     return new URL(link, document.baseURI).searchParams.get('id');
-  } catch (e) {
+  } catch {
     return link.match(/[?&]id=([^&]+)/)?.[1] || null;
   }
 }
@@ -104,7 +104,7 @@ export function parseStoredJson(value, fallback) {
   if (!value || value === 'undefined') return fallback;
   try {
     return JSON.parse(value);
-  } catch (e) {
+  } catch {
     return fallback;
   }
 }

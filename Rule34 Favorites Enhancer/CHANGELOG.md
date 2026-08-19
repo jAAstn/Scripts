@@ -28,6 +28,33 @@
 
 ---
 
+## v4.19 – ESLint eingeführt + Lint-Fixes
+
+**Ziel:** Statische Code-Analyse (eslint:recommended + `eqeqeq`) einführen und
+alle 9 gemeldeten Funde beheben – keine Verhaltensänderung.
+
+**Änderungen (Entwicklungs-Infrastruktur):**
+- **Neu: `eslint.config.mjs`** (Flat Config, ESLint 10) – `eslint:recommended`
+  + `eqeqeq: ['error', 'always']`. Getrennte Globals: Browser + Userscript
+  (`unsafeWindow`) für `src/`, Node für `build.js`/`tools`/`test`. Das
+  gebaute Bundle ist vom Lint ausgenommen.
+- **Neu: `npm run lint`**; devDependencies `eslint`, `@eslint/js`, `globals`.
+
+**Lint-Fixes:**
+- **`eqeqeq` (scan.js):** die drei losen Vergleiche (`!=`/`==` bei
+  `savedUserId`, `prevUserId`, `loadedFirstId`/`actualFirstId`,
+  `favoritesCount`/`prevFavCount`) → strikt (`!==`/`===`).
+- **`no-unused-vars`:** unbenutzte `catch (e)` → optionale Catch-Bindings
+  (`catch { … }`) in `core.js` und `tools/smoke-test.js`; unbenutzter Import
+  `getStoredQueue` in `test/core.test.mjs` entfernt.
+- Verifiziert: `npm run lint` Exit 0, alle Tests grün (Parser 39, Core 26,
+  Smoke inkl. Scan-Flow, Imports).
+
+**Betroffen:** Entwicklungs-Infrastruktur (ESLint) + Lint-Fixes in `src/`;
+Build-Artefakt `Rule34 Favorites Enhancer.js` neu gebaut (@version 4.19).
+
+---
+
 ## v4.18 – Undo für Remove + RateLimiter + robuster Count-Parser
 
 **Ziel:** Erkenntnisse aus der Analyse des Favorites-Search-Gallery-Scripts

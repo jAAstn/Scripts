@@ -219,17 +219,17 @@ import { HEADER_CSS, PAGE_INDICATOR_CSS, BLACKLIST_CSS } from './css.js';
                         resolve(new Set(imgs.map(i => String(i && i.id)).filter(Boolean)));
                     };
                     getReq.onerror = () => resolve(new Set());
-                } catch (e) { resolve(new Set()); }
+                } catch { resolve(new Set()); }
             };
             req.onerror = () => resolve(new Set());
             req.onblocked = () => resolve(new Set());
-        } catch (e) { resolve(new Set()); }
+        } catch { resolve(new Set()); }
     });
     const getThumbPostId = (thumb) => {
         if (thumb.id && thumb.id[0] === 'p' && /^\d+$/.test(thumb.id.slice(1))) return thumb.id.slice(1);
         const a = thumb.querySelector('a[href*="page=post"][href*="id="]');
         if (a) {
-            try { return new URL(a.href, location.href).searchParams.get('id'); } catch (e) { return null; }
+            try { return new URL(a.href, location.href).searchParams.get('id'); } catch { return null; }
         }
         return null;
     };
@@ -291,7 +291,7 @@ import { HEADER_CSS, PAGE_INDICATOR_CSS, BLACKLIST_CSS } from './css.js';
                 if (!link) { link = document.createElement('link'); link.setAttribute('rel', 'shortcut icon'); document.head.appendChild(link); }
                 link.setAttribute('href', newIcon);
             }
-        } catch (e) {}
+        } catch { /* ignore */ }
     };
     const updatePageIndicator = (() => {
         let indicator = null;

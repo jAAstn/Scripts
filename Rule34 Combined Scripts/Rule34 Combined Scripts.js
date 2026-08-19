@@ -2,7 +2,7 @@
 // @name         Rule34 Combined Scripts
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      5.32
+// @version      5.33
 // @description  Combines multiple scripts for rule34 with performance improvements, UI Panel, API key support + integrated Tag Hider++ (live toggle, no reload).
 // @match        https://rule34.xxx/*
 // @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAAAAGVQALYondf////+67aQPAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC
@@ -172,7 +172,7 @@
   ];
 
   // src/parser.js
-  var normalizeTag = (t) => String(t == null ? "" : t).trim().toLowerCase().replace(/\s+/g, "_");
+  var normalizeTag = (t) => String(t ?? "").trim().toLowerCase().replace(/\s+/g, "_");
   var wildcardToRegex = (pattern) => {
     const ph = [];
     let tmp = String(pattern).replace(/\*/g, () => {
@@ -321,7 +321,7 @@
   };
   var parseRulesInput = (input) => {
     if (Array.isArray(input)) return input.map((l) => parseRuleLine(String(l))).filter(Boolean);
-    return String(input == null ? "" : input).split(/[\n,;]/).map((l) => parseRuleLine(l)).filter(Boolean);
+    return String(input ?? "").split(/[\n,;]/).map((l) => parseRuleLine(l)).filter(Boolean);
   };
   var compileRules = (asts) => asts.map(compileAst);
   var anyRuleMatches = (compiled, postTags) => {
@@ -501,25 +501,25 @@
       try {
         const v = GM_getValue(key, fb);
         return v === void 0 || v === null ? fb : v;
-      } catch (e) {
+      } catch {
         return fb;
       }
     };
     const safeSet = (key, val) => {
       try {
         GM_setValue(key, val);
-      } catch (e) {
+      } catch {
       }
     };
     const safeDelete = (key) => {
       try {
         GM_deleteValue(key);
         return;
-      } catch (e) {
+      } catch {
       }
       try {
         if (typeof GM !== "undefined" && GM.deleteValue) GM.deleteValue(key);
-      } catch (e) {
+      } catch {
       }
     };
     const loadBool = (pk, lk, fb) => {
@@ -616,7 +616,7 @@
           if (raw.indexOf("%") !== -1) raw = decodeURIComponent(raw);
           return raw.split(/[\s+]+/).map(normalizeTag).filter((t) => t.length > 0);
         }
-      } catch (e) {
+      } catch {
       }
       return [];
     };
@@ -624,7 +624,7 @@
       try {
         const m = document.cookie.match(new RegExp("(^| )user_id=([^;]+)"));
         return m ? m[2] : null;
-      } catch (e) {
+      } catch {
         return null;
       }
     };
@@ -789,7 +789,7 @@
             cache[m[1]] = getTagsFromTitle(m[2]);
             parsedAny = true;
           }
-        } catch (e) {
+        } catch {
         }
         if (parsedAny) script.dataset[PARSED_SCRIPT_ATTR] = "1";
         if (parsedAny) script.dataset[PARSED_SIGNATURE_ATTR] = scriptText;
@@ -803,7 +803,7 @@
         if (a) {
           try {
             id = new URL(a.href, location.origin).searchParams.get("id");
-          } catch (e) {
+          } catch {
             id = null;
           }
         }
@@ -915,7 +915,7 @@
         let postId = "";
         try {
           postId = new URL(location.href).searchParams.get("id") || "";
-        } catch (e) {
+        } catch {
         }
         const media = img.currentSrc || img.src || img.getAttribute("src") || "";
         const signature = postId + "" + media + "" + tags.join("");
@@ -928,7 +928,7 @@
           if (target && target.href && !target.href.endsWith("#")) {
             try {
               target.click();
-            } catch (e) {
+            } catch {
             }
           }
         }
@@ -1188,13 +1188,13 @@
             resolve(new Set(imgs.map((i) => String(i && i.id)).filter(Boolean)));
           };
           getReq.onerror = () => resolve(/* @__PURE__ */ new Set());
-        } catch (e) {
+        } catch {
           resolve(/* @__PURE__ */ new Set());
         }
       };
       req.onerror = () => resolve(/* @__PURE__ */ new Set());
       req.onblocked = () => resolve(/* @__PURE__ */ new Set());
-    } catch (e) {
+    } catch {
       resolve(/* @__PURE__ */ new Set());
     }
   });
@@ -1204,7 +1204,7 @@
     if (a) {
       try {
         return new URL(a.href, location.href).searchParams.get("id");
-      } catch (e) {
+      } catch {
         return null;
       }
     }
@@ -1259,7 +1259,7 @@
         }
         link.setAttribute("href", newIcon);
       }
-    } catch (e) {
+    } catch {
     }
   };
   var updatePageIndicator = /* @__PURE__ */ (() => {
@@ -1512,7 +1512,7 @@
             alert("Invalid credentials. Please check and try again.");
           }
         } else alert("Invalid format. Please paste the full string.");
-      } catch (e) {
+      } catch {
         alert("Could not parse the provided string.");
       }
     });
@@ -1821,7 +1821,7 @@
       if (a) {
         try {
           return new URL(a.href, location.href).searchParams.get("id");
-        } catch (e) {
+        } catch {
           return null;
         }
       }
@@ -1832,7 +1832,7 @@
       let cls = "";
       try {
         cls = (typeof el.className === "string" ? el.className : el.getAttribute ? el.getAttribute("class") : "") || "";
-      } catch (e) {
+      } catch {
       }
       const m = cls.match(/tag-type-([a-z]+)/);
       return m && CATEGORY_COLORS[m[1]] ? m[1] : null;
@@ -2097,7 +2097,7 @@
       if (a) {
         try {
           return new URL(a.href, location.href).searchParams.get("id");
-        } catch (e) {
+        } catch {
           return null;
         }
       }
@@ -2214,7 +2214,7 @@
         }
         const el = document.querySelector("#pagetual-sideController, #pagetual_pageBar, #pagetual-preload, #pagetual-nextSwitch, #pagetual-picker, .pagetual_pageNum");
         return !!el && (!!el.id || el.className && String(el.className).includes("pagetual"));
-      } catch (e) {
+      } catch {
         return false;
       }
     };

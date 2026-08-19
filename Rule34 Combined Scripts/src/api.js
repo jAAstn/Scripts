@@ -108,7 +108,7 @@ import { API_MODAL_CSS } from './css.js';
                         alert('Invalid credentials. Please check and try again.');
                     }
                 } else alert('Invalid format. Please paste the full string.');
-            } catch (e) { alert('Could not parse the provided string.'); }
+            } catch { alert('Could not parse the provided string.'); }
         });
     }
     async function checkApiKey() {

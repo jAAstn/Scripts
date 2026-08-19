@@ -30,13 +30,15 @@ Das Script wird nicht mehr direkt in einer Datei entwickelt, sondern in `src/`
 (7 Module) und per esbuild zu einer installierbaren Einzeldatei gebaut:
 
 ```bash
-npm install          # einmalig – holt esbuild (Dev-Dependency)
+npm install          # einmalig – holt esbuild + ESLint (Dev-Dependencies)
 npm run build              # überschreibt Rule34 Favorites Enhancer.js und erhöht danach
                            # automatisch die Minor-Version (v4.16 → v4.17 → …)
 npm run build -- --no-bump # baut, ohne die Version zu erhöhen (lokales Testen)
 npm run test:parser   # 39 Unit-Tests für die pure Helfer (core.js)
+npm run test:core     # 26 Unit-Tests für ID-Extraktion + Queues (core.js/storage.js)
 npm run test:smoke    # Mock-Browser-Test: Bundle vs. Git-Stand
 npm run test:imports  # prüft, ob alle Module-Imports vollständig sind
+npm run lint          # ESLint – eslint:recommended + eqeqeq
 ```
 
 - **Quelle der Wahrheit:** `src/` – `Rule34 Favorites Enhancer.js` ist die gebaute,

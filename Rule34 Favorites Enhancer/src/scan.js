@@ -250,7 +250,7 @@ async function finishScanAndDisplay() {
       localStorage.setItem('userId', JSON.stringify(state.userId));
       clearRemovalQueue();
       clearAdditionalQueue();
-    } catch (e) {
+    } catch {
       displayScanStatus('scan saved failed');
     }
   } else if (state.scanIncomplete) {
@@ -264,7 +264,7 @@ async function finishScanAndDisplay() {
 async function fastCheckForScanIsNeeded() {
   const savedUserId = loadSavedUserId();
   if (!savedUserId) return false;
-  if (getIdFromUrl() != savedUserId) {
+  if (getIdFromUrl() !== savedUserId) {
     return document.getElementById('progress')?.textContent !== 'new user';
   }
   return getFavoritesCount(state.userId).then(favCount => {
@@ -317,7 +317,7 @@ async function init() {
     state.fullScan = true;
 
     if (state.prevUserId) {
-      if (state.userId == state.prevUserId) {
+      if (state.userId === state.prevUserId) {
         if (state.prevFavCount > 0 && state.loadedImages.length > 0) {
           state.fullScan = false;
           const loadedFirstId = state.loadedImages[0].id;
@@ -336,7 +336,7 @@ async function init() {
             displayScanStatus('need scan');
             return;
           }
-          if ((loadedFirstId != actualFirstId && !state.fromBack) || (favoritesCount != state.prevFavCount)) {
+          if ((loadedFirstId !== actualFirstId && !state.fromBack) || (favoritesCount !== state.prevFavCount)) {
             displayScanStatus('scanned (new)');
           } else {
             state.needScan = false;

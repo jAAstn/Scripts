@@ -24,11 +24,11 @@ import { TAG_CSS } from './css.js';
             enabled: 'r34th_enabled', enabledFav: 'r34th_enabled_fav', enabledFav2: 'r34th_enabled_fav2',
             enabledPostview: 'r34th_enabled_postview', enabledLegacy: 'enabled',
         };
-        const safeGet = (key, fb) => { try { const v = GM_getValue(key, fb); return (v === undefined || v === null) ? fb : v; } catch (e) { return fb; } };
-        const safeSet = (key, val) => { try { GM_setValue(key, val); } catch (e) { /* ignore */ } };
+        const safeGet = (key, fb) => { try { const v = GM_getValue(key, fb); return (v === undefined || v === null) ? fb : v; } catch { return fb; } };
+        const safeSet = (key, val) => { try { GM_setValue(key, val); } catch { /* ignore */ } };
         const safeDelete = (key) => {
-            try { GM_deleteValue(key); return; } catch (e) { /* ignore */ }
-            try { if (typeof GM !== 'undefined' && GM.deleteValue) GM.deleteValue(key); } catch (e) { /* ignore */ }
+            try { GM_deleteValue(key); return; } catch { /* ignore */ }
+            try { if (typeof GM !== 'undefined' && GM.deleteValue) GM.deleteValue(key); } catch { /* ignore */ }
         };
         const loadBool = (pk, lk, fb) => { const v = safeGet(pk, undefined); const r = v === undefined ? safeGet(lk, fb) : v; return r !== false && r !== 'false'; };
 
@@ -130,7 +130,7 @@ import { TAG_CSS } from './css.js';
                     if (raw.indexOf('%') !== -1) raw = decodeURIComponent(raw);
                     return raw.split(/[\s+]+/).map(normalizeTag).filter(t => t.length > 0);
                 }
-            } catch (e) { /* ignore */ }
+            } catch { /* ignore */ }
             return [];
         };
         // Eigene User-ID aus dem rule34-Cookie (zum Erkennen fremder Favoriten-Seiten)
@@ -138,7 +138,7 @@ import { TAG_CSS } from './css.js';
             try {
                 const m = document.cookie.match(new RegExp('(^| )user_id=([^;]+)'));
                 return m ? m[2] : null;
-            } catch (e) { return null; }
+            } catch { return null; }
         };
         // Fremde Profil-Favoriten-Seite? (page=favorites&s=view&id=<andererUser>)
         // rule34 wendet die eigene tag_blacklist dort NICHT an - das Script übernimmt das.
@@ -290,7 +290,7 @@ import { TAG_CSS } from './css.js';
                 try {
                     const matches = scriptText.matchAll(/posts\[(\d+)\]\s*=\s*\{[^}]*['"]?tags['"]?\s*:\s*["']([^"']+)["']/g);
                     for (const m of matches) { cache[m[1]] = getTagsFromTitle(m[2]); parsedAny = true; }
-                } catch (e) { /* skip script */ }
+                } catch { /* skip script */ }
                 if (parsedAny) script.dataset[PARSED_SCRIPT_ATTR] = '1';
                 if (parsedAny) script.dataset[PARSED_SIGNATURE_ATTR] = scriptText;
             });
@@ -300,7 +300,7 @@ import { TAG_CSS } from './css.js';
             if (thumb.id && thumb.id.indexOf('p') === 0) id = thumb.id.slice(1);
             if (!id) {
                 const a = thumb.querySelector('a[href*="page=post"][href*="id="]');
-                if (a) { try { id = new URL(a.href, location.origin).searchParams.get('id'); } catch (e) { id = null; } }
+                if (a) { try { id = new URL(a.href, location.origin).searchParams.get('id'); } catch { id = null; } }
             }
             return id;
         };
@@ -404,7 +404,7 @@ import { TAG_CSS } from './css.js';
                 const tags = [];
                 anchors.forEach(a => tags.push(normalizeTag(a.textContent)));
                 let postId = '';
-                try { postId = new URL(location.href).searchParams.get('id') || ''; } catch (e) { /* ignore */ }
+                try { postId = new URL(location.href).searchParams.get('id') || ''; } catch { /* ignore */ }
                 const media = img.currentSrc || img.src || img.getAttribute('src') || '';
                 const signature = postId + '\u001f' + media + '\u001f' + tags.join('\u001e');
                 if (img.dataset.r34thHiderSignature === signature) return;
@@ -413,7 +413,7 @@ import { TAG_CSS } from './css.js';
                 if (anyRuleMatches(compiled, tags)) {
                     img.style.visibility = 'hidden';
                     const target = dir === 'next' ? nextLink : prevLink;
-                    if (target && target.href && !target.href.endsWith('#')) { try { target.click(); } catch (e) { /* ignore */ } }
+                    if (target && target.href && !target.href.endsWith('#')) { try { target.click(); } catch { /* ignore */ } }
                 }
             };
             const root = document.getElementById('post-view') || document.body;

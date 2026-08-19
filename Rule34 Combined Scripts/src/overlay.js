@@ -53,7 +53,7 @@ const setupThumbOverlay = () => {
         if (thumb.id && thumb.id[0] === 'p' && /^\d+$/.test(thumb.id.slice(1))) return thumb.id.slice(1);
         const a = thumb.querySelector('a[href*="page=post"][href*="id="]');
         if (a) {
-            try { return new URL(a.href, location.href).searchParams.get('id'); } catch (e) { return null; }
+            try { return new URL(a.href, location.href).searchParams.get('id'); } catch { return null; }
         }
         return null;
     };
@@ -64,7 +64,7 @@ const setupThumbOverlay = () => {
         let cls = '';
         try {
             cls = (typeof el.className === 'string' ? el.className : (el.getAttribute ? el.getAttribute('class') : '')) || '';
-        } catch (e) { /* ignore */ }
+        } catch { /* ignore */ }
         const m = cls.match(/tag-type-([a-z]+)/);
         return m && CATEGORY_COLORS[m[1]] ? m[1] : null;
     };

@@ -58,7 +58,7 @@ const setupInfiniteScroll = () => {
         if (thumb.id && thumb.id[0] === 'p' && /^\d+$/.test(thumb.id.slice(1))) return thumb.id.slice(1);
         const a = thumb.querySelector('a[href*="page=post"][href*="id="]');
         if (a) {
-            try { return new URL(a.href, location.href).searchParams.get('id'); } catch (e) { return null; }
+            try { return new URL(a.href, location.href).searchParams.get('id'); } catch { return null; }
         }
         return null;
     };
@@ -187,7 +187,7 @@ const setupInfiniteScroll = () => {
             }
             const el = document.querySelector('#pagetual-sideController, #pagetual_pageBar, #pagetual-preload, #pagetual-nextSwitch, #pagetual-picker, .pagetual_pageNum');
             return !!el && (!!el.id || (el.className && String(el.className).includes('pagetual')));
-        } catch (e) { return false; }
+        } catch { return false; }
     };
     const showPagetualHint = () => {
         if (state.pagetualHinted) return;

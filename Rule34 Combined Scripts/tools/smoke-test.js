@@ -22,7 +22,7 @@ try {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'r34-baseline-'));
     baselineFile = path.join(dir, 'baseline.js');
     fs.writeFileSync(baselineFile, content);
-} catch (e) {
+} catch {
     console.log('(kein Git-Baseline verfügbar – prüfe nur das Bundle)');
 }
 

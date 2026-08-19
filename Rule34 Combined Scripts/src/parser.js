@@ -1,4 +1,4 @@
-        const normalizeTag = t => String(t == null ? '' : t).trim().toLowerCase().replace(/\s+/g, '_');
+        const normalizeTag = t => String(t ?? '').trim().toLowerCase().replace(/\s+/g, '_');
         const wildcardToRegex = pattern => {
             const ph = [];
             let tmp = String(pattern).replace(/\*/g, () => { const p = '__W' + ph.length + '__'; ph.push(p); return p; });
@@ -104,7 +104,7 @@
         };
         const parseRulesInput = input => {
             if (Array.isArray(input)) return input.map(l => parseRuleLine(String(l))).filter(Boolean);
-            return String(input == null ? '' : input).split(/[\n,;]/).map(l => parseRuleLine(l)).filter(Boolean);
+            return String(input ?? '').split(/[\n,;]/).map(l => parseRuleLine(l)).filter(Boolean);
         };
         const compileRules = asts => asts.map(compileAst);
         const anyRuleMatches = (compiled, postTags) => {
