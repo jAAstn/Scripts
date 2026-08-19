@@ -152,6 +152,13 @@ export function addToRemovalQueue(id) {
   state.removalQueueCache.add(String(id)); // WICHTIG: Als String speichern
   saveQueuesDebounced();
 }
+export function removeFromRemovalQueue(id) {
+  const strId = String(id);
+  state.removalQueueCache.delete(strId);
+  let stored = getStoredQueue('removalQueue');
+  stored = stored.filter(x => String(x) !== strId);
+  localStorage.setItem('removalQueue', JSON.stringify(stored));
+}
 export function getAdditionalQueue() {
   const stored = getStoredQueue('additionalQueue');
   state.additionalQueueCache.forEach(id => stored.push(id));

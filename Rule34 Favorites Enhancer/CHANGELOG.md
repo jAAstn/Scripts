@@ -28,6 +28,43 @@
 
 ---
 
+## v4.18 – Undo für Remove + RateLimiter + robuster Count-Parser
+
+**Ziel:** Erkenntnisse aus der Analyse des Favorites-Search-Gallery-Scripts
+(bruh3396) übernehmen – die drei sinnvollen, schlanken Verbesserungen ohne dessen
+Monolith-Umfang (Server-Backend, Galerie, Themes).
+
+**Undo-Button (echter Server-Undo):**
+- Nach einem fetch-Remove erscheint im Header ein grüner „Undo“-Button.
+- `addFavorite(id)` (neu in `api.js`) ruft den verifizierten Server-Endpoint
+  `https://rule34.xxx/public/addfav.php?id=X` auf – Antwort ist ein Status-Code
+  (0=error, 1=alreadyAdded, 2=loggedOut, 3=success); true nur bei success.
+- Bei Erfolg wird der Post aus der `removalQueue` genommen
+  (`removeFromRemovalQueue` neu in `storage.js`) und wieder in die Galerie
+  zurückgeholt (`renderResultsToGalleryChunked`) – der Server-Favorit ist damit
+  wirklich wiederhergestellt, nicht nur die Anzeige.
+
+**RateLimiter statt fixe Delays:**
+- Neu in `api.js`: zentrale `RateLimiter`-Klasse (Concurrency + Requests/Sekunde)
+  nach dem Vorbild des Favorites-Search-Gallery-Scripts.
+- `fetchFavoritesPage` läuft jetzt durch `pageRequestLimiter`
+  ({ concurrency: 5, ratePerSecond: 1 }) – alle Seiten-Fetches werden an einer
+  Stelle limitiert.
+- `pagedFetch()` (scan.js) verliert die eigene In-Flight-/Delay-Schleife
+  (FETCH_DELAY/POLL_DELAY/MAX_IN_FLIGHT) und nutzt nur noch Promise.all;
+  `retryFailedPages()` ebenso (kein eigenes sleep mehr).
+
+**Robuster Count-Parser:**
+- `getFavoritesCount` liest die Favoriten-Anzahl jetzt aus dem Text des
+  „Favorites“-Links im Profil statt aus der tr/td-Tabellenstruktur
+  (übernommen aus `extractFavoritesCount` des Favorites-Search-Gallery-Scripts) –
+  unabhängiger von Layout-Änderungen der Profilseite.
+
+**Betroffen:** Header-UI (Undo-Button), Netzwerk (RateLimiter), Count-Erkennung;
+Scan-Verhalten identisch (gleiche Rate wie vorher, nur zentral gesteuert).
+
+---
+
 ## v4.17 – Retry für fehlgeschlagene Seiten + Parser-Tests
 
 **Ziel:** Scan-Fehlertoleranz verbessern (nur fehlgeschlagene Seiten nachladen statt

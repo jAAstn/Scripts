@@ -49,6 +49,8 @@ export const state = {
   failedScanPages: new Set(),
   searchButton: null,
   retryButton: null,
+  undoButton: null,
+  lastRemoved: null,
   favCountOnLastUpdate: undefined,
   indexedDbImagesPromise: null,
 };

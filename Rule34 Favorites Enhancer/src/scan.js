@@ -114,8 +114,6 @@ export async function retryFailedPages() {
 
   setScanInProgress(true);
   displayScanStatus(`retrying ${failedPages.length} page(s)...`);
-  const FETCH_DELAY = 1000;
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   let done = 0;
   for (const page of failedPages) {
@@ -132,7 +130,6 @@ export async function retryFailedPages() {
     }
     done++;
     displayScanStatus(`retrying: ${done} / ${failedPages.length}`);
-    await sleep(FETCH_DELAY);
   }
 
   // Nur wenn alle Seiten erfolgreich waren, gilt der Scan als vollständig.
@@ -181,21 +178,18 @@ async function loadAllPages() {
   extractImagesAndTags(false, state.loadedImages);
   await finishScanAndDisplay();
 }
-// Gemeinsame Fetch-Schleife für Voll- und Teil-Scan (identische
-// In-Flight-/Delay-/Status-Logik in beiden Modi). Liefert totalPages zurück.
+// Gemeinsame Fetch-Schleife für Voll- und Teil-Scan. Die Rate-/Concurrency-
+// Steuerung übernimmt der zentrale pageRequestLimiter (api.js) – hier bleibt
+// nur noch die Extraktion + Status-Logik. Liefert totalPages zurück.
+
 async function pagedFetch({ startPage = 0, maxPages = Infinity, statusSuffix = '' } = {}) {
-  const totalPages    = Math.min(maxPages, Math.ceil((Number(state.actualFavCount) || 0) / 50));
-  const FETCH_DELAY   = 1000;
-  const POLL_DELAY    = 200;
-  const MAX_IN_FLIGHT = 5;
+  const totalPages = Math.min(maxPages, Math.ceil((Number(state.actualFavCount) || 0) / 50));
+  let loadedCount  = Math.max(0, startPage);
 
-  const inFlight  = new Set();
-  let nextPage    = Math.max(0, startPage);
-  let allFetched  = nextPage >= totalPages;
-  let loadedCount = nextPage;
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const pages = [];
+  for (let page = Math.max(0, startPage); page < totalPages; page++) pages.push(page);
 
-  async function fetchPage(page) {
+  await Promise.all(pages.map(async (page) => {
     try {
       const doc = await fetchFavoritesPage(page);
       if (!doc) {
@@ -207,22 +201,8 @@ async function pagedFetch({ startPage = 0, maxPages = Infinity, statusSuffix = '
       displayScanStatus(`scanning: ${loadedCount} / ${totalPages}${statusSuffix}`);
     } catch (err) {
       markScanIncomplete(page, err);
-    } finally {
-      inFlight.delete(page);
     }
-  }
-
-  while (!allFetched || inFlight.size > 0) {
-    if (inFlight.size < MAX_IN_FLIGHT && nextPage < totalPages) {
-      const pageToFetch = nextPage++;
-      if (nextPage >= totalPages) allFetched = true;
-      inFlight.add(pageToFetch);
-      fetchPage(pageToFetch);
-      await sleep(FETCH_DELAY);
-      continue;
-    }
-    await sleep(POLL_DELAY);
-  }
+  }));
   return totalPages;
 }
 async function searchAllPages(startPage = 0) {

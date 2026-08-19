@@ -2,7 +2,7 @@
 // @name         Rule34 Favorites Enhancer
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      4.17
+// @version      4.18
 // @description  Favoriten hervorheben, alle laden & sortieren (Score/Random) – direkt in der rule34.xxx-Galerie
 // @match        https://rule34.xxx/index.php?page=post&s=list*
 // @match        https://rule34.xxx/index.php?page=post&s=view&id=*
@@ -18,6 +18,13 @@
     'use strict';
 
 (() => {
+  var __typeError = (msg) => {
+    throw TypeError(msg);
+  };
+  var __accessCheck = (obj, member, msg) => member.has(obj) || __typeError("Cannot " + msg);
+  var __privateAdd = (obj, member, value) => member.has(obj) ? __typeError("Cannot add the same private member more than once") : member instanceof WeakSet ? member.add(obj) : member.set(obj, value);
+  var __privateMethod = (obj, member, method) => (__accessCheck(obj, member, "access private method"), method);
+
   // src/core.js
   var DB_NAME = "R34FavDB";
   var STORE_NAME = "favoritesStore";
@@ -61,6 +68,8 @@
     failedScanPages: /* @__PURE__ */ new Set(),
     searchButton: null,
     retryButton: null,
+    undoButton: null,
+    lastRemoved: null,
     favCountOnLastUpdate: void 0,
     indexedDbImagesPromise: null
   };
@@ -249,6 +258,13 @@
     state.removalQueueCache.add(String(id));
     saveQueuesDebounced();
   }
+  function removeFromRemovalQueue(id) {
+    const strId = String(id);
+    state.removalQueueCache.delete(strId);
+    let stored = getStoredQueue("removalQueue");
+    stored = stored.filter((x) => String(x) !== strId);
+    localStorage.setItem("removalQueue", JSON.stringify(stored));
+  }
   function getAdditionalQueue() {
     const stored = getStoredQueue("additionalQueue");
     state.additionalQueueCache.forEach((id) => stored.push(id));
@@ -291,18 +307,60 @@
   var MAX_RETRIES = 5;
   var BACKOFF_BASE_MS = 2e3;
   var MAX_BACKOFF_MS = 3e4;
+  var _RateLimiter_instances, tick_fn;
+  var RateLimiter = class {
+    constructor({ concurrency, ratePerSecond }) {
+      __privateAdd(this, _RateLimiter_instances);
+      this.concurrency = concurrency;
+      this.delayMs = Math.round(1e3 / ratePerSecond);
+      this.active = 0;
+      this.queue = [];
+    }
+    async run(fn) {
+      if (this.active >= this.concurrency) {
+        await new Promise((resolve) => this.queue.push(resolve));
+      }
+      this.active += 1;
+      try {
+        await __privateMethod(this, _RateLimiter_instances, tick_fn).call(this);
+        return await fn();
+      } finally {
+        this.active -= 1;
+        const next = this.queue.shift();
+        if (next) next();
+      }
+    }
+  };
+  _RateLimiter_instances = new WeakSet();
+  tick_fn = async function() {
+    const last = this.lastRunAt || 0;
+    const wait = Math.max(0, this.delayMs - (Date.now() - last));
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    this.lastRunAt = Date.now();
+  };
+  var pageRequestLimiter = new RateLimiter({ concurrency: 5, ratePerSecond: 1 });
   async function getFavoritesCount(uid) {
     try {
       const resp = await fetch(`https://rule34.xxx/index.php?page=account&s=profile&id=${uid}`);
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const doc = new DOMParser().parseFromString(await resp.text(), "text/html");
-      const row = Array.from(doc.querySelectorAll("tr")).find((r) => r.querySelector("td strong")?.textContent.trim() === "Favorites");
-      if (!row) throw new Error("Favorites row not found");
-      const countCell = row.querySelector("td:nth-child(2), td a");
-      return parseFavoriteCount(countCell?.textContent);
+      const favLink = Array.from(doc.querySelectorAll("a")).find((a) => a.href.includes("page=favorites&s=view"));
+      if (!favLink || favLink.textContent === null) throw new Error("Favorites link not found");
+      return parseFavoriteCount(favLink.textContent);
     } catch (e) {
       console.error("Error fetching favorites count:", e);
       return null;
+    }
+  }
+  async function addFavorite(id) {
+    try {
+      const resp = await fetch(`https://rule34.xxx/public/addfav.php?id=${id}`);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const status = parseInt(await resp.text(), 10);
+      return status === 3;
+    } catch (e) {
+      console.error("Add favorite failed:", e);
+      return false;
     }
   }
   function getRetryDelay(retryCount) {
@@ -313,7 +371,7 @@
   async function fetchFavoritesPage(page, retryCount = 0) {
     const url = `https://rule34.xxx/index.php?page=favorites&s=view&id=${state.userId}&pid=${page * 50}`;
     try {
-      const response = await fetch(url);
+      const response = await pageRequestLimiter.run(() => fetch(url));
       if (response.status === 429 || response.status === 503) {
         if (retryCount >= MAX_RETRIES) {
           console.error(`Page ${page}: max retries`);
@@ -431,6 +489,27 @@
     retryBtn.onclick = () => {
       retryFailedPages();
     };
+    const undoBtn = document.createElement("button");
+    undoBtn.textContent = "Undo";
+    undoBtn.style.color = "white";
+    undoBtn.style.backgroundColor = "#2e7d32";
+    undoBtn.style.marginRight = "10px";
+    undoBtn.style.padding = "5px 10px";
+    undoBtn.style.border = "1px solid #ccc";
+    undoBtn.style.borderRadius = "3px";
+    undoBtn.style.cursor = "pointer";
+    undoBtn.style.fontSize = "30px";
+    undoBtn.style.display = "none";
+    undoBtn.onmouseover = () => {
+      undoBtn.style.backgroundColor = "#1b5e20";
+    };
+    undoBtn.onmouseout = () => {
+      undoBtn.style.backgroundColor = "#2e7d32";
+    };
+    state.undoButton = undoBtn;
+    undoBtn.onclick = () => {
+      undoLastRemoved();
+    };
     const progress = document.createElement("span");
     progress.id = "progress";
     progress.style.marginLeft = "0px";
@@ -438,6 +517,7 @@
     inputContainer.appendChild(sortContainer);
     inputContainer.appendChild(searchBtn);
     inputContainer.appendChild(retryBtn);
+    inputContainer.appendChild(undoBtn);
     inputContainer.appendChild(progress);
     header.insertBefore(inputContainer, navbar.nextSibling);
   }
@@ -490,6 +570,8 @@
             removeFromAdditionalQueue(post.id);
             addToRemovalQueue(post.id);
             outerSpan.remove();
+            state.lastRemoved = post;
+            if (state.undoButton) state.undoButton.style.display = "inline-block";
           } catch (e) {
             console.error("Remove failed:", e);
           }
@@ -515,6 +597,23 @@
     });
     observer.observe(sentinel);
     renderChunk();
+  }
+  async function undoLastRemoved() {
+    const post = state.lastRemoved;
+    if (!post) return;
+    const ok = await addFavorite(post.id);
+    if (!ok) {
+      console.error("Undo failed: Server-Add fehlgeschlagen");
+      return;
+    }
+    removeFromRemovalQueue(post.id);
+    state.lastRemoved = null;
+    if (state.undoButton) state.undoButton.style.display = "none";
+    if (!state.resultIds.has(post.id)) {
+      state.resultIds.add(post.id);
+      state.results.unshift(post);
+    }
+    renderResultsToGalleryChunked(state.results);
   }
 
   // src/highlight.js
@@ -696,8 +795,6 @@
     if (failedPages.length === 0) return;
     setScanInProgress(true);
     displayScanStatus(`retrying ${failedPages.length} page(s)...`);
-    const FETCH_DELAY = 1e3;
-    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     let done = 0;
     for (const page of failedPages) {
       try {
@@ -713,7 +810,6 @@
       }
       done++;
       displayScanStatus(`retrying: ${done} / ${failedPages.length}`);
-      await sleep(FETCH_DELAY);
     }
     state.scanIncomplete = state.failedScanPages.size > 0;
     sortScanResultsByPage();
@@ -759,15 +855,10 @@
   }
   async function pagedFetch({ startPage = 0, maxPages = Infinity, statusSuffix = "" } = {}) {
     const totalPages = Math.min(maxPages, Math.ceil((Number(state.actualFavCount) || 0) / 50));
-    const FETCH_DELAY = 1e3;
-    const POLL_DELAY = 200;
-    const MAX_IN_FLIGHT = 5;
-    const inFlight = /* @__PURE__ */ new Set();
-    let nextPage = Math.max(0, startPage);
-    let allFetched = nextPage >= totalPages;
-    let loadedCount = nextPage;
-    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-    async function fetchPage(page) {
+    let loadedCount = Math.max(0, startPage);
+    const pages = [];
+    for (let page = Math.max(0, startPage); page < totalPages; page++) pages.push(page);
+    await Promise.all(pages.map(async (page) => {
       try {
         const doc = await fetchFavoritesPage(page);
         if (!doc) {
@@ -779,21 +870,8 @@
         displayScanStatus(`scanning: ${loadedCount} / ${totalPages}${statusSuffix}`);
       } catch (err) {
         markScanIncomplete(page, err);
-      } finally {
-        inFlight.delete(page);
       }
-    }
-    while (!allFetched || inFlight.size > 0) {
-      if (inFlight.size < MAX_IN_FLIGHT && nextPage < totalPages) {
-        const pageToFetch = nextPage++;
-        if (nextPage >= totalPages) allFetched = true;
-        inFlight.add(pageToFetch);
-        fetchPage(pageToFetch);
-        await sleep(FETCH_DELAY);
-        continue;
-      }
-      await sleep(POLL_DELAY);
-    }
+    }));
     return totalPages;
   }
   async function searchAllPages(startPage = 0) {

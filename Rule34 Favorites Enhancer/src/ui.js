@@ -1,6 +1,7 @@
 // ui.js – Header-UI, Status-Anzeige und Chunked-Gallery-Renderer.
 import { state } from './core.js';
-import { idbGet, removeFromAdditionalQueue, addToRemovalQueue } from './storage.js';
+import { idbGet, removeFromAdditionalQueue, addToRemovalQueue, removeFromRemovalQueue } from './storage.js';
+import { addFavorite } from './api.js';
 import { scan, retryFailedPages } from './scan.js';
 
 export function displayScanStatus(text) {
@@ -100,6 +101,24 @@ export function createHeaderUI() {
   state.retryButton     = retryBtn;
   retryBtn.onclick      = () => { retryFailedPages(); };
 
+  // Undo Button – erscheint nur nach einem fetch-Remove, stellt den
+  // entfernten Post per Server-Add (addfav.php) wieder her.
+  const undoBtn = document.createElement('button');
+  undoBtn.textContent           = 'Undo';
+  undoBtn.style.color           = 'white';
+  undoBtn.style.backgroundColor = '#2e7d32';
+  undoBtn.style.marginRight     = '10px';
+  undoBtn.style.padding         = '5px 10px';
+  undoBtn.style.border          = '1px solid #ccc';
+  undoBtn.style.borderRadius    = '3px';
+  undoBtn.style.cursor          = 'pointer';
+  undoBtn.style.fontSize        = '30px';
+  undoBtn.style.display         = 'none';
+  undoBtn.onmouseover = () => { undoBtn.style.backgroundColor = '#1b5e20'; };
+  undoBtn.onmouseout  = () => { undoBtn.style.backgroundColor = '#2e7d32'; };
+  state.undoButton      = undoBtn;
+  undoBtn.onclick       = () => { undoLastRemoved(); };
+
   // #progress span
   const progress = document.createElement('span');
   progress.id               = 'progress';
@@ -109,6 +128,7 @@ export function createHeaderUI() {
   inputContainer.appendChild(sortContainer);
   inputContainer.appendChild(searchBtn);
   inputContainer.appendChild(retryBtn);
+  inputContainer.appendChild(undoBtn);
   inputContainer.appendChild(progress);
 
   // In Header einfügen – identisch zum Original
@@ -175,6 +195,9 @@ export function renderResultsToGalleryChunked(items = state.results, batchSize =
           removeFromAdditionalQueue(post.id);
           addToRemovalQueue(post.id);
           outerSpan.remove();
+          // Post für Undo merken (Server-Add möglich – verifizierter Endpoint)
+          state.lastRemoved = post;
+          if (state.undoButton) state.undoButton.style.display = 'inline-block';
         } catch (e) {
           console.error('Remove failed:', e);
         }
@@ -201,4 +224,25 @@ export function renderResultsToGalleryChunked(items = state.results, batchSize =
   });
   observer.observe(sentinel);
   renderChunk();
+}
+
+// Stellt den zuletzt entfernten Post wieder her: Server-Add via addfav.php,
+// Removal-Queue bereinigen und den Post in die Galerie zurückholen.
+async function undoLastRemoved() {
+  const post = state.lastRemoved;
+  if (!post) return;
+  const ok = await addFavorite(post.id);
+  if (!ok) {
+    console.error('Undo failed: Server-Add fehlgeschlagen');
+    return;
+  }
+  removeFromRemovalQueue(post.id);
+  state.lastRemoved = null;
+  if (state.undoButton) state.undoButton.style.display = 'none';
+  // Post wieder in die Ergebnisliste aufnehmen und Galerie aktualisieren
+  if (!state.resultIds.has(post.id)) {
+    state.resultIds.add(post.id);
+    state.results.unshift(post);
+  }
+  renderResultsToGalleryChunked(state.results);
 }

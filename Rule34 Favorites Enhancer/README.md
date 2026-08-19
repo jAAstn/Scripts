@@ -18,7 +18,10 @@
 - **Sortierung** – Score (absteigend) und Random direkt über Header-Buttons.
 - **Galerie-Renderer** – Ergebnisse werden chunked/lazy in die bestehende
   rule34-Gallery gerendert; „Remove“-Link entfernt Posts per `fetch` ohne
-  Seiten-Reload (inkl. Cache-Bereinigung).
+  Seiten-Reload (inkl. Cache-Bereinigung), danach erscheint ein **„Undo“**-Button,
+  der den Post per Server-Add (`addfav.php`) wirklich wiederherstellt.
+- **Netzwerk-Freundlichkeit** – alle Seiten-Fetches laufen durch einen zentralen
+  `RateLimiter` (5 parallel, 1 Request/Sekunde) statt fixer Delays.
 - **Tab-Wechsel-Erkennung** – bei Rückkehr wird geprüft, ob neue Favoriten existieren.
 
 ## 🔨 Build / Entwicklung
