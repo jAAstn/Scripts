@@ -5,6 +5,7 @@
   "main": "Rule34 Favorites Enhancer.js",
   "scripts": {
     "build": "node build.js",
+    "test:parser": "node test/parser.test.mjs",
     "test:smoke": "node --no-experimental-webstorage tools/smoke-test.js",
     "test:imports": "node tools/check-imports.mjs"
   },

@@ -10,6 +10,7 @@
 // @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAABOAACBEBD/UVH///9FPR7/AAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC
 // @tag          Eigene Scripts
 // @grant        unsafeWindow
+// @run-at       document-idle
 // @noframes
 // ==/UserScript==
 
@@ -59,6 +60,7 @@
     scanIncomplete: false,
     failedScanPages: /* @__PURE__ */ new Set(),
     searchButton: null,
+    retryButton: null,
     favCountOnLastUpdate: void 0,
     indexedDbImagesPromise: null
   };
@@ -408,12 +410,34 @@
     searchBtn.onclick = () => {
       scan();
     };
+    const retryBtn = document.createElement("button");
+    retryBtn.textContent = "Retry";
+    retryBtn.style.color = "white";
+    retryBtn.style.backgroundColor = "#d08a2c";
+    retryBtn.style.marginRight = "10px";
+    retryBtn.style.padding = "5px 10px";
+    retryBtn.style.border = "1px solid #ccc";
+    retryBtn.style.borderRadius = "3px";
+    retryBtn.style.cursor = "pointer";
+    retryBtn.style.fontSize = "30px";
+    retryBtn.style.display = "none";
+    retryBtn.onmouseover = () => {
+      retryBtn.style.backgroundColor = "#b5741f";
+    };
+    retryBtn.onmouseout = () => {
+      retryBtn.style.backgroundColor = "#d08a2c";
+    };
+    state.retryButton = retryBtn;
+    retryBtn.onclick = () => {
+      retryFailedPages();
+    };
     const progress = document.createElement("span");
     progress.id = "progress";
     progress.style.marginLeft = "0px";
     progress.style.fontSize = "25px";
     inputContainer.appendChild(sortContainer);
     inputContainer.appendChild(searchBtn);
+    inputContainer.appendChild(retryBtn);
     inputContainer.appendChild(progress);
     header.insertBefore(inputContainer, navbar.nextSibling);
   }
@@ -459,8 +483,16 @@
         thumb.appendChild(a);
         const remove = document.createElement("a");
         remove.href = "#";
-        remove.onclick = function() {
-          document.location = `index.php?page=favorites&s=delete&id=${post.id}&return`;
+        remove.onclick = async function() {
+          try {
+            const resp = await fetch(`index.php?page=favorites&s=delete&id=${post.id}&return`);
+            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+            removeFromAdditionalQueue(post.id);
+            addToRemovalQueue(post.id);
+            outerSpan.remove();
+          } catch (e) {
+            console.error("Remove failed:", e);
+          }
           return false;
         };
         const removeText = document.createElement("b");
@@ -513,11 +545,9 @@
     root.querySelectorAll("div.image-list span.thumb img").forEach(processImg);
   }
   function addImageBorderById(id) {
-    const span = document.getElementById(`s${id}`);
-    if (span) {
-      const img = span.querySelector("img");
-      if (img) markImage(img);
-    }
+    const el = document.getElementById(`s${id}`) || document.getElementById(`p${id}`);
+    const img = el?.querySelector("img");
+    if (img) markImage(img);
   }
   function syncAdditionalSet() {
     additionalSet = new Set(getAdditionalQueue());
@@ -598,7 +628,6 @@
           state.allImages.push(image);
         }
       }
-      const tags = image.title || "";
       const imageId = getImageId(image);
       if (!imageId) return;
       if (loadedImgs) {
@@ -607,8 +636,7 @@
           src: image.src,
           id: imageId,
           score: image.score,
-          page: pageNumber,
-          video: (image.title || "").trim().split(/\s+/).includes("video")
+          page: pageNumber
         };
         if (!state.resultIds.has(post.id)) {
           state.resultIds.add(post.id);
@@ -620,8 +648,7 @@
           src: image.src,
           id: imageId,
           score: image.score,
-          page: pageNumber,
-          video: tags.trim().split(/\s+/).includes("video")
+          page: pageNumber
         };
         if (!state.resultIds.has(post.id)) {
           state.resultIds.add(post.id);
@@ -651,11 +678,47 @@
   function resetScanStatus() {
     state.scanIncomplete = false;
     state.failedScanPages = /* @__PURE__ */ new Set();
+    updateRetryButtonVisibility();
   }
   function markScanIncomplete(page, error) {
     state.scanIncomplete = true;
     state.failedScanPages.add(page);
     console.error(`Scan page ${page} incomplete:`, error || "page could not be loaded");
+  }
+  function updateRetryButtonVisibility() {
+    if (state.retryButton) {
+      state.retryButton.style.display = state.scanIncomplete && state.failedScanPages.size > 0 ? "inline-block" : "none";
+    }
+  }
+  async function retryFailedPages() {
+    if (state.scanInProgress) return;
+    const failedPages = [...state.failedScanPages];
+    if (failedPages.length === 0) return;
+    setScanInProgress(true);
+    displayScanStatus(`retrying ${failedPages.length} page(s)...`);
+    const FETCH_DELAY = 1e3;
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    let done = 0;
+    for (const page of failedPages) {
+      try {
+        const doc = await fetchFavoritesPage(page);
+        if (!doc) {
+          markScanIncomplete(page);
+        } else {
+          extractImagesAndTags(doc, void 0, page);
+          state.failedScanPages.delete(page);
+        }
+      } catch (err) {
+        markScanIncomplete(page, err);
+      }
+      done++;
+      displayScanStatus(`retrying: ${done} / ${failedPages.length}`);
+      await sleep(FETCH_DELAY);
+    }
+    state.scanIncomplete = state.failedScanPages.size > 0;
+    sortScanResultsByPage();
+    await finishScanAndDisplay();
+    setScanInProgress(false);
   }
   async function scan() {
     if (state.scanInProgress) return;
@@ -684,6 +747,7 @@
       displayScanStatus("scan failed");
       console.error("Scan failed:", e);
     } finally {
+      updateRetryButtonVisibility();
       setScanInProgress(false);
     }
   }
@@ -693,15 +757,8 @@
     extractImagesAndTags(false, state.loadedImages);
     await finishScanAndDisplay();
   }
-  async function searchAllPages(startPage = 0) {
-    if (startPage === 0) {
-      state.allImages = [];
-      state.allImageIds = /* @__PURE__ */ new Set();
-      state.results = [];
-      state.resultIds = /* @__PURE__ */ new Set();
-      state.appendLoadedSave = false;
-    }
-    const totalPages = Math.ceil((Number(state.actualFavCount) || 0) / 50);
+  async function pagedFetch({ startPage = 0, maxPages = Infinity, statusSuffix = "" } = {}) {
+    const totalPages = Math.min(maxPages, Math.ceil((Number(state.actualFavCount) || 0) / 50));
     const FETCH_DELAY = 1e3;
     const POLL_DELAY = 200;
     const MAX_IN_FLIGHT = 5;
@@ -719,7 +776,7 @@
         }
         extractImagesAndTags(doc, void 0, page);
         if (state.images && state.images.length > 0) loadedCount++;
-        displayScanStatus(`scanning: ${loadedCount} / ${totalPages}  (full)`);
+        displayScanStatus(`scanning: ${loadedCount} / ${totalPages}${statusSuffix}`);
       } catch (err) {
         markScanIncomplete(page, err);
       } finally {
@@ -737,6 +794,17 @@
       }
       await sleep(POLL_DELAY);
     }
+    return totalPages;
+  }
+  async function searchAllPages(startPage = 0) {
+    if (startPage === 0) {
+      state.allImages = [];
+      state.allImageIds = /* @__PURE__ */ new Set();
+      state.results = [];
+      state.resultIds = /* @__PURE__ */ new Set();
+      state.appendLoadedSave = false;
+    }
+    await pagedFetch({ startPage, statusSuffix: "  (full)" });
     sortScanResultsByPage();
     await finishScanAndDisplay();
   }
@@ -745,42 +813,7 @@
     state.results = [];
     state.allImageIds = /* @__PURE__ */ new Set();
     state.resultIds = /* @__PURE__ */ new Set();
-    const totalPages = Math.min(10, Math.ceil((Number(state.actualFavCount) || 0) / 50));
-    const FETCH_DELAY = 1e3;
-    const POLL_DELAY = 200;
-    const MAX_IN_FLIGHT = 5;
-    const inFlight = /* @__PURE__ */ new Set();
-    let nextPage = 0;
-    let allFetched = totalPages === 0;
-    let loadedCount = 0;
-    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-    async function fetchPage(page) {
-      try {
-        const doc = await fetchFavoritesPage(page);
-        if (!doc) {
-          markScanIncomplete(page);
-          return;
-        }
-        extractImagesAndTags(doc, void 0, page);
-        if (state.images && state.images.length > 0) loadedCount++;
-        displayScanStatus(`scanning: ${loadedCount} / ${totalPages}`);
-      } catch (err) {
-        markScanIncomplete(page, err);
-      } finally {
-        inFlight.delete(page);
-      }
-    }
-    while (!allFetched || inFlight.size > 0) {
-      if (inFlight.size < MAX_IN_FLIGHT && nextPage < totalPages) {
-        const pageToFetch = nextPage++;
-        if (nextPage >= totalPages) allFetched = true;
-        inFlight.add(pageToFetch);
-        fetchPage(pageToFetch);
-        await sleep(FETCH_DELAY);
-        continue;
-      }
-      await sleep(POLL_DELAY);
-    }
+    const totalPages = await pagedFetch({ maxPages: 10 });
     sortScanResultsByPage();
     const lastResultId = state.lastImageId;
     const indexToDelete = state.loadedImages.findIndex((item) => getPostIdFromLink(item.link) === lastResultId);
@@ -810,6 +843,7 @@
     } else if (state.scanIncomplete) {
       displayScanStatus(`scan incomplete (${state.failedScanPages.size} page(s) failed)`);
     }
+    updateRetryButtonVisibility();
     renderResultsToGalleryChunked(state.results);
   }
   async function fastCheckForScanIsNeeded() {

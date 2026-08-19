@@ -49,11 +49,11 @@ function processThumbBatch(root = document) {
   root.querySelectorAll('div.image-list span.thumb img').forEach(processImg);
 }
 function addImageBorderById(id) {
-  const span = document.getElementById(`s${id}`);
-  if (span) {
-    const img = span.querySelector('img');
-    if (img) markImage(img);
-  }
+  // Original-rule34-Galerie nutzt <span id="s{id}">, die eigene Chunked-
+  // Galerie (ui.js) rendert <a id="p{id}"> – beide Formate finden.
+  const el = document.getElementById(`s${id}`) || document.getElementById(`p${id}`);
+  const img = el?.querySelector('img');
+  if (img) markImage(img);
 }
 
 // Live-Update bei Tab-Wechsel: additionalQueue ist normalerweise winzig

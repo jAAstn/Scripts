@@ -37,8 +37,6 @@ export function extractImagesAndTags(doc, loadedImgs, pageNumber = null) {
       }
     }
 
-    const tags = image.title || '';
-
     const imageId = getImageId(image);
     if (!imageId) return;
 
@@ -48,8 +46,7 @@ export function extractImagesAndTags(doc, loadedImgs, pageNumber = null) {
         src:   image.src,
         id:    imageId,
         score: image.score,
-        page:  pageNumber,
-        video: (image.title || '').trim().split(/\s+/).includes('video')
+        page:  pageNumber
       };
       if (!state.resultIds.has(post.id)) {
         state.resultIds.add(post.id);
@@ -61,8 +58,7 @@ export function extractImagesAndTags(doc, loadedImgs, pageNumber = null) {
         src:   image.src,
         id:    imageId,
         score: image.score,
-        page:  pageNumber,
-        video: tags.trim().split(/\s+/).includes('video')
+        page:  pageNumber
       };
       if (!state.resultIds.has(post.id)) {
         state.resultIds.add(post.id);
@@ -95,11 +91,55 @@ export function setScanInProgress(value) {
 export function resetScanStatus() {
   state.scanIncomplete = false;
   state.failedScanPages = new Set();
+  updateRetryButtonVisibility();
 }
 export function markScanIncomplete(page, error) {
   state.scanIncomplete = true;
   state.failedScanPages.add(page);
   console.error(`Scan page ${page} incomplete:`, error || 'page could not be loaded');
+}
+function updateRetryButtonVisibility() {
+  if (state.retryButton) {
+    state.retryButton.style.display =
+      (state.scanIncomplete && state.failedScanPages.size > 0) ? 'inline-block' : 'none';
+  }
+}
+
+// Lädt nur die fehlgeschlagenen Scan-Seiten erneut nach (statt den ganzen
+// Scan neu zu starten) und merged die Ergebnisse in die bestehende Galerie.
+export async function retryFailedPages() {
+  if (state.scanInProgress) return;
+  const failedPages = [...state.failedScanPages];
+  if (failedPages.length === 0) return;
+
+  setScanInProgress(true);
+  displayScanStatus(`retrying ${failedPages.length} page(s)...`);
+  const FETCH_DELAY = 1000;
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+  let done = 0;
+  for (const page of failedPages) {
+    try {
+      const doc = await fetchFavoritesPage(page);
+      if (!doc) {
+        markScanIncomplete(page); // bleibt fehlgeschlagen
+      } else {
+        extractImagesAndTags(doc, undefined, page);
+        state.failedScanPages.delete(page);
+      }
+    } catch (err) {
+      markScanIncomplete(page, err);
+    }
+    done++;
+    displayScanStatus(`retrying: ${done} / ${failedPages.length}`);
+    await sleep(FETCH_DELAY);
+  }
+
+  // Nur wenn alle Seiten erfolgreich waren, gilt der Scan als vollständig.
+  state.scanIncomplete = state.failedScanPages.size > 0;
+  sortScanResultsByPage();
+  await finishScanAndDisplay();
+  setScanInProgress(false);
 }
 export async function scan() {
   if (state.scanInProgress) return;
@@ -131,6 +171,7 @@ export async function scan() {
     displayScanStatus('scan failed');
     console.error('Scan failed:', e);
   } finally {
+    updateRetryButtonVisibility();
     setScanInProgress(false);
   }
 }
@@ -140,15 +181,10 @@ async function loadAllPages() {
   extractImagesAndTags(false, state.loadedImages);
   await finishScanAndDisplay();
 }
-async function searchAllPages(startPage = 0) {
-  if (startPage === 0) {
-    state.allImages = [];
-    state.allImageIds = new Set();
-    state.results = [];
-    state.resultIds = new Set();
-    state.appendLoadedSave = false;
-  }
-  const totalPages    = Math.ceil((Number(state.actualFavCount) || 0) / 50);
+// Gemeinsame Fetch-Schleife für Voll- und Teil-Scan (identische
+// In-Flight-/Delay-/Status-Logik in beiden Modi). Liefert totalPages zurück.
+async function pagedFetch({ startPage = 0, maxPages = Infinity, statusSuffix = '' } = {}) {
+  const totalPages    = Math.min(maxPages, Math.ceil((Number(state.actualFavCount) || 0) / 50));
   const FETCH_DELAY   = 1000;
   const POLL_DELAY    = 200;
   const MAX_IN_FLIGHT = 5;
@@ -168,7 +204,7 @@ async function searchAllPages(startPage = 0) {
       }
       extractImagesAndTags(doc, undefined, page);
       if (state.images && state.images.length > 0) loadedCount++;
-      displayScanStatus(`scanning: ${loadedCount} / ${totalPages}  (full)`);
+      displayScanStatus(`scanning: ${loadedCount} / ${totalPages}${statusSuffix}`);
     } catch (err) {
       markScanIncomplete(page, err);
     } finally {
@@ -187,7 +223,17 @@ async function searchAllPages(startPage = 0) {
     }
     await sleep(POLL_DELAY);
   }
-
+  return totalPages;
+}
+async function searchAllPages(startPage = 0) {
+  if (startPage === 0) {
+    state.allImages = [];
+    state.allImageIds = new Set();
+    state.results = [];
+    state.resultIds = new Set();
+    state.appendLoadedSave = false;
+  }
+  await pagedFetch({ startPage, statusSuffix: '  (full)' });
   sortScanResultsByPage();
   await finishScanAndDisplay();
 }
@@ -196,44 +242,7 @@ async function searchNewPages() {
   state.results = [];
   state.allImageIds = new Set();
   state.resultIds = new Set();
-  const totalPages    = Math.min(10, Math.ceil((Number(state.actualFavCount) || 0) / 50));
-  const FETCH_DELAY   = 1000;
-  const POLL_DELAY    = 200;
-  const MAX_IN_FLIGHT = 5;
-  const inFlight  = new Set();
-  let nextPage    = 0;
-  let allFetched  = totalPages === 0;
-  let loadedCount = 0;
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
-
-  async function fetchPage(page) {
-    try {
-      const doc = await fetchFavoritesPage(page);
-      if (!doc) {
-        markScanIncomplete(page);
-        return;
-      }
-      extractImagesAndTags(doc, undefined, page);
-      if (state.images && state.images.length > 0) loadedCount++;
-      displayScanStatus(`scanning: ${loadedCount} / ${totalPages}`);
-    } catch (err) {
-      markScanIncomplete(page, err);
-    } finally {
-      inFlight.delete(page);
-    }
-  }
-  while (!allFetched || inFlight.size > 0) {
-    if (inFlight.size < MAX_IN_FLIGHT && nextPage < totalPages) {
-      const pageToFetch = nextPage++;
-      if (nextPage >= totalPages) allFetched = true;
-      inFlight.add(pageToFetch);
-      fetchPage(pageToFetch);
-      await sleep(FETCH_DELAY);
-      continue;
-    }
-    await sleep(POLL_DELAY);
-  }
-
+  const totalPages = await pagedFetch({ maxPages: 10 });
   sortScanResultsByPage();
   const lastResultId = state.lastImageId;
   const indexToDelete = state.loadedImages.findIndex(item => getPostIdFromLink(item.link) === lastResultId);
@@ -267,6 +276,7 @@ async function finishScanAndDisplay() {
   } else if (state.scanIncomplete) {
     displayScanStatus(`scan incomplete (${state.failedScanPages.size} page(s) failed)`);
   }
+  updateRetryButtonVisibility();
   renderResultsToGalleryChunked(state.results);
 }
 

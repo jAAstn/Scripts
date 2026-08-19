@@ -1,7 +1,7 @@
 // ui.js – Header-UI, Status-Anzeige und Chunked-Gallery-Renderer.
 import { state } from './core.js';
-import { idbGet } from './storage.js';
-import { scan } from './scan.js';
+import { idbGet, removeFromAdditionalQueue, addToRemovalQueue } from './storage.js';
+import { scan, retryFailedPages } from './scan.js';
 
 export function displayScanStatus(text) {
   const el = document.getElementById('progress');
@@ -82,6 +82,24 @@ export function createHeaderUI() {
   state.searchButton    = searchBtn;
   searchBtn.onclick     = () => { scan(); };
 
+  // Retry Button – nur sichtbar, wenn Seiten fehlgeschlagen sind
+  // (Sichtbarkeit steuert scan.js via updateRetryButtonVisibility).
+  const retryBtn = document.createElement('button');
+  retryBtn.textContent           = 'Retry';
+  retryBtn.style.color           = 'white';
+  retryBtn.style.backgroundColor = '#d08a2c';
+  retryBtn.style.marginRight     = '10px';
+  retryBtn.style.padding         = '5px 10px';
+  retryBtn.style.border          = '1px solid #ccc';
+  retryBtn.style.borderRadius    = '3px';
+  retryBtn.style.cursor          = 'pointer';
+  retryBtn.style.fontSize        = '30px';
+  retryBtn.style.display         = 'none';
+  retryBtn.onmouseover = () => { retryBtn.style.backgroundColor = '#b5741f'; };
+  retryBtn.onmouseout  = () => { retryBtn.style.backgroundColor = '#d08a2c'; };
+  state.retryButton     = retryBtn;
+  retryBtn.onclick      = () => { retryFailedPages(); };
+
   // #progress span
   const progress = document.createElement('span');
   progress.id               = 'progress';
@@ -90,6 +108,7 @@ export function createHeaderUI() {
 
   inputContainer.appendChild(sortContainer);
   inputContainer.appendChild(searchBtn);
+  inputContainer.appendChild(retryBtn);
   inputContainer.appendChild(progress);
 
   // In Header einfügen – identisch zum Original
@@ -146,8 +165,19 @@ export function renderResultsToGalleryChunked(items = state.results, batchSize =
 
       const remove = document.createElement('a');
       remove.href    = '#';
-      remove.onclick = function () {
-        document.location = `index.php?page=favorites&s=delete&id=${post.id}&return`;
+      remove.onclick = async function () {
+        // Remove per fetch ohne Seiten-Reload: Post direkt aus der Galerie
+        // entfernen und Removal-Queue pflegen, damit er auch aus dem Cache
+        // (IndexedDB) verschwindet.
+        try {
+          const resp = await fetch(`index.php?page=favorites&s=delete&id=${post.id}&return`);
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          removeFromAdditionalQueue(post.id);
+          addToRemovalQueue(post.id);
+          outerSpan.remove();
+        } catch (e) {
+          console.error('Remove failed:', e);
+        }
         return false;
       };
       const removeText = document.createElement('b');
