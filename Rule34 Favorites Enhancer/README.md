@@ -13,10 +13,12 @@
   localStorage) und live markiert.
 - **Favoriten-Scan** – der „Search“-Button lädt alle Favoriten-Seiten eines Nutzers
   (parallel, mit Retry/Backoff bei Rate-Limits) und speichert sie in einem
-  IndexedDB-Cache.
+  IndexedDB-Cache. Schlägt eine Seite fehl, erscheint ein **„Retry“-Button**, der
+  nur genau diese Seiten nachlädt (kein kompletter Neu-Scan).
 - **Sortierung** – Score (absteigend) und Random direkt über Header-Buttons.
 - **Galerie-Renderer** – Ergebnisse werden chunked/lazy in die bestehende
-  rule34-Gallery gerendert, inkl. „Remove“-Link pro Post.
+  rule34-Gallery gerendert; „Remove“-Link entfernt Posts per `fetch` ohne
+  Seiten-Reload (inkl. Cache-Bereinigung).
 - **Tab-Wechsel-Erkennung** – bei Rückkehr wird geprüft, ob neue Favoriten existieren.
 
 ## 🔨 Build / Entwicklung
@@ -29,8 +31,9 @@ npm install          # einmalig – holt esbuild (Dev-Dependency)
 npm run build              # überschreibt Rule34 Favorites Enhancer.js und erhöht danach
                            # automatisch die Minor-Version (v4.16 → v4.17 → …)
 npm run build -- --no-bump # baut, ohne die Version zu erhöhen (lokales Testen)
-npm run test:smoke   # Mock-Browser-Test: Bundle vs. Git-Stand
-npm run test:imports # prüft, ob alle Module-Imports vollständig sind
+npm run test:parser   # 39 Unit-Tests für die pure Helfer (core.js)
+npm run test:smoke    # Mock-Browser-Test: Bundle vs. Git-Stand
+npm run test:imports  # prüft, ob alle Module-Imports vollständig sind
 ```
 
 - **Quelle der Wahrheit:** `src/` – `Rule34 Favorites Enhancer.js` ist die gebaute,
@@ -72,6 +75,5 @@ npm run test:imports # prüft, ob alle Module-Imports vollständig sind
 - **Kein Duplicate-Guard:** Anders als beim Combined Script hat dieses Script keinen
   Doppel-Ausführungs-Guard im Header. Falls eine alte Version separat installiert
   ist, alte Installation entfernen.
-- **`@icon`:** Der Daten-URI ist als `image/webp` deklariert, enthält aber PNG-Bytes
-  (`iVBORw0KGgo…`). Funktioniert in der Praxis, ist aber inkonsistent – bei Gelegenheit
-  auf `image/png` korrigieren.
+- **`@icon`:** PNG-Daten-URI (`data:image/png;base64,iVBORw0KGgo…`), konsistent mit
+  dem Banner in `build.js`.

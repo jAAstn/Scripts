@@ -28,6 +28,48 @@
 
 ---
 
+## v4.17 – Retry für fehlgeschlagene Seiten + Parser-Tests
+
+**Ziel:** Scan-Fehlertoleranz verbessern (nur fehlgeschlagene Seiten nachladen statt
+komplett neu zu scannen) und die pure Logik mit Unit-Tests absichern.
+
+**Retry-Button:**
+- Neuer „Retry“-Button im Header (orange) – erscheint nur, wenn beim Scan Seiten
+  fehlgeschlagen sind (`scan incomplete (X page(s) failed)`).
+- `retryFailedPages()` lädt ausschließlich `state.failedScanPages` erneut nach
+  (mit 1s Delay) und merged die Ergebnisse in die bestehende Galerie – kein
+  kompletter Neu-Scan. Nur wenn alle Seiten erfolgreich sind, gilt der Scan als
+  vollständig (Cache wird gespeichert).
+- Sichtbarkeit steuert `updateRetryButtonVisibility()` (scan.js); der Button wird
+  beim nächsten regulären Scan automatisch ausgeblendet.
+
+**Parser-Tests (Entwicklungs-Infrastruktur):**
+- Neu: `test/parser.test.mjs` – 39 Unit-Tests für alle pure Helfer aus `core.js`
+  (PageType-Erkennung, `getIdFromUrl`, `getPostIdFromLink`, `getImageId`,
+  `getThumbImgId`, `parseStoredJson`, `parseFavoriteCount`, `normalizeCacheImages`).
+- Neues npm-Script `test:parser` (analog zum Combined Script).
+
+**Weitere Fixes dieser Runde:**
+- **Highlight-Bug:** `addImageBorderById` findet jetzt beide ID-Formate
+  (`<span id="s{id}">` der Original-Galerie und `<a id="p{id}">` der eigenen
+  Chunked-Galerie) – neu favorisierte Posts werden auch nach einem Scan markiert.
+- **Scan-Dedup:** `searchAllPages`/`searchNewPages` nutzen jetzt die gemeinsame
+  `pagedFetch()`-Helfer (identische In-Flight-/Delay-/Status-Logik, ~40 Zeilen
+  weniger Duplikat).
+- **Remove ohne Reload:** der „Remove“-Link entfernt Posts per `fetch` direkt aus
+  der Galerie (kein Seiten-Reload) und pflegt Removal/Additional-Queues, damit
+  der Post auch aus dem IndexedDB-Cache verschwindet.
+- **Video-Code entfernt:** das ungenutzte `video`-Flag aus `extractImagesAndTags`
+  gelöscht (inkl. der dafür nötigen `tags`-Variable) – Cache bleibt bei
+  `src/link/id/score`.
+- **`@run-at document-idle`** explizit im Header (war bereits der Manager-Default,
+  jetzt dokumentiert).
+
+**Betroffen:** Scan, Highlighting, Galerie, Header-UI; Verhalten bis auf die
+Fix-Benefits unverändert.
+
+---
+
 ## v4.16 – Toten Code entfernt + Modul-Split
 
 **Ziel:** ~23 % toten Code entfernen (ohne Verhaltensänderung) und die Einzeldatei
