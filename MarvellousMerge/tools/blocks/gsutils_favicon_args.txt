@@ -1,0 +1,11 @@
+    var args = `#ttl=${encodedTitle}&pos=${scrollPos || '0'}`;
+    // Carry a custom (data URL) favicon through to the suspended page so a
+    // favicon injected at runtime survives suspension (mirrors ZeroRAM's
+    // "favicon=" parameter). Regular http(s) favicons are re-resolved by
+    // gsFavicon on the suspended page instead, keeping the URL short.
+    // Cap the size so a pathological multi-hundred-KB data favicon cannot
+    // bloat the URL (persisted in IndexedDB/session storage and history).
+    if (favIconUrl && favIconUrl.startsWith('data:') && favIconUrl.length < 16384) {
+      args += `&favicon=${encodeURIComponent(favIconUrl)}`;
+    }
+    args += `&uri=${url}`;
