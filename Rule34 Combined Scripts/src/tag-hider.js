@@ -310,7 +310,9 @@ import { TAG_CSS } from './css.js';
             if (id && cache[id]) return cache[id];
             const media = thumb.querySelector('img, video');
             if (media) {
-                const t = (media.title || '').trim();
+                // alt als Fallback, damit der Tag-Hider unabhängig von removeThumbTitles
+                // funktioniert (title wird von der Option entfernt, alt bleibt erhalten).
+                const t = (media.title || media.alt || '').trim();
                 if (t) {
                     const parsed = getTagsFromTitle(t);
                     if (parsed.length) { if (id) cache[id] = parsed; return parsed; }

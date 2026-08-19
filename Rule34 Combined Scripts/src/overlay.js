@@ -2,25 +2,17 @@
 // Hover über einen Thumbnail → die Post-Seite wird einmalig geladen, daraus
 // werden Tags + Kategorien geparst und in einem Overlay neben dem Thumbnail
 // angezeigt (per Post-ID gecacht). Klick-Aktionen auf die Tags:
-//   Linksklick   → Tag zur Suche hinzufügen
-//   Rechtsklick  → Tag als -Tag ausschließen
-//   Mittelklick  → direkt nach dem Tag suchen (Formular absenden)
+//   Linksklick   → Tag zur Suche hinzufügen (Overlay bleibt offen)
+//   Rechtsklick  → Tag als -Tag ausschließen (kein Kontextmenü, Overlay bleibt offen)
+//   Mittelklick  → Tag ins Suchfeld + Formular absenden (direkt suchen)
+// Der Uploader („by <user>") wird im Overlay-Kopf angezeigt und ist klickbar.
 // Die Kategorien kommen per Post-Seiten-Scrape (li[class*="tag-type-*"]) –
 // kein Backend nötig. Der Fetch läuft über GM.xmlHttpRequest (gmRequest), da
 // das Script im Userscript-Sandbox läuft und die API bereits granted ist.
 import { gmRequest } from './core.js';
 import { OVERLAY_CSS } from './css.js';
+import { extractSidebarTags, extractUploader, CATEGORY_COLORS, CATEGORY_ORDER } from './overlay-parser.js';
 
-const CATEGORY_COLORS = {
-    artist: '#ffa500',
-    copyright: '#b06fdb',
-    character: '#6fdb6f',
-    metadata: '#ffd700',
-    deprecated: '#ff6b6b',
-    lore: '#6cf',
-    general: '#ddd',
-};
-const CATEGORY_ORDER = ['artist', 'copyright', 'character', 'metadata', 'deprecated', 'lore', 'general'];
 const CACHE_LIMIT = 200;
 const SHOW_DELAY_MS = 250;
 const HIDE_DELAY_MS = 150;
@@ -28,7 +20,7 @@ const HIDE_DELAY_MS = 150;
 const setupThumbOverlay = () => {
     GM_addStyle(OVERLAY_CSS);
 
-    const postCache = new Map(); // postId -> [{ name, category }]
+    const postCache = new Map(); // postId -> { tags: [{name, category}], uploader: {name, url}|null }
     const inFlight = new Map();  // postId -> Promise (Fetch-Dedup)
     let overlay = null;
     let showTimer = null;
@@ -58,47 +50,41 @@ const setupThumbOverlay = () => {
         return null;
     };
 
-    // Kategorie robust aus der Klassliste lesen (unabhängig von der Klassen-Reihenfolge)
-    const categoryFromEl = (el) => {
-        if (!el) return null;
-        let cls = '';
-        try {
-            cls = (typeof el.className === 'string' ? el.className : (el.getAttribute ? el.getAttribute('class') : '')) || '';
-        } catch { /* ignore */ }
-        const m = cls.match(/tag-type-([a-z]+)/);
-        return m && CATEGORY_COLORS[m[1]] ? m[1] : null;
+    const resolveProfileUrl = (href) => {
+        try { return new URL(href, location.origin).href; } catch { return href; }
     };
 
-    // Post-Seite scrapen: Tags + Kategorien aus der Tag-Sidebar.
-    // WICHTIG (rule34-Markup): Die Sidebar enthält Kategorie-Header als
-    // <li><h6>Kategorie</h6></li> – nur <li class="tag-type-* tag"> sind echte
-    // Tags. Jedes Tag-LI hat ZWEI Anker: den "?"-Wiki-Link (erster) und den
-    // Tag-Namen (href mit page=post). Header-LIs werden ignoriert, der Name
-    // kommt aus dem page=post-Anker, die Kategorie aus der li-Klasse.
+    const makeHeader = (postId, uploader) => {
+        const header = document.createElement('div');
+        header.className = 'r34-ov-header';
+        const idSpan = document.createElement('span');
+        idSpan.className = 'r34-ov-id';
+        idSpan.textContent = '#' + postId;
+        header.appendChild(idSpan);
+        if (uploader && uploader.name) {
+            const by = document.createElement('a');
+            by.className = 'r34-ov-user';
+            by.textContent = 'by ' + uploader.name;
+            by.href = resolveProfileUrl(uploader.url);
+            by.target = '_blank';
+            by.rel = 'noopener';
+            header.appendChild(by);
+        }
+        return header;
+    };
+
+    // Post-Seite scrapen: Tags + Kategorien aus der Tag-Sidebar, Uploader aus #stats.
     const fetchPostTags = async (postId) => {
         const url = 'https://rule34.xxx/index.php?page=post&s=view&id=' + postId;
         const res = await gmRequest(url, { responseType: 'text' });
         if (res.status !== 200) throw new Error('HTTP ' + res.status);
         const html = res.response;
         if (typeof html !== 'string' || !html.length) throw new Error('Leere Antwort');
-        const dom = new DOMParser().parseFromString(html, 'text/html');
-        const lis = dom.querySelectorAll('#tag-sidebar li.tag, #tag-sidebar li[class*="tag-type"]');
-        const tags = [];
-        lis.forEach(li => {
-            const anchors = li.querySelectorAll('a');
-            let a = null;
-            for (const cand of anchors) {
-                const href = (cand.getAttribute('href') || '').toLowerCase();
-                if (href.includes('page=post')) { a = cand; break; }
-            }
-            if (!a) a = anchors[0] || null;
-            const raw = (a ? a.textContent : li.textContent) || '';
-            const name = raw.replace(/\s+/g, ' ').trim().replace(/ /g, '_');
-            if (!name || name === '?') return;
-            const category = categoryFromEl(li) || categoryFromEl(a) || 'general';
-            tags.push({ name, category });
-        });
-        return tags;
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        return {
+            tags: extractSidebarTags(doc),
+            uploader: extractUploader(doc),
+        };
     };
 
     // Fallback, falls die Post-Seite nicht geladen werden kann: Tags direkt aus
@@ -113,10 +99,7 @@ const setupThumbOverlay = () => {
 
     const renderLoading = (el, postId) => {
         el.innerHTML = '';
-        const header = document.createElement('div');
-        header.className = 'r34-ov-header';
-        header.textContent = '#' + postId;
-        el.appendChild(header);
+        el.appendChild(makeHeader(postId, null));
         const hint = document.createElement('div');
         hint.className = 'r34-ov-hint';
         hint.textContent = 'Loading tags…';
@@ -124,22 +107,16 @@ const setupThumbOverlay = () => {
     };
     const renderError = (el, postId) => {
         el.innerHTML = '';
-        const header = document.createElement('div');
-        header.className = 'r34-ov-header';
-        header.textContent = '#' + postId;
-        el.appendChild(header);
+        el.appendChild(makeHeader(postId, null));
         const hint = document.createElement('div');
         hint.className = 'r34-ov-hint';
         hint.textContent = '⚠️ Tags could not be loaded';
         el.appendChild(hint);
     };
 
-    const renderTags = (el, postId, tags) => {
+    const renderTags = (el, postId, tags, uploader) => {
         el.innerHTML = '';
-        const header = document.createElement('div');
-        header.className = 'r34-ov-header';
-        header.textContent = '#' + postId;
-        el.appendChild(header);
+        el.appendChild(makeHeader(postId, uploader));
 
         const groups = new Map();
         tags.forEach(t => {
@@ -205,22 +182,22 @@ const setupThumbOverlay = () => {
         el.style.display = 'block';
 
         const cached = postCache.get(postId);
-        if (cached && cached.length) {
-            renderTags(el, postId, cached);
+        if (cached && cached.tags && cached.tags.length) {
+            renderTags(el, postId, cached.tags, cached.uploader);
             positionOverlay(el, thumb);
             return;
         }
 
         // Sofort die Tags aus dem alt-Attribut zeigen (kein Netzwerk nötig) –
-        // der Fetch verfeinert sie danach nur noch um die Kategorien. Nur der
-        // ERSTE Aufruf pro Post rendert den Sofort-Inhalt; solange der Fetch
+        // der Fetch verfeinert sie danach nur noch um Kategorien + Uploader. Nur
+        // der ERSTE Aufruf pro Post rendert den Sofort-Inhalt; solange der Fetch
         // läuft (inFlight), bleibt der bestehende Inhalt unangetastet, damit
         // Maus-Mikrobewegungen den kategorisierten Zustand nicht überschreiben.
         const running = inFlight.get(postId);
         if (!running) {
             const instant = getTagsFromThumb(thumb);
             if (instant.length) {
-                renderTags(el, postId, instant);
+                renderTags(el, postId, instant, null);
             } else {
                 renderLoading(el, postId);
             }
@@ -229,16 +206,16 @@ const setupThumbOverlay = () => {
 
         let promise = running;
         if (!promise) {
-            promise = fetchPostTags(postId).then(tags => {
+            promise = fetchPostTags(postId).then(result => {
                 inFlight.delete(postId);
                 // Nur nicht-leere Ergebnisse cachen – sonst würde ein leerer
                 // Cache-Hit den Sofort-Inhalt später mit einem leeren Overlay
                 // überschreiben.
-                if (tags && tags.length) {
+                if (result && result.tags && result.tags.length) {
                     if (postCache.size >= CACHE_LIMIT) postCache.delete(postCache.keys().next().value);
-                    postCache.set(postId, tags);
+                    postCache.set(postId, result);
                 }
-                return tags;
+                return result;
             }).catch(err => {
                 inFlight.delete(postId);
                 console.debug('[Overlay] Tags-Fetch fehlgeschlagen:', err);
@@ -246,11 +223,11 @@ const setupThumbOverlay = () => {
             });
             inFlight.set(postId, promise);
         }
-        promise.then(tags => {
+        promise.then(result => {
             if (activePostId !== postId) return; // Maus ist inzwischen woanders
-            if (tags && tags.length) {
-                // Fetch erfolgreich: mit Kategorien-Farben neu rendern
-                renderTags(el, postId, tags);
+            if (result && result.tags && result.tags.length) {
+                // Fetch erfolgreich: mit Kategorien-Farben + Uploader neu rendern
+                renderTags(el, postId, result.tags, result.uploader);
             } else if (!getTagsFromThumb(currentThumb).length) {
                 // Weder Fetch noch alt/title-Attribut liefern Tags
                 renderError(el, postId);
@@ -278,31 +255,60 @@ const setupThumbOverlay = () => {
         showTimer = setTimeout(() => showOverlay(thumb), SHOW_DELAY_MS);
     });
 
-    // Klick auf Tags: Linksklick = add, Rechtsklick = exclude, Mittelklick = search
-    document.addEventListener('mousedown', (e) => {
+    // Suchfeld + Tag hineinlegen (Prefix '' = add, '-' = exclude). Overlay bleibt offen.
+    const appendTagToInput = (tagName, prefix = '') => {
+        const input = document.querySelector('input[name="tags"]');
+        if (!input) return null;
+        const term = prefix + tagName;
+        const current = String(input.value || '').trim();
+        input.value = current ? current + ' ' + term : term;
+        input.focus();
+        return input;
+    };
+
+    // Linksklick: Tag hinzufügen, Overlay bleibt offen
+    document.addEventListener('click', (e) => {
         if (!overlay || overlay.style.display === 'none') return;
         const tagEl = e.target && typeof e.target.closest === 'function' ? e.target.closest('.r34-ov-tag') : null;
         if (!tagEl || !tagEl.dataset.tag) return;
         e.preventDefault();
         e.stopPropagation();
-        const input = document.querySelector('input[name="tags"]');
-        if (input) {
-            const term = (e.button === 2 ? '-' : '') + tagEl.dataset.tag;
-            const current = String(input.value || '').trim();
-            input.value = current ? current + ' ' + term : term;
-            if (e.button === 1) {
-                const form = input.closest('form');
-                if (form) form.submit();
-            } else {
-                input.focus();
-            }
-        }
-        hideOverlay();
+        appendTagToInput(tagEl.dataset.tag);
     }, true);
+
+    // Mittelklick: Tag ins Suchfeld + Formular absenden (direkt suchen).
+    // auxclick feuert für Mittel-/Rechtsklick; hier nur Button 1 behandeln.
+    document.addEventListener('auxclick', (e) => {
+        if (e.button !== 1) return;
+        if (!overlay || overlay.style.display === 'none') return;
+        const tagEl = e.target && typeof e.target.closest === 'function' ? e.target.closest('.r34-ov-tag') : null;
+        if (!tagEl || !tagEl.dataset.tag) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const input = appendTagToInput(tagEl.dataset.tag);
+        if (input) {
+            const form = input.closest('form');
+            if (form) form.submit();
+        }
+    }, true);
+
+    // Rechtsklick: -Tag hinzufügen, Overlay bleibt offen, kein Kontextmenü.
     document.addEventListener('contextmenu', (e) => {
-        const target = e.target;
-        if (target && typeof target.closest === 'function' && target.closest('.r34-ov-tag')) e.preventDefault();
-    });
+        if (!overlay || overlay.style.display === 'none') return;
+        const tagEl = e.target && typeof e.target.closest === 'function' ? e.target.closest('.r34-ov-tag') : null;
+        if (!tagEl || !tagEl.dataset.tag) return;
+        e.preventDefault();
+        e.stopPropagation();
+        appendTagToInput(tagEl.dataset.tag, '-');
+    }, true);
+
+    // Autoscroll bei Mittelklick auf einen Tag unterdrücken (Action läuft über auxclick).
+    document.addEventListener('mousedown', (e) => {
+        if (e.button !== 1) return;
+        if (!overlay || overlay.style.display === 'none') return;
+        const tagEl = e.target && typeof e.target.closest === 'function' ? e.target.closest('.r34-ov-tag') : null;
+        if (tagEl) e.preventDefault();
+    }, true);
 
     window.addEventListener('scroll', hideOverlay, { passive: true });
     window.addEventListener('popstate', hideOverlay);

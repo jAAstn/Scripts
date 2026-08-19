@@ -1,17 +1,25 @@
-// src/infinite-scroll.js – Eigener Infinite-Scroll für Suchergebnis-Seiten (v5.31)
+// src/infinite-scroll.js – Eigener Infinite-Scroll für Such- und Favoriten-Seiten (v5.31+)
 // Lädt die nächste &pid=-Seite per same-origin fetch + DOMParser und hängt die
 // span.thumb-Elemente in div.image-list ein. Die bestehende runAll()-Batch-
 // Verarbeitung (init.js) übernimmt danach automatisch Tag-Hider, Blacklist,
 // Duplikat-Check, Favoriten-Marker, Lazy-Loading usw. – kein zweiter Scan nötig.
+// Seit der Erweiterung:
+//   - Preloading: die übernächste Seite wird im Hintergrund vorgeladen, sobald
+//     der Nutzer sich dem Seitenende nähert (flüssigeres Scrollen).
+//   - Favoriten-Seiten (page=favorites&s=view) werden mitgeladen; die
+//     posts[id]-Scripts aus der Antwort werden für den Tag-Hider geparst
+//     (window.__r34thFavCache), damit SmartSkip+ die neuen Thumbs filtern kann.
 // Wird die Pagetual-Erweiterung erkannt, erscheint einmal ein Hinweis, sie zu
 // deaktivieren (sonst laden beide parallel und es gibt doppelte Posts).
 import { getRoute, getPerPage } from './core.js';
+import { normalizeTag } from './parser.js';
 import { INFINITE_SCROLL_CSS } from './css.js';
 
-const THROTTLE_MS = 200;       // Scroll-Throttle
-const FETCH_DELAY_MS = 250;    // Debounce vor dem Fetch (nahe Seitenende)
-const BOTTOM_THRESHOLD = 600;  // px vor dem Seitenende auslösen
-const RATE_INTERVAL_MS = 500;  // Mindestabstand zwischen Requests
+const THROTTLE_MS = 200;        // Scroll-Throttle
+const FETCH_DELAY_MS = 250;     // Debounce vor dem Fetch (nahe Seitenende)
+const BOTTOM_THRESHOLD = 600;   // px vor dem Seitenende auslösen
+const PRELOAD_THRESHOLD = 2200; // px vor dem Seitenende: nächste Seite vorladen
+const RATE_INTERVAL_MS = 500;   // Mindestabstand zwischen Requests
 
 // Minimaler RateLimiter (1 Request gleichzeitig, Mindestabstand) – angelehnt an
 // die Favorites-Search-Gallery, damit rule34 nicht mit Requests überschüttet wird.
@@ -49,9 +57,17 @@ const setupInfiniteScroll = () => {
         currentPage: 0,
         hasMore: true,
         isLoading: false,
+        preloading: false,
+        prefetched: null,       // { page, thumbs } – vorgeladene nächste Seite
         fetchTimer: null,
         scrollCheckAt: 0,
         pagetualHinted: false,
+    };
+
+    // Scrollbar auf Such-Listen (post/s=list) UND Favoriten-Seiten (favorites/s=view)
+    const isScrollable = () => {
+        const r = getRoute();
+        return (r.page === 'post' && r.section === 'list') || r.isFavoritesView;
     };
 
     const getThumbId = (thumb) => {
@@ -68,7 +84,7 @@ const setupInfiniteScroll = () => {
         const pid = route.url.searchParams.get('pid');
         const page = (pid === null || pid === '') ? 0 : Math.max(0, Math.floor(parseInt(pid, 10) / getPerPage()));
         return {
-            isList: route.page === 'post' && route.section === 'list',
+            scrollable: isScrollable(),
             baseUrl: location.href.replace(/[?&]pid=\d+/, ''),
             page,
         };
@@ -98,6 +114,8 @@ const setupInfiniteScroll = () => {
         state.currentPage = info.page;
         state.hasMore = true;
         state.isLoading = false;
+        state.preloading = false;
+        state.prefetched = null;
         if (state.fetchTimer) { clearTimeout(state.fetchTimer); state.fetchTimer = null; }
         clearStatus();
     };
@@ -108,25 +126,74 @@ const setupInfiniteScroll = () => {
         return res.text();
     };
 
+    // posts[id]-Scripts aus der Antwort für den Tag-Hider parsen (Favoriten-Seiten).
+    // Schreibt in denselben Cache, den tag-hider.js über getThumbCache() liest
+    // (window.__r34thFavCache), damit SmartSkip+ die nachgeladenen Thumbs kennt.
+    const parseFavoritesScripts = (html) => {
+        if (!getRoute().isFavoritesView) return;
+        const cache = window.__r34thFavCache || (window.__r34thFavCache = {});
+        const re = /posts\[(\d+)\]\s*=\s*\{[^}]*['"]?tags['"]?\s*:\s*["']([^"']+)["']/g;
+        const dom = new DOMParser().parseFromString(html, 'text/html');
+        Array.from(dom.querySelectorAll('script')).forEach(script => {
+            const text = script.textContent || '';
+            if (text.indexOf('posts[') === -1) return;
+            let m;
+            while ((m = re.exec(text)) !== null) {
+                cache[m[1]] = String(m[2]).split(/\s+/).map(normalizeTag).filter(Boolean);
+            }
+        });
+    };
+
     const parseThumbs = (html) => {
         const dom = new DOMParser().parseFromString(html, 'text/html');
         const imageList = dom.querySelector('div.image-list');
         return Array.from((imageList || dom).querySelectorAll('span.thumb'));
     };
 
+    const pageUrl = (page) => {
+        const pid = page * getPerPage();
+        return state.baseUrl + (state.baseUrl.includes('?') ? '&' : '?') + 'pid=' + pid;
+    };
+
+    // Nächste Seite im Hintergrund vorladen (Cache in state.prefetched).
+    const preloadNext = async () => {
+        if (state.isLoading || state.preloading || !state.hasMore) return;
+        const info = getRouteInfo();
+        if (!info.scrollable) return;
+        if (info.baseUrl !== state.baseUrl) resetForRoute(info);
+        const page = state.currentPage + 1;
+        if (state.prefetched && state.prefetched.page === page) return;
+        state.preloading = true;
+        try {
+            const html = await limiter.run(() => fetchPage(pageUrl(page)));
+            parseFavoritesScripts(html);
+            state.prefetched = { page, thumbs: parseThumbs(html) };
+        } catch (e) {
+            console.debug('[InfiniteScroll] Preload fehlgeschlagen:', e);
+        } finally {
+            state.preloading = false;
+        }
+    };
+
     const loadMore = async () => {
         if (state.isLoading || !state.hasMore) return;
         const info = getRouteInfo();
-        if (!info.isList) return;
+        if (!info.scrollable) return;
         if (info.baseUrl !== state.baseUrl) resetForRoute(info);
 
         state.isLoading = true;
         setStatus('Loading…', 'r34-inf-loading');
         try {
-            const nextPid = (state.currentPage + 1) * getPerPage();
-            const nextUrl = state.baseUrl + (state.baseUrl.includes('?') ? '&' : '?') + 'pid=' + nextPid;
-            const html = await limiter.run(() => fetchPage(nextUrl));
-            const thumbs = parseThumbs(html);
+            const page = state.currentPage + 1;
+            let thumbs;
+            if (state.prefetched && state.prefetched.page === page) {
+                thumbs = state.prefetched.thumbs;
+                state.prefetched = null;
+            } else {
+                const html = await limiter.run(() => fetchPage(pageUrl(page)));
+                parseFavoritesScripts(html);
+                thumbs = parseThumbs(html);
+            }
 
             // Ende erkennen: leere Seite ODER nur bereits geladene Posts
             // (rule34 wiederholt auf pid > letzter Seite die letzte Seite).
@@ -137,6 +204,7 @@ const setupInfiniteScroll = () => {
 
             if (thumbs.length === 0 || allDuplicates) {
                 state.hasMore = false;
+                state.prefetched = null;
                 setStatus('— End of results —');
                 return;
             }
@@ -145,15 +213,16 @@ const setupInfiniteScroll = () => {
             if (!imageList) { state.hasMore = false; return; }
             const fragment = document.createDocumentFragment();
             thumbs.forEach(t => fragment.appendChild(t));
-            // Einfuegen in den Live-DOM → die bestehende runAll()-Batch-Verarbeitung
-            // (MutationObserver in init.js) uebernimmt Tag-Hider, Marker, Dedup usw.
+            // Einfügen in den Live-DOM → die bestehende runAll()-Batch-Verarbeitung
+            // (MutationObserver in init.js) übernimmt Tag-Hider, Marker, Dedup usw.
             imageList.appendChild(fragment);
 
-            state.currentPage += 1;
+            state.currentPage = page;
             clearStatus();
+            preloadNext(); // übernächste Seite bereits im Hintergrund nachladen
         } catch (e) {
             console.debug('[InfiniteScroll] Fehler beim Laden:', e);
-            // Kein harter Stop: naechster Scroll versucht es erneut
+            // Kein harter Stop: nächster Scroll versucht es erneut
             setStatus('⚠️ Load failed – scroll to retry', 'r34-inf-error');
         } finally {
             state.isLoading = false;
@@ -166,14 +235,17 @@ const setupInfiniteScroll = () => {
         state.scrollCheckAt = now;
 
         const info = getRouteInfo();
-        if (!info.isList) return;
+        if (!info.scrollable) return;
         if (info.baseUrl !== state.baseUrl) resetForRoute(info);
         if (!state.hasMore || state.isLoading) return;
 
-        const nearBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - BOTTOM_THRESHOLD;
-        if (nearBottom) {
+        const docEl = document.documentElement;
+        const remaining = docEl.scrollHeight - (window.innerHeight + window.scrollY);
+        if (remaining <= BOTTOM_THRESHOLD) {
             if (state.fetchTimer) clearTimeout(state.fetchTimer);
             state.fetchTimer = setTimeout(loadMore, FETCH_DELAY_MS);
+        } else if (remaining <= PRELOAD_THRESHOLD) {
+            preloadNext();
         }
     };
 
@@ -201,15 +273,15 @@ const setupInfiniteScroll = () => {
 
     const onRouteChange = () => {
         const info = getRouteInfo();
-        if (info.isList) resetForRoute(info);
+        if (info.scrollable) resetForRoute(info);
         else clearStatus();
     };
 
     // Initial: Route einrichten + einmaliger synchroner Check, damit auch kurze
     // Seiten (weniger als ein Viewport) direkt nachgeladen werden. Kein Timer:
-    // der Scroll-Listener uebernimmt danach.
+    // der Scroll-Listener übernimmt danach.
     const info = getRouteInfo();
-    if (info.isList) {
+    if (info.scrollable) {
         resetForRoute(info);
         if (detectPagetual()) showPagetualHint();
         onScroll();

@@ -7,6 +7,7 @@
     "build": "node build.js",
     "lint": "eslint .",
     "test:parser": "node test/parser.test.mjs",
+    "test:overlay": "node test/overlay-parser.test.mjs",
     "test:smoke": "node --no-experimental-webstorage tools/smoke-test.js",
     "test:imports": "node tools/check-imports.mjs"
   },
@@ -16,6 +17,7 @@
     "@eslint/js": "^10.0.1",
     "esbuild": "^0.28.2",
     "eslint": "^10.8.1",
-    "globals": "^17.11.0"
+    "globals": "^17.11.0",
+    "linkedom": "^0.18.13"
   }
 }

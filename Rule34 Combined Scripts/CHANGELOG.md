@@ -509,18 +509,43 @@ Build-Artefakt `Rule34 Combined Scripts.js` neu gebaut (@version 5.33).
 
 ---
 
+## v5.34 – Overlay-Umbau, Tag-Hider-Fallback, Parser-Extraktion, Infinite-Scroll-Preloading + Favoriten
+
+**Ziel:** Das Hover-Overlay bedienbarer machen (Overlay bleibt offen, Uploader sichtbar), den Tag-Hider unabhängig von `removeThumbTitles` machen, den Post-Seiten-Parser isoliert testbar machen und den Infinite-Scroll um Preloading + Favoriten-Seiten erweitern.
+
+**Änderungen:**
+
+1. **Overlay-Umbau (overlay.js + css.js):**
+   - Linksklick fügt den Tag hinzu, schließt das Overlay aber NICHT mehr.
+   - Rechtsklick (`contextmenu`) hängt den Tag als `-Tag` an (Ausschluss) und unterdrückt das Browser-Kontextmenü (`preventDefault`) – Overlay bleibt offen.
+   - Mittelklick (`auxclick`) setzt den Tag ins Suchfeld und sendet das Formular direkt ab; ein `mousedown`-Guard unterdrückt das Mittelklick-Autoscroll.
+   - Der Overlay-Kopf zeigt neben der Post-ID jetzt den Uploader als roten Klick-Link (`by <user>` → Profil in neuem Tab), geparst aus `#stats` („Posted … by“-Link mit `page=account&s=profile&uname=…`).
+
+2. **Tag-Hider-Fallback (tag-hider.js):** `getThumbTags` liest die Tags jetzt aus `media.title || media.alt` – funktioniert damit auch bei aktivem `removeThumbTitles` (das `title` entfernt).
+
+3. **Post-Seiten-Parser extrahiert (neu src/overlay-parser.js):** `extractSidebarTags(doc)` + `extractUploader(doc)` als pure Funktionen (+ `CATEGORY_COLORS`/`CATEGORY_ORDER`), ohne DOM-Globals am Modul-Load; `overlay.js` nutzt sie. Neuer Unit-Test `test/overlay-parser.test.mjs` (12 Fälle, echte rule34-Sidebar-Fixture via linkedom) – npm-Script `test:overlay`, neue Dev-Dependency `linkedom`.
+
+4. **Infinite-Scroll (infinite-scroll.js):**
+   - **Preloading:** die nächste Seite wird ab 2200px vor Seitenende im Hintergrund vorgeladen (`state.prefetched`); `loadMore` nutzt den Cache und lädt danach die übernächste Seite vor – flüssigeres Scrollen.
+   - **Favoriten-Seiten:** `page=favorites&s=view` ist jetzt scrollbar (50/Seite); `parseFavoritesScripts()` parst die `posts[id]`-Scripts aus der Antwort in `window.__r34thFavCache`, damit der Tag-Hider die nachgeladenen Thumbs filtern kann.
+
+**Betroffen:** overlay.js, css.js (OVERLAY_CSS), tag-hider.js, neu src/overlay-parser.js + test/overlay-parser.test.mjs, infinite-scroll.js, package.json (test:overlay, linkedom); Build-Artefakt `Rule34 Combined Scripts.js` (@version 5.34).
+
+---
+
 ## Häufige Befehle (Entwicklung)
 
 Kurzreferenz für den täglichen Workflow – alle Befehle im Projektordner `Rule34 Combined Scripts/`:
 
 | Befehl | Wirkung |
 |---|---|
-| `npm install` | einmalig – holt esbuild + ESLint (Dev-Dependencies) |
+| `npm install` | einmalig – holt esbuild + ESLint + linkedom (Dev-Dependencies) |
 | `npm run build` | baut `Rule34 Combined Scripts.js` aus `src/` und erhöht die Minor-Version (v5.28 → v5.29) |
 | `npm run build -- --no-bump` | baut, ohne die Version zu erhöhen (lokales Testen) |
 | `node build.js --watch` | baut einmal, dann bei jeder Änderung unter `src/` automatisch neu (Bump nur beim ersten Build) |
 | `node build.js --help` | zeigt Hilfe zu allen Optionen |
 | `npm run test:parser` | 26 Unit-Tests für den Regel-Parser (ohne DOM/GM) |
+| `npm run test:overlay` | 12 Unit-Tests für den Post-Seiten-Parser (linkedom) |
 | `npm run test:smoke` | Mock-Browser-Test: gebautes Bundle vs. Git-Stand |
 | `npm run test:imports` | prüft, ob alle Module-Imports vollständig sind |
 | `npm run lint` | ESLint – eslint:recommended + eqeqeq |
@@ -531,7 +556,7 @@ Kurzreferenz für den täglichen Workflow – alle Befehle im Projektordner `Rul
 npm run build                            # Release: bauen + Version 5.28 → 5.29
 npm run build -- --no-bump               # nur bauen, Version bleibt unverändert
 node build.js --watch                    # während der Entwicklung offen lassen
-npm run test:parser && npm run test:smoke && npm run test:imports   # alles testen
+npm run test:parser && npm run test:overlay && npm run test:smoke && npm run test:imports   # alles testen
 ```
 
 **Hinweis:** Bei `npm run` müssen Argumente hinter `--` stehen (`npm run build -- --no-bump`),
