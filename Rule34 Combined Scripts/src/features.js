@@ -252,7 +252,8 @@ import { HEADER_CSS, PAGE_INDICATOR_CSS, BLACKLIST_CSS } from './css.js';
                     const id = getThumbPostId(thumb);
                     if (id && favIds.has(id)) {
                         if (thumb.dataset) thumb.dataset.r34FavMarked = '1';
-                        thumb.style.boxShadow = '0 0 0 3px #ff4444';
+                        thumb.style.boxShadow = "0 0 0 2.5px #ff0000";
+                        thumb.style.opacity = "0.3";
                     }
                 });
             });
