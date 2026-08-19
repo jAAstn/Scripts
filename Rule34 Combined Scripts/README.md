@@ -561,6 +561,22 @@ Build-Artefakt `Rule34 Combined Scripts.js` neu gebaut (@version 5.33).
 
 ---
 
+## v5.36 – Seiten-Indikator zählt mit dem Infinite-Scroll mit + Pause-Toggle
+
+**Ziel:** Beim Scrollen immer wissen, auf welcher Seite man ist (wie bei Pagetual): Der Seiten-Indikator (unten rechts) zeigt „Page X / Y“, zählt bei jedem nachgeladenen Block hoch und kann den Infinite-Scroll per Klick pausieren.
+
+**Änderungen:**
+
+1. **Indikator × Infinite-Scroll gekoppelt (features.js + infinite-scroll.js):** Der Indikator las seine Seitenzahl bisher aus dem `pid`-URL-Parameter bzw. `#paginator` – beides ändert sich beim Nachladen nicht. `infinite-scroll.js` meldet nach jedem erfolgreichen `loadMore` per Custom-Event `r34th:inf-state` die neue 1-basierte Seitenzahl; `updatePageIndicator` übernimmt sie und zeigt z. B. „Page 2 / 1552“, „Page 3 / 1552“, … Bei echter Navigation (neue `pid` im URL) hat die URL wieder Vorrang.
+
+2. **Indikator wieder auf der Haupt-Galerie sichtbar (features.js):** Bisher wurde `#page-indicator` auf `page=post&s=list&tags=all` (die Haupt-Galerie) ausgeblendet – genau dort, wo der Infinite-Scroll am meisten genutzt wird. Die Ausblendung gilt jetzt nur noch auf Post-Ansichtsseiten.
+
+3. **Pause-Toggle (features.js + infinite-scroll.js + css.js):** Linksklick auf den Pill pausiert den Infinite-Scroll – es werden keine neuen Seiten mehr geladen, und die Anzeige wechselt von „Page 1 / 1552“ auf „Page 1 = 1552“. Erneuter Klick entpausiert („/“ zurück) und prüft sofort die Scroll-Position, damit direkt weiter geladen wird. Bei Seitenwechsel wird die Pause automatisch aufgehoben; ein bereits laufender Request wird noch fertig geladen.
+
+**Betroffen:** features.js (updatePageIndicator), infinite-scroll.js, css.js (PAGE_INDICATOR_CSS), tools/smoke-test.js (Mock: `window.dispatchEvent`); Build-Artefakt `Rule34 Combined Scripts.js` (@version 5.36).
+
+---
+
 ## Häufige Befehle (Entwicklung)
 
 Kurzreferenz für den täglichen Workflow – alle Befehle im Projektordner `Rule34 Combined Scripts/`:

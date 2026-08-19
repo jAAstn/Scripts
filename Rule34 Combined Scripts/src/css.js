@@ -36,7 +36,7 @@ export const HEADER_CSS = [
 ].join('\n');
 
 // --- PageIndicator (features.js) ---
-export const PAGE_INDICATOR_CSS = '#page-indicator{position:fixed;bottom:10px;right:10px;background:rgba(30,30,30,.9);color:#fff;padding:6px 12px;border-radius:20px;font-size:13px;font-family:monospace;z-index:9999;pointer-events:none;backdrop-filter:blur(5px);border:1px solid #444;box-shadow:0 2px 8px rgba(0,0,0,.3);display:none}';
+export const PAGE_INDICATOR_CSS = '#page-indicator{position:fixed;bottom:10px;right:10px;background:rgba(30,30,30,.9);color:#fff;padding:6px 12px;border-radius:20px;font-size:13px;font-family:monospace;z-index:9999;pointer-events:auto;cursor:pointer;backdrop-filter:blur(5px);border:1px solid #444;box-shadow:0 2px 8px rgba(0,0,0,.3);display:none}';
 
 // --- hideBlacklisted (features.js): CSS-Sicherheitsnetz für Blacklist-Bilder ---
 export const BLACKLIST_CSS = 'span.thumb:has(img.blacklist-img),.blacklisted-image.thumb,span.blacklisted-image{display:none!important}';

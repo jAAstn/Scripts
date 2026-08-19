@@ -2,7 +2,7 @@
 // @name         Rule34 Combined Scripts
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      5.34
+// @version      5.36
 // @description  Combines multiple scripts for rule34 with performance improvements, UI Panel, API key support + integrated Tag Hider++ (live toggle, no reload).
 // @match        https://rule34.xxx/*
 // @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAAAAGVQALYondf////+67aQPAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC
@@ -443,7 +443,7 @@
     "#header{transition:height .3s ease;overflow:hidden}",
     ".header-fix-btn{position:absolute;top:5px;right:10px;z-index:1000;padding:2px 6px;font-size:12px;cursor:pointer;background:#222;color:#fff;border:1px solid #444;border-radius:4px}"
   ].join("\n");
-  var PAGE_INDICATOR_CSS = "#page-indicator{position:fixed;bottom:10px;right:10px;background:rgba(30,30,30,.9);color:#fff;padding:6px 12px;border-radius:20px;font-size:13px;font-family:monospace;z-index:9999;pointer-events:none;backdrop-filter:blur(5px);border:1px solid #444;box-shadow:0 2px 8px rgba(0,0,0,.3);display:none}";
+  var PAGE_INDICATOR_CSS = "#page-indicator{position:fixed;bottom:10px;right:10px;background:rgba(30,30,30,.9);color:#fff;padding:6px 12px;border-radius:20px;font-size:13px;font-family:monospace;z-index:9999;pointer-events:auto;cursor:pointer;backdrop-filter:blur(5px);border:1px solid #444;box-shadow:0 2px 8px rgba(0,0,0,.3);display:none}";
   var BLACKLIST_CSS = "span.thumb:has(img.blacklist-img),.blacklisted-image.thumb,span.blacklisted-image{display:none!important}";
   var PANEL_CSS = [
     ".r34-panel-btn{position:absolute;z-index:10000;padding:4px 8px;font-size:16px;background:#222;color:#eee;border:1px solid #444;border-radius:0px;cursor:move;user-select:none;width:278px!important;left:100px!important;top:1px!important;border-bottom-width:0px;height:31px;}",
@@ -1264,11 +1264,14 @@
     } catch {
     }
   };
-  var updatePageIndicator = /* @__PURE__ */ (() => {
+  var updatePageIndicator = (() => {
     let indicator = null;
     let totalPages = null;
     let cssInjected = false;
+    let currentPageOverride = null;
+    let isPaused = false;
     const getCurrentPage = () => {
+      if (currentPageOverride !== null) return currentPageOverride;
       const { url } = getRoute();
       const pid = parseInt(url.searchParams.get("pid"), 10);
       if (!isNaN(pid)) return Math.floor(pid / getPerPage()) + 1;
@@ -1307,7 +1310,7 @@
         const currentPage = getCurrentPage();
         if (totalPages === null) totalPages = getTotalPagesFromPaginator();
         let text = `Page ${currentPage}`;
-        if (totalPages !== null && totalPages > 0) text += ` / ${totalPages}`;
+        if (totalPages !== null && totalPages > 0) text += (isPaused ? " = " : " / ") + totalPages;
         indicator.textContent = text;
         indicator.style.display = "block";
       } catch (e) {
@@ -1317,7 +1320,7 @@
     const fn = () => {
       try {
         const route = getRoute();
-        if (route.isPostView || route.isAllPostsList) {
+        if (route.isPostView) {
           if (indicator) indicator.style.display = "none";
           return;
         }
@@ -1328,14 +1331,27 @@
         if (!indicator) {
           indicator = document.createElement("div");
           indicator.id = "page-indicator";
+          indicator.title = "Infinite Scroll: Linksklick = Pause/Weiter";
+          indicator.addEventListener("click", () => {
+            window.dispatchEvent(new CustomEvent("r34th:inf-toggle"));
+          });
           document.body.appendChild(indicator);
         }
+        currentPageOverride = null;
         if (!getRoute().url.hash) totalPages = null;
         updateDisplay();
       } catch (e) {
         console.debug("[PageIndicator] Fehler:", e);
       }
     };
+    window.addEventListener("r34th:inf-state", (e) => {
+      if (!indicator) return;
+      const d = e.detail || {};
+      const page = parseInt(d.page, 10);
+      if (!isNaN(page) && page > 0) currentPageOverride = page;
+      isPaused = !!d.paused;
+      updateDisplay();
+    });
     return fn;
   })();
   var setupFavoriteOnHover = () => {
@@ -2164,7 +2180,9 @@
       // { page, thumbs } – vorgeladene nächste Seite
       fetchTimer: null,
       scrollCheckAt: 0,
-      pagetualHinted: false
+      pagetualHinted: false,
+      paused: false
+      // via Klick auf den Seiten-Indikator pausiert
     };
     const isScrollable = () => {
       const r = getRoute();
@@ -2210,6 +2228,11 @@
       const el = document.getElementById("r34-inf-scroll-status");
       if (el) el.remove();
     };
+    const broadcast = () => {
+      window.dispatchEvent(new CustomEvent("r34th:inf-state", {
+        detail: { page: state.currentPage + 1, paused: state.paused }
+      }));
+    };
     const resetForRoute = (info2) => {
       state.baseUrl = info2.baseUrl;
       state.currentPage = info2.page;
@@ -2217,11 +2240,13 @@
       state.isLoading = false;
       state.preloading = false;
       state.prefetched = null;
+      state.paused = false;
       if (state.fetchTimer) {
         clearTimeout(state.fetchTimer);
         state.fetchTimer = null;
       }
       clearStatus();
+      broadcast();
     };
     const fetchPage = async (url) => {
       const res = await fetch(url, { credentials: "include" });
@@ -2252,7 +2277,7 @@
       return state.baseUrl + (state.baseUrl.includes("?") ? "&" : "?") + "pid=" + pid;
     };
     const preloadNext = async () => {
-      if (state.isLoading || state.preloading || !state.hasMore) return;
+      if (state.isLoading || state.preloading || !state.hasMore || state.paused) return;
       const info2 = getRouteInfo();
       if (!info2.scrollable) return;
       if (info2.baseUrl !== state.baseUrl) resetForRoute(info2);
@@ -2270,7 +2295,7 @@
       }
     };
     const loadMore = async () => {
-      if (state.isLoading || !state.hasMore) return;
+      if (state.isLoading || !state.hasMore || state.paused) return;
       const info2 = getRouteInfo();
       if (!info2.scrollable) return;
       if (info2.baseUrl !== state.baseUrl) resetForRoute(info2);
@@ -2309,6 +2334,7 @@
         thumbs.forEach((t) => fragment.appendChild(t));
         imageList.appendChild(fragment);
         state.currentPage = page;
+        broadcast();
         clearStatus();
         preloadNext();
       } catch (e) {
@@ -2325,7 +2351,7 @@
       const info2 = getRouteInfo();
       if (!info2.scrollable) return;
       if (info2.baseUrl !== state.baseUrl) resetForRoute(info2);
-      if (!state.hasMore || state.isLoading) return;
+      if (!state.hasMore || state.isLoading || state.paused) return;
       const docEl = document.documentElement;
       const remaining = docEl.scrollHeight - (window.innerHeight + window.scrollY);
       if (remaining <= BOTTOM_THRESHOLD) {
@@ -2371,6 +2397,15 @@
     window.addEventListener("popstate", onRouteChange);
     window.addEventListener("pushstate", onRouteChange);
     window.addEventListener("replacestate", onRouteChange);
+    window.addEventListener("r34th:inf-toggle", () => {
+      state.paused = !state.paused;
+      if (state.paused && state.fetchTimer) {
+        clearTimeout(state.fetchTimer);
+        state.fetchTimer = null;
+      }
+      broadcast();
+      if (!state.paused) onScroll();
+    });
   };
 
   // src/init.js

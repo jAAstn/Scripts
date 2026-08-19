@@ -297,7 +297,13 @@ import { HEADER_CSS, PAGE_INDICATOR_CSS, BLACKLIST_CSS } from './css.js';
         let indicator = null;
         let totalPages = null;
         let cssInjected = false;
+        // Vom eingebauten Infinite-Scroll gemeldeter Zustand (r34th:inf-state):
+        // nachgeladene Seite (1-basiert) + Pause-Status. Die PID-URL ändert sich
+        // beim Nachladen nicht, deshalb kommt die Seitenzahl per Custom-Event.
+        let currentPageOverride = null;
+        let isPaused = false;
         const getCurrentPage = () => {
+            if (currentPageOverride !== null) return currentPageOverride;
             const { url } = getRoute();
             const pid = parseInt(url.searchParams.get('pid'), 10);
             if (!isNaN(pid)) return Math.floor(pid / getPerPage()) + 1;
@@ -337,8 +343,9 @@ import { HEADER_CSS, PAGE_INDICATOR_CSS, BLACKLIST_CSS } from './css.js';
             try {
                 const currentPage = getCurrentPage();
                 if (totalPages === null) totalPages = getTotalPagesFromPaginator();
+                // "/" = Infinite-Scroll aktiv, "=" = pausiert (Linksklick auf den Pill)
                 let text = `Page ${currentPage}`;
-                if (totalPages !== null && totalPages > 0) text += ` / ${totalPages}`;
+                if (totalPages !== null && totalPages > 0) text += (isPaused ? ' = ' : ' / ') + totalPages;
                 indicator.textContent = text;
                 indicator.style.display = 'block';
             } catch (e) {
@@ -349,7 +356,7 @@ import { HEADER_CSS, PAGE_INDICATOR_CSS, BLACKLIST_CSS } from './css.js';
         const fn = () => {
             try {
                 const route = getRoute();
-                if (route.isPostView || route.isAllPostsList) {
+                if (route.isPostView) {
                     if (indicator) indicator.style.display = 'none';
                     return;
                 }
@@ -357,14 +364,32 @@ import { HEADER_CSS, PAGE_INDICATOR_CSS, BLACKLIST_CSS } from './css.js';
                 if (!indicator) {
                     indicator = document.createElement('div');
                     indicator.id = 'page-indicator';
+                    indicator.title = 'Infinite Scroll: Linksklick = Pause/Weiter';
+                    indicator.addEventListener('click', () => {
+                        window.dispatchEvent(new CustomEvent('r34th:inf-toggle'));
+                    });
                     document.body.appendChild(indicator);
                 }
+                // Echte Navigation (neue PID im URL) hat Vorrang vor dem
+                // Infinite-Scroll-Zähler.
+                currentPageOverride = null;
                 if (!getRoute().url.hash) totalPages = null;
                 updateDisplay();
             } catch (e) {
                 console.debug('[PageIndicator] Fehler:', e);
             }
         };
+
+        // Kopplung mit dem eingebauten Infinite-Scroll (infinite-scroll.js):
+        // Seite + Pause-Status übernehmen und Anzeige aktualisieren.
+        window.addEventListener('r34th:inf-state', (e) => {
+            if (!indicator) return;
+            const d = e.detail || {};
+            const page = parseInt(d.page, 10);
+            if (!isNaN(page) && page > 0) currentPageOverride = page;
+            isPaused = !!d.paused;
+            updateDisplay();
+        });
 
         return fn;
     })();

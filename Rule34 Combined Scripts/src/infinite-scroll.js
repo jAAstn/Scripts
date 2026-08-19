@@ -62,6 +62,7 @@ const setupInfiniteScroll = () => {
         fetchTimer: null,
         scrollCheckAt: 0,
         pagetualHinted: false,
+        paused: false,          // via Klick auf den Seiten-Indikator pausiert
     };
 
     // Scrollbar auf Such-Listen (post/s=list) UND Favoriten-Seiten (favorites/s=view)
@@ -109,6 +110,15 @@ const setupInfiniteScroll = () => {
         if (el) el.remove();
     };
 
+    // Zustand an den Seiten-Indikator melden (updatePageIndicator in features.js):
+    // aktuelle 1-basierte Seite + Pause-Status, damit der Pill korrekt zählt
+    // und "/" bzw. "=" anzeigt.
+    const broadcast = () => {
+        window.dispatchEvent(new CustomEvent('r34th:inf-state', {
+            detail: { page: state.currentPage + 1, paused: state.paused },
+        }));
+    };
+
     const resetForRoute = (info) => {
         state.baseUrl = info.baseUrl;
         state.currentPage = info.page;
@@ -116,8 +126,10 @@ const setupInfiniteScroll = () => {
         state.isLoading = false;
         state.preloading = false;
         state.prefetched = null;
+        state.paused = false; // neue Route → automatisch weiterlaufen
         if (state.fetchTimer) { clearTimeout(state.fetchTimer); state.fetchTimer = null; }
         clearStatus();
+        broadcast();
     };
 
     const fetchPage = async (url) => {
@@ -157,7 +169,7 @@ const setupInfiniteScroll = () => {
 
     // Nächste Seite im Hintergrund vorladen (Cache in state.prefetched).
     const preloadNext = async () => {
-        if (state.isLoading || state.preloading || !state.hasMore) return;
+        if (state.isLoading || state.preloading || !state.hasMore || state.paused) return;
         const info = getRouteInfo();
         if (!info.scrollable) return;
         if (info.baseUrl !== state.baseUrl) resetForRoute(info);
@@ -176,7 +188,7 @@ const setupInfiniteScroll = () => {
     };
 
     const loadMore = async () => {
-        if (state.isLoading || !state.hasMore) return;
+        if (state.isLoading || !state.hasMore || state.paused) return;
         const info = getRouteInfo();
         if (!info.scrollable) return;
         if (info.baseUrl !== state.baseUrl) resetForRoute(info);
@@ -218,6 +230,7 @@ const setupInfiniteScroll = () => {
             imageList.appendChild(fragment);
 
             state.currentPage = page;
+            broadcast(); // Seiten-Indikator (features.js) über die neue Seite informieren
             clearStatus();
             preloadNext(); // übernächste Seite bereits im Hintergrund nachladen
         } catch (e) {
@@ -237,7 +250,7 @@ const setupInfiniteScroll = () => {
         const info = getRouteInfo();
         if (!info.scrollable) return;
         if (info.baseUrl !== state.baseUrl) resetForRoute(info);
-        if (!state.hasMore || state.isLoading) return;
+        if (!state.hasMore || state.isLoading || state.paused) return;
 
         const docEl = document.documentElement;
         const remaining = docEl.scrollHeight - (window.innerHeight + window.scrollY);
@@ -292,6 +305,15 @@ const setupInfiniteScroll = () => {
     window.addEventListener('popstate', onRouteChange);
     window.addEventListener('pushstate', onRouteChange);
     window.addEventListener('replacestate', onRouteChange);
+
+    // Pause-Toggle vom Seiten-Indikator (Linksklick auf #page-indicator).
+    // Pausiert stoppt das Nachladen; Entpausieren prüft sofort die Scroll-Position.
+    window.addEventListener('r34th:inf-toggle', () => {
+        state.paused = !state.paused;
+        if (state.paused && state.fetchTimer) { clearTimeout(state.fetchTimer); state.fetchTimer = null; }
+        broadcast();
+        if (!state.paused) onScroll();
+    });
 };
 
 export { setupInfiniteScroll };

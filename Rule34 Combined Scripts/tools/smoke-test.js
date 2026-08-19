@@ -61,7 +61,7 @@ function makeEnv() {
     return {
         listeners, document,
         location: { href: 'https://rule34.xxx/index.php?page=post&s=list&tags=all', origin: 'https://rule34.xxx' },
-        window: { addEventListener: (ev, fn) => { listeners['win:' + ev] = fn; } },
+        window: { addEventListener: (ev, fn) => { listeners['win:' + ev] = fn; }, dispatchEvent: () => true },
         unsafeWindow: {},
         localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
         history: { pushState() {}, replaceState() {} },
