@@ -35,6 +35,7 @@
         cleanupFavoritesArtifacts: true,
         favoriteMarker: true,
         thumbOverlay: true,
+        infiniteScroll: true,
     };
 
     const getRoute = (href = location.href) => {

@@ -384,6 +384,58 @@ die OHNE dessen Backend-Server auskommen (reines rule34-HTML + Cookie + IndexedD
 neu src/overlay.js, css.js (OVERLAY_CSS), core.js (Config), panel.js (Visual), init.js;
 Build-Artefakt `Rule34 Combined Scripts.js` (@version 5.30).
 
+## v5.31 – Eigener Infinite-Scroll (ersetzt Pagetual)
+
+**Ziel:** Die Pagetual-Erweiterung durch einen eingebauten Infinite-Scroll ersetzen –
+nachgeladene `&pid=`-Seiten per same-origin `fetch` + DOMParser, eingebettet in die
+bestehende `runAll()`-Batch-Verarbeitung, mit RateLimiter und Pagetual-Hinweis.
+
+**Änderungen:**
+- **Neu: `src/infinite-scroll.js`** – `setupInfiniteScroll()`:
+  - Scroll-Trigger (200 ms Throttle, 600 px vor Seitenende) laedt die naechste
+    `&pid=`-Seite ((`currentPage + 1`) * 42) per same-origin `fetch` + DOMParser.
+  - Die geparsten `span.thumb`-Elemente werden in `div.image-list` eingehängt –
+    der bestehende MutationObserver/`runAll()` in init.js verarbeitet sie danach
+    automatisch (Tag-Hider, Blacklist, Duplikat-Check, Favoriten-Marker,
+    Lazy-Loading) – kein zweiter Scan noetig.
+  - **RateLimiter** (1 Request gleichzeitig, 500 ms Mindestabstand) – angelehnt an
+    die Favorites-Search-Gallery, damit rule34 nicht mit Requests ueberhaeuft wird.
+  - **Ende-Erkennung:** leere Seite ODER nur bereits geladene Posts (rule34
+    wiederholt auf `pid` > letzte Seite die letzte Seite) → "End of results".
+  - **SPA-sicher:** Basis-URL wird bei jedem Scroll-Check aus `location.href`
+    abgeleitet; bei Seitenwechsel (pushstate/popstate) wird der Zustand zurueckgesetzt.
+  - **Pagetual-Deaktivierungs-Hinweis:** Wird Pagetual erkannt (`unsafeWindow.pagetual*`
+    oder DOM-Marker `#pagetual-sideController`/`#pagetual_pageBar`/`#pagetual-preload`/
+    `#pagetual-nextSwitch`/`#pagetual-picker`/`.pagetual_pageNum`), erscheint einmal
+    ein Toast mit dem Hinweis, die Erweiterung zu deaktivieren (sonst laden beide parallel).
+- **Config:** neues Flag `infiniteScroll` (Standard AN, Panel "Core").
+- **CSS:** `INFINITE_SCROLL_CSS` in src/css.js (Statuszeile + Pagetual-Hinweis).
+
+- **Bugfix (Hover-Overlay aus v5.30):** Der Post-Seiten-Scrape wurde robust gemacht:
+  `GM.xmlHttpRequest` (gmRequest) statt `fetch` (zuverlaessiger im Userscript-Sandbox),
+  Parser akzeptiert jetzt jede `#tag-sidebar`-Struktur (alle `li`, Name aus Anker,
+  Kategorie aus `li`- oder Anker-Klasse, Fallback-Selektoren), Overlay zeigt sofort
+  einen Lade-/Fehlerzustand statt stumm zu verschwinden, und ein Fetch-Dedup
+  (inFlight-Map + `activePostId`) verhindert, dass Maus-Mikrobewegungen den Request
+  abbrechen oder neu starten.
+- **Bugfix (Overlay-Tags bei aktiver removeThumbTitles-Option):** Das Overlay
+  liest die Tags jetzt direkt aus dem `alt`-Attribut der Thumbnails – rule34
+  schreibt die Tags dorthin, waehrend das `title`-Attribut von der
+  removeThumbTitles-Option entfernt wird (dort waren die Tags daher leer). Die
+  Tags erscheinen sofort beim Hover (ohne Netzwerk), der Post-Seiten-Fetch
+  ergaenzt sie danach nur noch um die Kategorien-Farben. Zusaetzlich wurde der
+  Post-Seiten-Parser auf das echte rule34-Markup korrigiert: Die Sidebar
+  enthaelt Kategorie-Header als `<li><h6>Kategorie</h6></li>` (werden jetzt
+  ignoriert) und jedes Tag-LI hat zwei Anker – der erste ist der
+  `?`-Wiki-Link, der zweite der Tag-Name (href mit `page=post`). Vorher
+  landeten die Kategorie-Namen als Pseudo-Tags im Overlay und die echten
+  Tags wurden durch den `?`-Filter verworfen.
+
+
+
+**Betroffen:** neu `src/infinite-scroll.js`, css.js (INFINITE_SCROLL_CSS), core.js
+(Config), panel.js (Core), init.js; Build-Artefakt `Rule34 Combined Scripts.js` (@version 5.31).
+
 ---
 
 ## Häufige Befehle (Entwicklung)

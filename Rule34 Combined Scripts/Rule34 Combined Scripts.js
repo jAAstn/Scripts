@@ -2,7 +2,7 @@
 // @name         Rule34 Combined Scripts
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      5.30
+// @version      5.31
 // @description  Combines multiple scripts for rule34 with performance improvements, UI Panel, API key support + integrated Tag Hider++ (live toggle, no reload).
 // @match        https://rule34.xxx/*
 // @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAAAAGVQALYondf////+67aQPAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC
@@ -61,7 +61,8 @@
     removeThumbTitles: true,
     cleanupFavoritesArtifacts: true,
     favoriteMarker: true,
-    thumbOverlay: true
+    thumbOverlay: true,
+    infiniteScroll: true
   };
   var getRoute = (href = location.href) => {
     const url = new URL(href, location.href);
@@ -454,6 +455,12 @@
     ".r34-panel .cancel-btn{background:#444}",
     ".tooltip-info{cursor:help;margin-left:4px;opacity:.7}",
     ".tooltip-info:hover{opacity:1}"
+  ].join("\n");
+  var INFINITE_SCROLL_CSS = [
+    "#r34-inf-scroll-status{text-align:center;padding:10px 0;color:#888;font-size:12px;font-family:ui-sans-serif,system-ui,sans-serif;user-select:none}",
+    "#r34-inf-scroll-status.r34-inf-loading{color:#6cf}",
+    "#r34-inf-scroll-status.r34-inf-error{color:#f66}",
+    "#r34-inf-pagetual-hint{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:100000;background:#3a2a00;color:#ffd27a;border:1px solid #7a5a00;border-radius:6px;padding:8px 14px;font-size:13px;font-family:ui-sans-serif,system-ui,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.5)}"
   ].join("\n");
   var OVERLAY_CSS = [
     "#r34-thumb-overlay{position:fixed;z-index:99999;background:rgba(24,24,24,.97);color:#eee;border:1px solid #555;border-radius:6px;padding:8px 10px;font-size:12px;max-width:380px;box-shadow:0 6px 20px rgba(0,0,0,.55);font-family:ui-sans-serif,system-ui,sans-serif;display:none}",
@@ -1589,7 +1596,7 @@
     panel.appendChild(smartSkip);
     const form = document.createElement("form");
     const groupedFeatures = {
-      "Core": ["favoriteOnMouse", "removeDuplicates", "removeAnnoyances", "fixPaginatorLinks", "removePidParameter", "restoreDeletedPost"],
+      "Core": ["favoriteOnMouse", "removeDuplicates", "removeAnnoyances", "fixPaginatorLinks", "removePidParameter", "restoreDeletedPost", "infiniteScroll"],
       "Performance": ["nativeLazyLoading"],
       "Visual": ["collapsibleHeader", "hideBlacklisted", "hideEmptyThumbSpans", "faviconChanger", "pageIndicator", "removeThumbTitles", "cleanupFavoritesArtifacts", "favoriteMarker", "thumbOverlay"]
     };
@@ -1609,7 +1616,8 @@
       removeThumbTitles: "Entfernt Tooltips von Thumbnails",
       cleanupFavoritesArtifacts: "R\xE4umt L\xFCcken/Reste auf Favoriten-Seiten auf",
       favoriteMarker: "Markiert favorisierte Posts auf Suchergebnis-Seiten",
-      thumbOverlay: "Zeigt Tags beim Hovern \xFCber Thumbnails"
+      thumbOverlay: "Zeigt Tags beim Hovern \xFCber Thumbnails",
+      infiniteScroll: "L\xE4dt Suchergebnis-Seiten automatisch nach (ersetzt Pagetual)"
     };
     Object.entries(groupedFeatures).forEach(([group, keys]) => {
       let sectionHtml = `<strong>${group}</strong>`;
@@ -1740,10 +1748,12 @@
   var setupThumbOverlay = () => {
     GM_addStyle(OVERLAY_CSS);
     const postCache = /* @__PURE__ */ new Map();
+    const inFlight = /* @__PURE__ */ new Map();
     let overlay = null;
     let showTimer = null;
     let hideTimer = null;
-    let fetchSeq = 0;
+    let activePostId = null;
+    let currentThumb = null;
     const getOverlay = () => {
       if (!overlay) {
         overlay = document.createElement("div");
@@ -1753,6 +1763,7 @@
       return overlay;
     };
     const hideOverlay = () => {
+      activePostId = null;
       if (overlay) overlay.style.display = "none";
     };
     const getThumbId = (thumb) => {
@@ -1767,27 +1778,71 @@
       }
       return null;
     };
+    const categoryFromEl = (el) => {
+      if (!el) return null;
+      let cls = "";
+      try {
+        cls = (typeof el.className === "string" ? el.className : el.getAttribute ? el.getAttribute("class") : "") || "";
+      } catch (e) {
+      }
+      const m = cls.match(/tag-type-([a-z]+)/);
+      return m && CATEGORY_COLORS[m[1]] ? m[1] : null;
+    };
     const fetchPostTags = async (postId) => {
       const url = "https://rule34.xxx/index.php?page=post&s=view&id=" + postId;
-      const res = await fetch(url, { credentials: "include" });
-      if (!res.ok) throw new Error("HTTP " + res.status);
-      const html = await res.text();
+      const res = await gmRequest(url, { responseType: "text" });
+      if (res.status !== 200) throw new Error("HTTP " + res.status);
+      const html = res.response;
+      if (typeof html !== "string" || !html.length) throw new Error("Leere Antwort");
       const dom = new DOMParser().parseFromString(html, "text/html");
+      const lis = dom.querySelectorAll('#tag-sidebar li.tag, #tag-sidebar li[class*="tag-type"]');
       const tags = [];
-      dom.querySelectorAll("#tag-sidebar li.tag, li.tag").forEach((li) => {
-        const m = (li.className || "").match(/tag-type-([a-z]+)/);
-        const category = m && CATEGORY_COLORS[m[1]] ? m[1] : "general";
-        const a = li.querySelector("a");
-        const name = a ? a.textContent.replace(/\s+/g, " ").trim().replace(/ /g, "_") : "";
-        if (name && name !== "?") tags.push({ name, category });
+      lis.forEach((li) => {
+        const anchors = li.querySelectorAll("a");
+        let a = null;
+        for (const cand of anchors) {
+          const href = (cand.getAttribute("href") || "").toLowerCase();
+          if (href.includes("page=post")) {
+            a = cand;
+            break;
+          }
+        }
+        if (!a) a = anchors[0] || null;
+        const raw = (a ? a.textContent : li.textContent) || "";
+        const name = raw.replace(/\s+/g, " ").trim().replace(/ /g, "_");
+        if (!name || name === "?") return;
+        const category = categoryFromEl(li) || categoryFromEl(a) || "general";
+        tags.push({ name, category });
       });
       return tags;
     };
-    const getTagsFromTitle = (thumb) => {
-      const img = thumb.querySelector("img, video");
-      const title = img && img.title ? img.title : "";
-      if (!title) return [];
-      return String(title).split(/\s+/).map((t) => t.trim()).filter(Boolean).map((name) => ({ name, category: "general" }));
+    const getTagsFromThumb = (thumb) => {
+      const img = thumb && thumb.querySelector ? thumb.querySelector("img, video") : null;
+      const raw = img && (img.alt || img.title) || "";
+      if (!raw) return [];
+      return String(raw).split(/\s+/).map((t) => t.trim()).filter(Boolean).map((name) => ({ name, category: "general" }));
+    };
+    const renderLoading = (el, postId) => {
+      el.innerHTML = "";
+      const header = document.createElement("div");
+      header.className = "r34-ov-header";
+      header.textContent = "#" + postId;
+      el.appendChild(header);
+      const hint = document.createElement("div");
+      hint.className = "r34-ov-hint";
+      hint.textContent = "Loading tags\u2026";
+      el.appendChild(hint);
+    };
+    const renderError = (el, postId) => {
+      el.innerHTML = "";
+      const header = document.createElement("div");
+      header.className = "r34-ov-header";
+      header.textContent = "#" + postId;
+      el.appendChild(header);
+      const hint = document.createElement("div");
+      hint.className = "r34-ov-hint";
+      hint.textContent = "\u26A0\uFE0F Tags could not be loaded";
+      el.appendChild(hint);
     };
     const renderTags = (el, postId, tags) => {
       el.innerHTML = "";
@@ -1835,6 +1890,7 @@
       el.appendChild(hint);
     };
     const positionOverlay = (el, thumb) => {
+      if (!thumb || typeof thumb.getBoundingClientRect !== "function") return;
       const rect = thumb.getBoundingClientRect();
       const width = 380;
       let left = rect.right + 12;
@@ -1844,32 +1900,60 @@
       el.style.left = left + "px";
       el.style.top = top + "px";
     };
-    const showOverlay = async (thumb) => {
+    const showOverlay = (thumb) => {
       const postId = getThumbId(thumb);
       if (!postId) return;
-      const seq = ++fetchSeq;
-      let tags = postCache.get(postId);
-      if (!tags) {
-        try {
-          tags = await fetchPostTags(postId);
-          if (seq !== fetchSeq) return;
-          if (postCache.size >= CACHE_LIMIT) postCache.delete(postCache.keys().next().value);
-          postCache.set(postId, tags);
-        } catch (e) {
-          tags = getTagsFromTitle(thumb);
+      currentThumb = thumb;
+      activePostId = postId;
+      const el = getOverlay();
+      el.style.display = "block";
+      const cached = postCache.get(postId);
+      if (cached && cached.length) {
+        renderTags(el, postId, cached);
+        positionOverlay(el, thumb);
+        return;
+      }
+      const running = inFlight.get(postId);
+      if (!running) {
+        const instant = getTagsFromThumb(thumb);
+        if (instant.length) {
+          renderTags(el, postId, instant);
+        } else {
+          renderLoading(el, postId);
         }
       }
-      if (seq !== fetchSeq) return;
-      if (!tags || !tags.length) return;
-      const el = getOverlay();
-      renderTags(el, postId, tags);
-      el.style.display = "block";
       positionOverlay(el, thumb);
+      let promise = running;
+      if (!promise) {
+        promise = fetchPostTags(postId).then((tags) => {
+          inFlight.delete(postId);
+          if (tags && tags.length) {
+            if (postCache.size >= CACHE_LIMIT) postCache.delete(postCache.keys().next().value);
+            postCache.set(postId, tags);
+          }
+          return tags;
+        }).catch((err) => {
+          inFlight.delete(postId);
+          console.debug("[Overlay] Tags-Fetch fehlgeschlagen:", err);
+          return null;
+        });
+        inFlight.set(postId, promise);
+      }
+      promise.then((tags) => {
+        if (activePostId !== postId) return;
+        if (tags && tags.length) {
+          renderTags(el, postId, tags);
+        } else if (!getTagsFromThumb(currentThumb).length) {
+          renderError(el, postId);
+        }
+        positionOverlay(el, currentThumb);
+      });
     };
     document.addEventListener("mouseover", (e) => {
       const target = e.target;
       if (!target || typeof target.closest !== "function") return;
       if (overlay && overlay.contains(target)) {
+        clearTimeout(showTimer);
         clearTimeout(hideTimer);
         return;
       }
@@ -1880,6 +1964,7 @@
         hideTimer = setTimeout(hideOverlay, HIDE_DELAY_MS);
         return;
       }
+      if (currentThumb && currentThumb !== thumb) activePostId = null;
       clearTimeout(showTimer);
       showTimer = setTimeout(() => showOverlay(thumb), SHOW_DELAY_MS);
     });
@@ -1913,6 +1998,204 @@
     window.addEventListener("replacestate", hideOverlay);
   };
 
+  // src/infinite-scroll.js
+  var THROTTLE_MS = 200;
+  var FETCH_DELAY_MS = 250;
+  var BOTTOM_THRESHOLD = 600;
+  var RATE_INTERVAL_MS = 500;
+  var RateLimiter = class {
+    constructor({ minIntervalMs = RATE_INTERVAL_MS } = {}) {
+      this.minIntervalMs = minIntervalMs;
+      this._queue = [];
+      this._active = 0;
+      this._lastRun = 0;
+    }
+    run(task) {
+      return new Promise((resolve, reject) => {
+        this._queue.push({ task, resolve, reject });
+        this._pump();
+      });
+    }
+    async _pump() {
+      while (this._active === 0 && this._queue.length) {
+        const { task, resolve, reject } = this._queue.shift();
+        const wait = Math.max(0, this._lastRun + this.minIntervalMs - Date.now());
+        if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+        this._lastRun = Date.now();
+        this._active = 1;
+        task().then(resolve, reject).finally(() => {
+          this._active = 0;
+          this._pump();
+        });
+      }
+    }
+  };
+  var setupInfiniteScroll = () => {
+    GM_addStyle(INFINITE_SCROLL_CSS);
+    const limiter = new RateLimiter();
+    const state = {
+      baseUrl: null,
+      currentPage: 0,
+      hasMore: true,
+      isLoading: false,
+      fetchTimer: null,
+      scrollCheckAt: 0,
+      pagetualHinted: false
+    };
+    const getThumbId = (thumb) => {
+      if (thumb.id && thumb.id[0] === "p" && /^\d+$/.test(thumb.id.slice(1))) return thumb.id.slice(1);
+      const a = thumb.querySelector('a[href*="page=post"][href*="id="]');
+      if (a) {
+        try {
+          return new URL(a.href, location.href).searchParams.get("id");
+        } catch (e) {
+          return null;
+        }
+      }
+      return null;
+    };
+    const getRouteInfo = () => {
+      const route = getRoute();
+      const pid = route.url.searchParams.get("pid");
+      const page = pid === null || pid === "" ? 0 : Math.max(0, Math.floor(parseInt(pid, 10) / getPerPage()));
+      return {
+        isList: route.page === "post" && route.section === "list",
+        baseUrl: location.href.replace(/[?&]pid=\d+/, ""),
+        page
+      };
+    };
+    const getStatusEl = () => {
+      let el = document.getElementById("r34-inf-scroll-status");
+      if (!el) {
+        el = document.createElement("div");
+        el.id = "r34-inf-scroll-status";
+        document.body.appendChild(el);
+      }
+      return el;
+    };
+    const setStatus = (text, cls) => {
+      const el = getStatusEl();
+      el.textContent = text || "";
+      el.className = cls || "";
+    };
+    const clearStatus = () => {
+      const el = document.getElementById("r34-inf-scroll-status");
+      if (el) el.remove();
+    };
+    const resetForRoute = (info2) => {
+      state.baseUrl = info2.baseUrl;
+      state.currentPage = info2.page;
+      state.hasMore = true;
+      state.isLoading = false;
+      if (state.fetchTimer) {
+        clearTimeout(state.fetchTimer);
+        state.fetchTimer = null;
+      }
+      clearStatus();
+    };
+    const fetchPage = async (url) => {
+      const res = await fetch(url, { credentials: "include" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return res.text();
+    };
+    const parseThumbs = (html) => {
+      const dom = new DOMParser().parseFromString(html, "text/html");
+      const imageList = dom.querySelector("div.image-list");
+      return Array.from((imageList || dom).querySelectorAll("span.thumb"));
+    };
+    const loadMore = async () => {
+      if (state.isLoading || !state.hasMore) return;
+      const info2 = getRouteInfo();
+      if (!info2.isList) return;
+      if (info2.baseUrl !== state.baseUrl) resetForRoute(info2);
+      state.isLoading = true;
+      setStatus("Loading\u2026", "r34-inf-loading");
+      try {
+        const nextPid = (state.currentPage + 1) * getPerPage();
+        const nextUrl = state.baseUrl + (state.baseUrl.includes("?") ? "&" : "?") + "pid=" + nextPid;
+        const html = await limiter.run(() => fetchPage(nextUrl));
+        const thumbs = parseThumbs(html);
+        const existingIds = /* @__PURE__ */ new Set();
+        document.querySelectorAll("span.thumb").forEach((t) => {
+          const id = getThumbId(t);
+          if (id) existingIds.add(id);
+        });
+        const newIds = thumbs.map(getThumbId).filter(Boolean);
+        const allDuplicates = newIds.length > 0 && newIds.every((id) => existingIds.has(id));
+        if (thumbs.length === 0 || allDuplicates) {
+          state.hasMore = false;
+          setStatus("\u2014 End of results \u2014");
+          return;
+        }
+        const imageList = document.querySelector("#content > div.image-list") || document.querySelector("div.image-list");
+        if (!imageList) {
+          state.hasMore = false;
+          return;
+        }
+        const fragment = document.createDocumentFragment();
+        thumbs.forEach((t) => fragment.appendChild(t));
+        imageList.appendChild(fragment);
+        state.currentPage += 1;
+        clearStatus();
+      } catch (e) {
+        console.debug("[InfiniteScroll] Fehler beim Laden:", e);
+        setStatus("\u26A0\uFE0F Load failed \u2013 scroll to retry", "r34-inf-error");
+      } finally {
+        state.isLoading = false;
+      }
+    };
+    const onScroll = () => {
+      const now = Date.now();
+      if (now - state.scrollCheckAt < THROTTLE_MS) return;
+      state.scrollCheckAt = now;
+      const info2 = getRouteInfo();
+      if (!info2.isList) return;
+      if (info2.baseUrl !== state.baseUrl) resetForRoute(info2);
+      if (!state.hasMore || state.isLoading) return;
+      const nearBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - BOTTOM_THRESHOLD;
+      if (nearBottom) {
+        if (state.fetchTimer) clearTimeout(state.fetchTimer);
+        state.fetchTimer = setTimeout(loadMore, FETCH_DELAY_MS);
+      }
+    };
+    const detectPagetual = () => {
+      try {
+        if (window.pagetual || typeof unsafeWindow !== "undefined" && (unsafeWindow.pagetual || unsafeWindow.pagetualRule || unsafeWindow.pagetualRules)) {
+          return true;
+        }
+        const el = document.querySelector("#pagetual-sideController, #pagetual_pageBar, #pagetual-preload, #pagetual-nextSwitch, #pagetual-picker, .pagetual_pageNum");
+        return !!el && (!!el.id || el.className && String(el.className).includes("pagetual"));
+      } catch (e) {
+        return false;
+      }
+    };
+    const showPagetualHint = () => {
+      if (state.pagetualHinted) return;
+      state.pagetualHinted = true;
+      const toast = document.createElement("div");
+      toast.id = "r34-inf-pagetual-hint";
+      toast.textContent = "\u26A0\uFE0F Built-in Infinite Scroll is active \u2013 please disable the Pagetual extension to avoid double-loading.";
+      document.body.appendChild(toast);
+      setTimeout(() => toast.remove(), 8e3);
+    };
+    const onRouteChange = () => {
+      const info2 = getRouteInfo();
+      if (info2.isList) resetForRoute(info2);
+      else clearStatus();
+    };
+    const info = getRouteInfo();
+    if (info.isList) {
+      resetForRoute(info);
+      if (detectPagetual()) showPagetualHint();
+      onScroll();
+    }
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll, { passive: true });
+    window.addEventListener("popstate", onRouteChange);
+    window.addEventListener("pushstate", onRouteChange);
+    window.addEventListener("replacestate", onRouteChange);
+  };
+
   // src/init.js
   var cleanup = () => {
     observers.forEach((obs) => {
@@ -1935,6 +2218,7 @@
     setupControlPanel();
     setupSidebarIntegration();
     if (CONFIG.thumbOverlay) setupThumbOverlay();
+    if (CONFIG.infiniteScroll) setupInfiniteScroll();
     if (CONFIG.restoreDeletedPost && canRestore && getRoute().isPostView) setTimeout(restoreDeletedPost, 500);
     const runAll = (contexts = [document]) => {
       const unique = dedupeContexts(contexts);

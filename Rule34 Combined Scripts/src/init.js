@@ -5,6 +5,7 @@ import { handleOptionsPage, checkApiKey, restoreDeletedPost } from './api.js';
 import { setupControlPanel } from './panel.js';
 import { setupSidebarIntegration } from './sidebar.js';
 import { setupThumbOverlay } from './overlay.js';
+import { setupInfiniteScroll } from './infinite-scroll.js';
 
     // --- CLEANUP FUNKTION ---
     const cleanup = () => {
@@ -32,6 +33,7 @@ import { setupThumbOverlay } from './overlay.js';
         setupControlPanel();
         setupSidebarIntegration();
         if (CONFIG.thumbOverlay) setupThumbOverlay();
+        if (CONFIG.infiniteScroll) setupInfiniteScroll();
         // Kein zweites initObservers/processAll: Guard macht es idempotent,
         // runAll() darunter verarbeitet den kompletten DOM.
         if (CONFIG.restoreDeletedPost && canRestore && getRoute().isPostView) setTimeout(restoreDeletedPost, 500);

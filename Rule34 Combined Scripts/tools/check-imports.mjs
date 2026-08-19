@@ -13,7 +13,8 @@ const EXPORTS = {
     'sidebar.js': ['setupSidebarIntegration', 'refreshBlacklistedSidebar'],
     'panel.js': ['setupControlPanel'],
     'overlay.js': ['setupThumbOverlay'],
-    'css.js': ['TAG_CSS', 'HEADER_CSS', 'PAGE_INDICATOR_CSS', 'BLACKLIST_CSS', 'PANEL_CSS', 'API_MODAL_CSS', 'OVERLAY_CSS'],
+    'infinite-scroll.js': ['setupInfiniteScroll'],
+    'css.js': ['TAG_CSS', 'HEADER_CSS', 'PAGE_INDICATOR_CSS', 'BLACKLIST_CSS', 'PANEL_CSS', 'API_MODAL_CSS', 'OVERLAY_CSS', 'INFINITE_SCROLL_CSS'],
 };
 
 const files = Object.keys(EXPORTS);

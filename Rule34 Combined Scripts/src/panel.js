@@ -41,7 +41,7 @@ import { PANEL_CSS } from './css.js';
 
         const form = document.createElement('form');
         const groupedFeatures = {
-            'Core': ['favoriteOnMouse', 'removeDuplicates', 'removeAnnoyances', 'fixPaginatorLinks', 'removePidParameter', 'restoreDeletedPost'],
+            'Core': ['favoriteOnMouse', 'removeDuplicates', 'removeAnnoyances', 'fixPaginatorLinks', 'removePidParameter', 'restoreDeletedPost', 'infiniteScroll'],
             'Performance': ['nativeLazyLoading'],
             'Visual': ['collapsibleHeader', 'hideBlacklisted', 'hideEmptyThumbSpans', 'faviconChanger', 'pageIndicator', 'removeThumbTitles', 'cleanupFavoritesArtifacts', 'favoriteMarker', 'thumbOverlay']
         };
@@ -61,7 +61,8 @@ import { PANEL_CSS } from './css.js';
             removeThumbTitles: 'Entfernt Tooltips von Thumbnails',
             cleanupFavoritesArtifacts: 'Räumt Lücken/Reste auf Favoriten-Seiten auf',
             favoriteMarker: 'Markiert favorisierte Posts auf Suchergebnis-Seiten',
-            thumbOverlay: 'Zeigt Tags beim Hovern über Thumbnails'
+            thumbOverlay: 'Zeigt Tags beim Hovern über Thumbnails',
+            infiniteScroll: 'Lädt Suchergebnis-Seiten automatisch nach (ersetzt Pagetual)'
         };
 
         Object.entries(groupedFeatures).forEach(([group, keys]) => {

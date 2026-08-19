@@ -10,6 +10,7 @@
 //   PANEL_CSS          → panel.js (setupControlPanel, inkl. Tooltip-Info)
 //   API_MODAL_CSS      → api.js (showApiKeyPrompt)
 //   OVERLAY_CSS        → overlay.js (Thumbnail-Hover-Overlay)
+//   INFINITE_SCROLL_CSS → infinite-scroll.js (Status + Pagetual-Hinweis)
 
 // --- Tag Hider++ / SmartSkip+ (tag-hider.js): Buttons + Regeln-Modal (klassenbasiert) ---
 export const TAG_CSS = [
@@ -56,6 +57,14 @@ export const PANEL_CSS = [
   '.r34-panel .cancel-btn{background:#444}',
   '.tooltip-info{cursor:help;margin-left:4px;opacity:.7}',
   '.tooltip-info:hover{opacity:1}',
+].join('\n');
+
+// --- Infinite-Scroll (infinite-scroll.js): Status + Pagetual-Hinweis ---
+export const INFINITE_SCROLL_CSS = [
+    '#r34-inf-scroll-status{text-align:center;padding:10px 0;color:#888;font-size:12px;font-family:ui-sans-serif,system-ui,sans-serif;user-select:none}',
+    '#r34-inf-scroll-status.r34-inf-loading{color:#6cf}',
+    '#r34-inf-scroll-status.r34-inf-error{color:#f66}',
+    '#r34-inf-pagetual-hint{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:100000;background:#3a2a00;color:#ffd27a;border:1px solid #7a5a00;border-radius:6px;padding:8px 14px;font-size:13px;font-family:ui-sans-serif,system-ui,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.5)}',
 ].join('\n');
 
 // --- Thumbnail-Hover-Overlay (overlay.js): Tags mit Kategorien-Farben ---
