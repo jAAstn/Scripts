@@ -9,10 +9,11 @@ const EXPORTS = {
     'parser.js': ['normalizeTag', 'wildcardToRegex', 'tokenizeRule', 'parseRuleLine', 'astToText', 'walkTokens', 'compileAst', 'v2ToAst', 'parseRulesInput', 'compileRules', 'anyRuleMatches'],
     'tag-hider.js': ['TAG'],
     'api.js': ['handleOptionsPage', 'checkApiKey', 'restoreDeletedPost'],
-    'features.js': ['setupFavoriteOnHover', 'setupCollapsibleHeader', 'dedupeContexts', 'hideBlacklisted', 'removeAnnoyances', 'cleanupFavoritesArtifacts', 'fixPaginatorLinks', 'removePidParameter', 'setNativeLazyLoading', 'hideEmptyThumbSpans', 'removeThumbTitle', 'removeDuplicateThumbnails', 'updateFavicon', 'updatePageIndicator'],
+    'features.js': ['setupFavoriteOnHover', 'setupCollapsibleHeader', 'dedupeContexts', 'hideBlacklisted', 'removeAnnoyances', 'cleanupFavoritesArtifacts', 'fixPaginatorLinks', 'removePidParameter', 'setNativeLazyLoading', 'hideEmptyThumbSpans', 'removeThumbTitle', 'removeDuplicateThumbnails', 'updateFavicon', 'updatePageIndicator', 'markFavoritedThumbs'],
     'sidebar.js': ['setupSidebarIntegration', 'refreshBlacklistedSidebar'],
     'panel.js': ['setupControlPanel'],
-    'css.js': ['TAG_CSS', 'HEADER_CSS', 'PAGE_INDICATOR_CSS', 'BLACKLIST_CSS', 'PANEL_CSS', 'API_MODAL_CSS'],
+    'overlay.js': ['setupThumbOverlay'],
+    'css.js': ['TAG_CSS', 'HEADER_CSS', 'PAGE_INDICATOR_CSS', 'BLACKLIST_CSS', 'PANEL_CSS', 'API_MODAL_CSS', 'OVERLAY_CSS'],
 };
 
 const files = Object.keys(EXPORTS);

@@ -33,6 +33,8 @@
         pageIndicator: true,
         removeThumbTitles: true,
         cleanupFavoritesArtifacts: true,
+        favoriteMarker: true,
+        thumbOverlay: true,
     };
 
     const getRoute = (href = location.href) => {

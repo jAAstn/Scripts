@@ -344,6 +344,46 @@ lesbare Diffs erzeugen.
 **Betroffen:** neu `src/css.js`; `tag-hider.js`, `features.js`, `panel.js`, `api.js`
 (CSS-Importe); Build-Artefakt `Rule34 Combined Scripts.js` (@version 5.29).
 
+## v5.30 – Drei neue Features (aus der Favorites-Search-Gallery-Analyse übernommen)
+
+**Ziel:** Drei Features aus der Analyse des "Rule34 Favorites Search Gallery"-Scripts nachbauen,
+die OHNE dessen Backend-Server auskommen (reines rule34-HTML + Cookie + IndexedDB).
+
+**Änderungen:**
+
+1. **Blacklist auf fremden Profil-Favoriten-Seiten (TAG-Modul):**
+   - Neu: `getOwnUserId()` (liest die `user_id`-Cookie), `isForeignFavoritesPage()`
+     (erkennt `page=favorites&s=view&id=<andererUser>`), `getCookieBlacklistCompiled()`.
+   - `processFavoritesPage()` wendet die eigene `tag_blacklist`-Cookie als zusaetzliche
+     Wort-Regeln an – aber NUR auf fremden Favoriten-Seiten (rule34 markiert dort nichts als
+     geblacklistet; auf der eigenen Seite uebernimmt rule34 das nativ).
+   - Passende Posts werden wie Tag-Hider-Regeln versteckt (`hideElement` + Zaehler).
+     Kein neuer Storage, keine neue Konfiguration.
+
+2. **Favoriten-Marker auf Suchergebnis-Seiten (features.js):**
+   - Neu: `loadFavoriteIds()` (liest den Favoriten-Cache des Rule34 Favorites Enhancers
+     aus IndexedDB `R34FavDB`/`favoritesStore`/`allImagesPayload`), `getThumbPostId()`,
+     `markFavoritedThumbs(ctx)`.
+   - Bereits favorisierte Posts bekommen auf `page=post&s=list` einen roten Rahmen
+     (box-shadow) – die IDs werden einmalig geladen und fuer alle Batches (inkl. Pagetual)
+     gecacht (`data-r34-fav-marked`-Guard).
+   - Neues Config-Flag `favoriteMarker` (Standard AN, Panel "Visual").
+
+3. **Hover-Overlay mit Tag-Kategorien (neues Modul src/overlay.js):**
+   - `setupThumbOverlay()`: Hover ueber einen Thumbnail laedt die Post-Seite einmalig
+     (same-origin `fetch`, per Post-ID gecacht) und zeigt die Tags gruppiert nach
+     Kategorie mit Farben (artist/copyright/character/metadata/deprecated/lore/general;
+     general gekappt auf 12 + "+N").
+   - Klick-Aktionen: Linksklick = Tag zur Suche hinzufuegen, Rechtsklick = als `-Tag`
+     ausschliessen, Mittelklick = direkt suchen (Formular absenden).
+   - Kategorien kommen per Post-Seiten-Scrape (`li.tag.tag-type-*`) – kein Backend noetig.
+   - Neues Config-Flag `thumbOverlay` (Standard AN, Panel "Visual"); Styles zentral in
+     `OVERLAY_CSS` (src/css.js).
+
+**Betroffen:** TAG-Modul (processFavoritesPage + Helfer), features.js (markFavoritedThumbs),
+neu src/overlay.js, css.js (OVERLAY_CSS), core.js (Config), panel.js (Visual), init.js;
+Build-Artefakt `Rule34 Combined Scripts.js` (@version 5.30).
+
 ---
 
 ## Häufige Befehle (Entwicklung)

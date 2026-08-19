@@ -196,6 +196,69 @@ import { HEADER_CSS, PAGE_INDICATOR_CSS, BLACKLIST_CSS } from './css.js';
         fn.reset = () => { seenIds = new Set(); };
         return fn;
     })();
+
+    // --- FAVORITEN-MARKER (Suchergebnis-Seiten) ---
+    // Markiert Posts, die im Favoriten-Cache des Rule34 Favorites Enhancers
+    // (IndexedDB: R34FavDB/favoritesStore/allImagesPayload) liegen, mit einem
+    // roten Rahmen. Die IDs werden einmalig geladen und fuer alle Batches gecacht.
+    const loadFavoriteIds = () => new Promise((resolve) => {
+        try {
+            if (!('indexedDB' in window)) { resolve(new Set()); return; }
+            const req = indexedDB.open('R34FavDB', 1);
+            req.onsuccess = () => {
+                const db = req.result;
+                try {
+                    const tx = db.transaction('favoritesStore', 'readonly');
+                    const store = tx.objectStore('favoritesStore');
+                    const getReq = store.get('allImagesPayload');
+                    getReq.onsuccess = () => {
+                        const payload = getReq.result;
+                        const imgs = payload && Array.isArray(payload.images)
+                        ? payload.images
+                        : (Array.isArray(payload) ? payload : []);
+                        resolve(new Set(imgs.map(i => String(i && i.id)).filter(Boolean)));
+                    };
+                    getReq.onerror = () => resolve(new Set());
+                } catch (e) { resolve(new Set()); }
+            };
+            req.onerror = () => resolve(new Set());
+            req.onblocked = () => resolve(new Set());
+        } catch (e) { resolve(new Set()); }
+    });
+    const getThumbPostId = (thumb) => {
+        if (thumb.id && thumb.id[0] === 'p' && /^\d+$/.test(thumb.id.slice(1))) return thumb.id.slice(1);
+        const a = thumb.querySelector('a[href*="page=post"][href*="id="]');
+        if (a) {
+            try { return new URL(a.href, location.href).searchParams.get('id'); } catch (e) { return null; }
+        }
+        return null;
+    };
+    const markFavoritedThumbs = (() => {
+        let favIdsPromise = null;
+        const getFavIds = () => {
+            if (!favIdsPromise) favIdsPromise = loadFavoriteIds();
+            return favIdsPromise;
+        };
+        const fn = (ctx) => {
+            const r = getRoute();
+            if (!(r.page === 'post' && r.section === 'list')) return;
+            getFavIds().then(favIds => {
+                if (!favIds || favIds.size === 0) return;
+                const thumbs = ctx && ctx.matches && ctx.matches('span.thumb')
+                ? [ctx]
+                : Array.from((ctx && ctx.querySelectorAll ? ctx.querySelectorAll('span.thumb') : []) || []);
+                thumbs.forEach(thumb => {
+                    if (thumb.dataset && thumb.dataset.r34FavMarked === '1') return;
+                    const id = getThumbPostId(thumb);
+                    if (id && favIds.has(id)) {
+                        if (thumb.dataset) thumb.dataset.r34FavMarked = '1';
+                        thumb.style.boxShadow = '0 0 0 3px #ff4444';
+                    }
+                });
+            });
+        };
+        return fn;
+    })();
     const updateFavicon = () => {
         try {
             // 4 eindeutige Icons; 'profile-name'/'profile-id' teilen denselben URI
@@ -363,4 +426,4 @@ import { HEADER_CSS, PAGE_INDICATOR_CSS, BLACKLIST_CSS } from './css.js';
         return unique;
     };
 
-export { setupFavoriteOnHover, setupCollapsibleHeader, dedupeContexts, hideBlacklisted, removeAnnoyances, cleanupFavoritesArtifacts, fixPaginatorLinks, removePidParameter, setNativeLazyLoading, hideEmptyThumbSpans, removeThumbTitle, removeDuplicateThumbnails, updateFavicon, updatePageIndicator };
+export { setupFavoriteOnHover, setupCollapsibleHeader, dedupeContexts, hideBlacklisted, removeAnnoyances, cleanupFavoritesArtifacts, fixPaginatorLinks, removePidParameter, setNativeLazyLoading, hideEmptyThumbSpans, removeThumbTitle, removeDuplicateThumbnails, updateFavicon, updatePageIndicator, markFavoritedThumbs };

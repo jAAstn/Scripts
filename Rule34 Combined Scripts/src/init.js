@@ -1,9 +1,10 @@
 import { CONFIG, CONSTANTS, getRoute, observers, debounce } from './core.js';
 import { TAG } from './tag-hider.js';
-import { hideBlacklisted, removeDuplicateThumbnails, removeAnnoyances, fixPaginatorLinks, removePidParameter, setNativeLazyLoading, removeThumbTitle, hideEmptyThumbSpans, cleanupFavoritesArtifacts, updateFavicon, updatePageIndicator, setupFavoriteOnHover, setupCollapsibleHeader, dedupeContexts } from './features.js';
+import { hideBlacklisted, removeDuplicateThumbnails, removeAnnoyances, fixPaginatorLinks, removePidParameter, setNativeLazyLoading, removeThumbTitle, hideEmptyThumbSpans, cleanupFavoritesArtifacts, updateFavicon, updatePageIndicator, setupFavoriteOnHover, setupCollapsibleHeader, dedupeContexts, markFavoritedThumbs } from './features.js';
 import { handleOptionsPage, checkApiKey, restoreDeletedPost } from './api.js';
 import { setupControlPanel } from './panel.js';
 import { setupSidebarIntegration } from './sidebar.js';
+import { setupThumbOverlay } from './overlay.js';
 
     // --- CLEANUP FUNKTION ---
     const cleanup = () => {
@@ -30,6 +31,7 @@ import { setupSidebarIntegration } from './sidebar.js';
         if (CONFIG.collapsibleHeader) setupCollapsibleHeader();
         setupControlPanel();
         setupSidebarIntegration();
+        if (CONFIG.thumbOverlay) setupThumbOverlay();
         // Kein zweites initObservers/processAll: Guard macht es idempotent,
         // runAll() darunter verarbeitet den kompletten DOM.
         if (CONFIG.restoreDeletedPost && canRestore && getRoute().isPostView) setTimeout(restoreDeletedPost, 500);
@@ -46,6 +48,7 @@ import { setupSidebarIntegration } from './sidebar.js';
                 if (CONFIG.removePidParameter) removePidParameter(ctx);
                 if (CONFIG.nativeLazyLoading) setNativeLazyLoading(ctx);
                 if (CONFIG.removeThumbTitles) removeThumbTitle(ctx);
+                if (CONFIG.favoriteMarker) markFavoritedThumbs(ctx);
             });
             // Leere Thumb-Spans erst nach dem Paint prüfen – blockiert den Load nicht mehr
             if (CONFIG.hideEmptyThumbSpans) {

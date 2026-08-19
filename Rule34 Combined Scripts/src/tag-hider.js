@@ -62,6 +62,28 @@ import { TAG_CSS } from './css.js';
             } catch (e) { /* ignore */ }
             return [];
         };
+        // Eigene User-ID aus dem rule34-Cookie (zum Erkennen fremder Favoriten-Seiten)
+        const getOwnUserId = () => {
+            try {
+                const m = document.cookie.match(new RegExp('(^| )user_id=([^;]+)'));
+                return m ? m[2] : null;
+            } catch (e) { return null; }
+        };
+        // Fremde Profil-Favoriten-Seite? (page=favorites&s=view&id=<andererUser>)
+        // rule34 wendet die eigene tag_blacklist dort NICHT an - das Script übernimmt das.
+        const isForeignFavoritesPage = () => {
+            const r = getRoute();
+            if (!(r.isFavoritesPage && r.section === 'view')) return false;
+            if (!r.id) return false; // ohne Profil-ID (eigene Favoriten-Shortcut) -> nativ behandelt
+            const own = getOwnUserId();
+            return !own || r.id !== own;
+        };
+        // Cookie-Blacklist als zusaetzliche Wort-Regeln kompilieren (nur auf fremden Favoriten-Seiten)
+        const getCookieBlacklistCompiled = () => {
+            const tags = getTagsFromCookie();
+            if (!tags.length) return null;
+            return compileRules(tags.map(t => ({ kind: 'word', value: t })));
+        };
         let rules = [];
         let compiled = [];
         const loadRules = (key) => {
@@ -286,6 +308,8 @@ import { TAG_CSS } from './css.js';
             if (!enabled) return;
             const cache = getThumbCache();
             parseFavScripts(cache);
+            // Cookie-Blacklist (eigene tag_blacklist) nur auf fremden Favoriten-Seiten anwenden
+            const cookieRules = isForeignFavoritesPage() ? getCookieBlacklistCompiled() : null;
             const slots = document.querySelectorAll('a[href*="page=post"][href*="id="]');
             for (let i = 0; i < slots.length; i++) {
                 const a = slots[i];
@@ -296,7 +320,7 @@ import { TAG_CSS } from './css.js';
                 const postTags = getThumbTags(slot, cache);
                 if (!postTags) continue;
                 slot.dataset[PROCESSED_ATTR] = '1';
-                if (anyRuleMatches(compiled, postTags)) {
+                if (anyRuleMatches(compiled, postTags) || (cookieRules && anyRuleMatches(cookieRules, postTags))) {
                     const parentSpan = slot.parentElement;
                     hideElement(parentSpan && parentSpan.tagName === 'SPAN' ? parentSpan : slot);
                 }

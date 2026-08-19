@@ -43,7 +43,7 @@ import { PANEL_CSS } from './css.js';
         const groupedFeatures = {
             'Core': ['favoriteOnMouse', 'removeDuplicates', 'removeAnnoyances', 'fixPaginatorLinks', 'removePidParameter', 'restoreDeletedPost'],
             'Performance': ['nativeLazyLoading'],
-            'Visual': ['collapsibleHeader', 'hideBlacklisted', 'hideEmptyThumbSpans', 'faviconChanger', 'pageIndicator', 'removeThumbTitles', 'cleanupFavoritesArtifacts']
+            'Visual': ['collapsibleHeader', 'hideBlacklisted', 'hideEmptyThumbSpans', 'faviconChanger', 'pageIndicator', 'removeThumbTitles', 'cleanupFavoritesArtifacts', 'favoriteMarker', 'thumbOverlay']
         };
         const descriptions = {
             favoriteOnMouse: 'Favorisieren mit Seitentaste (X1)',
@@ -59,7 +59,9 @@ import { PANEL_CSS } from './css.js';
             faviconChanger: 'Ändert das Favicon je nach Seite',
             pageIndicator: 'Zeigt aktuelle Seitennummer an',
             removeThumbTitles: 'Entfernt Tooltips von Thumbnails',
-            cleanupFavoritesArtifacts: 'Räumt Lücken/Reste auf Favoriten-Seiten auf'
+            cleanupFavoritesArtifacts: 'Räumt Lücken/Reste auf Favoriten-Seiten auf',
+            favoriteMarker: 'Markiert favorisierte Posts auf Suchergebnis-Seiten',
+            thumbOverlay: 'Zeigt Tags beim Hovern über Thumbnails'
         };
 
         Object.entries(groupedFeatures).forEach(([group, keys]) => {

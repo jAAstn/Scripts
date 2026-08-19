@@ -2,7 +2,7 @@
 // @name         Rule34 Combined Scripts
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      5.29
+// @version      5.30
 // @description  Combines multiple scripts for rule34 with performance improvements, UI Panel, API key support + integrated Tag Hider++ (live toggle, no reload).
 // @match        https://rule34.xxx/*
 // @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAAAAGVQALYondf////+67aQPAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC
@@ -59,7 +59,9 @@
     faviconChanger: true,
     pageIndicator: true,
     removeThumbTitles: true,
-    cleanupFavoritesArtifacts: true
+    cleanupFavoritesArtifacts: true,
+    favoriteMarker: true,
+    thumbOverlay: true
   };
   var getRoute = (href = location.href) => {
     const url = new URL(href, location.href);
@@ -453,6 +455,16 @@
     ".tooltip-info{cursor:help;margin-left:4px;opacity:.7}",
     ".tooltip-info:hover{opacity:1}"
   ].join("\n");
+  var OVERLAY_CSS = [
+    "#r34-thumb-overlay{position:fixed;z-index:99999;background:rgba(24,24,24,.97);color:#eee;border:1px solid #555;border-radius:6px;padding:8px 10px;font-size:12px;max-width:380px;box-shadow:0 6px 20px rgba(0,0,0,.55);font-family:ui-sans-serif,system-ui,sans-serif;display:none}",
+    "#r34-thumb-overlay .r34-ov-header{font-weight:700;color:#888;border-bottom:1px solid #444;padding-bottom:4px;margin-bottom:6px}",
+    "#r34-thumb-overlay .r34-ov-group{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-bottom:5px}",
+    "#r34-thumb-overlay .r34-ov-label{font-size:10px;text-transform:uppercase;letter-spacing:.5px;opacity:.85;margin-right:2px;min-width:52px}",
+    "#r34-thumb-overlay .r34-ov-tag{cursor:pointer;padding:2px 6px;border:1px solid;border-radius:10px;font-size:11px;background:rgba(255,255,255,.04);user-select:none}",
+    "#r34-thumb-overlay .r34-ov-tag:hover{background:rgba(255,255,255,.12)}",
+    "#r34-thumb-overlay .r34-ov-more{font-size:10px;color:#777;align-self:center}",
+    "#r34-thumb-overlay .r34-ov-hint{font-size:10px;color:#777;margin-top:6px}"
+  ].join("\n");
   var API_MODAL_CSS = [
     "#r34-modal-overlay{position:fixed;top:0;left:0;width:100%;height:100%;background-color:rgba(0,0,0,.7);display:flex;justify-content:center;align-items:center;z-index:99999;font-family:sans-serif}",
     "#r34-modal-content{background-color:#1e1e1e;color:#eee;padding:20px 30px;border-radius:8px;text-align:center;max-width:400px;border:1px solid #555}",
@@ -523,6 +535,26 @@
       } catch (e) {
       }
       return [];
+    };
+    const getOwnUserId = () => {
+      try {
+        const m = document.cookie.match(new RegExp("(^| )user_id=([^;]+)"));
+        return m ? m[2] : null;
+      } catch (e) {
+        return null;
+      }
+    };
+    const isForeignFavoritesPage = () => {
+      const r = getRoute();
+      if (!(r.isFavoritesPage && r.section === "view")) return false;
+      if (!r.id) return false;
+      const own = getOwnUserId();
+      return !own || r.id !== own;
+    };
+    const getCookieBlacklistCompiled = () => {
+      const tags = getTagsFromCookie();
+      if (!tags.length) return null;
+      return compileRules(tags.map((t) => ({ kind: "word", value: t })));
     };
     let rules = [];
     let compiled = [];
@@ -789,6 +821,7 @@
       if (!enabled) return;
       const cache = getThumbCache();
       parseFavScripts(cache);
+      const cookieRules = isForeignFavoritesPage() ? getCookieBlacklistCompiled() : null;
       const slots = document.querySelectorAll('a[href*="page=post"][href*="id="]');
       for (let i = 0; i < slots.length; i++) {
         const a = slots[i];
@@ -799,7 +832,7 @@
         const postTags = getThumbTags(slot, cache);
         if (!postTags) continue;
         slot.dataset[PROCESSED_ATTR] = "1";
-        if (anyRuleMatches(compiled, postTags)) {
+        if (anyRuleMatches(compiled, postTags) || cookieRules && anyRuleMatches(cookieRules, postTags)) {
           const parentSpan = slot.parentElement;
           hideElement(parentSpan && parentSpan.tagName === "SPAN" ? parentSpan : slot);
         }
@@ -1079,6 +1112,71 @@
     };
     fn.reset = () => {
       seenIds = /* @__PURE__ */ new Set();
+    };
+    return fn;
+  })();
+  var loadFavoriteIds = () => new Promise((resolve) => {
+    try {
+      if (!("indexedDB" in window)) {
+        resolve(/* @__PURE__ */ new Set());
+        return;
+      }
+      const req = indexedDB.open("R34FavDB", 1);
+      req.onsuccess = () => {
+        const db = req.result;
+        try {
+          const tx = db.transaction("favoritesStore", "readonly");
+          const store = tx.objectStore("favoritesStore");
+          const getReq = store.get("allImagesPayload");
+          getReq.onsuccess = () => {
+            const payload = getReq.result;
+            const imgs = payload && Array.isArray(payload.images) ? payload.images : Array.isArray(payload) ? payload : [];
+            resolve(new Set(imgs.map((i) => String(i && i.id)).filter(Boolean)));
+          };
+          getReq.onerror = () => resolve(/* @__PURE__ */ new Set());
+        } catch (e) {
+          resolve(/* @__PURE__ */ new Set());
+        }
+      };
+      req.onerror = () => resolve(/* @__PURE__ */ new Set());
+      req.onblocked = () => resolve(/* @__PURE__ */ new Set());
+    } catch (e) {
+      resolve(/* @__PURE__ */ new Set());
+    }
+  });
+  var getThumbPostId = (thumb) => {
+    if (thumb.id && thumb.id[0] === "p" && /^\d+$/.test(thumb.id.slice(1))) return thumb.id.slice(1);
+    const a = thumb.querySelector('a[href*="page=post"][href*="id="]');
+    if (a) {
+      try {
+        return new URL(a.href, location.href).searchParams.get("id");
+      } catch (e) {
+        return null;
+      }
+    }
+    return null;
+  };
+  var markFavoritedThumbs = /* @__PURE__ */ (() => {
+    let favIdsPromise = null;
+    const getFavIds = () => {
+      if (!favIdsPromise) favIdsPromise = loadFavoriteIds();
+      return favIdsPromise;
+    };
+    const fn = (ctx) => {
+      const r = getRoute();
+      if (!(r.page === "post" && r.section === "list")) return;
+      getFavIds().then((favIds) => {
+        if (!favIds || favIds.size === 0) return;
+        const thumbs = ctx && ctx.matches && ctx.matches("span.thumb") ? [ctx] : Array.from((ctx && ctx.querySelectorAll ? ctx.querySelectorAll("span.thumb") : []) || []);
+        thumbs.forEach((thumb) => {
+          if (thumb.dataset && thumb.dataset.r34FavMarked === "1") return;
+          const id = getThumbPostId(thumb);
+          if (id && favIds.has(id)) {
+            if (thumb.dataset) thumb.dataset.r34FavMarked = "1";
+            thumb.style.boxShadow = "0 0 0 3px #ff4444";
+          }
+        });
+      });
     };
     return fn;
   })();
@@ -1493,7 +1591,7 @@
     const groupedFeatures = {
       "Core": ["favoriteOnMouse", "removeDuplicates", "removeAnnoyances", "fixPaginatorLinks", "removePidParameter", "restoreDeletedPost"],
       "Performance": ["nativeLazyLoading"],
-      "Visual": ["collapsibleHeader", "hideBlacklisted", "hideEmptyThumbSpans", "faviconChanger", "pageIndicator", "removeThumbTitles", "cleanupFavoritesArtifacts"]
+      "Visual": ["collapsibleHeader", "hideBlacklisted", "hideEmptyThumbSpans", "faviconChanger", "pageIndicator", "removeThumbTitles", "cleanupFavoritesArtifacts", "favoriteMarker", "thumbOverlay"]
     };
     const descriptions = {
       favoriteOnMouse: "Favorisieren mit Seitentaste (X1)",
@@ -1509,7 +1607,9 @@
       faviconChanger: "\xC4ndert das Favicon je nach Seite",
       pageIndicator: "Zeigt aktuelle Seitennummer an",
       removeThumbTitles: "Entfernt Tooltips von Thumbnails",
-      cleanupFavoritesArtifacts: "R\xE4umt L\xFCcken/Reste auf Favoriten-Seiten auf"
+      cleanupFavoritesArtifacts: "R\xE4umt L\xFCcken/Reste auf Favoriten-Seiten auf",
+      favoriteMarker: "Markiert favorisierte Posts auf Suchergebnis-Seiten",
+      thumbOverlay: "Zeigt Tags beim Hovern \xFCber Thumbnails"
     };
     Object.entries(groupedFeatures).forEach(([group, keys]) => {
       let sectionHtml = `<strong>${group}</strong>`;
@@ -1623,6 +1723,196 @@
     }
   };
 
+  // src/overlay.js
+  var CATEGORY_COLORS = {
+    artist: "#ffa500",
+    copyright: "#b06fdb",
+    character: "#6fdb6f",
+    metadata: "#ffd700",
+    deprecated: "#ff6b6b",
+    lore: "#6cf",
+    general: "#ddd"
+  };
+  var CATEGORY_ORDER = ["artist", "copyright", "character", "metadata", "deprecated", "lore", "general"];
+  var CACHE_LIMIT = 200;
+  var SHOW_DELAY_MS = 250;
+  var HIDE_DELAY_MS = 150;
+  var setupThumbOverlay = () => {
+    GM_addStyle(OVERLAY_CSS);
+    const postCache = /* @__PURE__ */ new Map();
+    let overlay = null;
+    let showTimer = null;
+    let hideTimer = null;
+    let fetchSeq = 0;
+    const getOverlay = () => {
+      if (!overlay) {
+        overlay = document.createElement("div");
+        overlay.id = "r34-thumb-overlay";
+        document.body.appendChild(overlay);
+      }
+      return overlay;
+    };
+    const hideOverlay = () => {
+      if (overlay) overlay.style.display = "none";
+    };
+    const getThumbId = (thumb) => {
+      if (thumb.id && thumb.id[0] === "p" && /^\d+$/.test(thumb.id.slice(1))) return thumb.id.slice(1);
+      const a = thumb.querySelector('a[href*="page=post"][href*="id="]');
+      if (a) {
+        try {
+          return new URL(a.href, location.href).searchParams.get("id");
+        } catch (e) {
+          return null;
+        }
+      }
+      return null;
+    };
+    const fetchPostTags = async (postId) => {
+      const url = "https://rule34.xxx/index.php?page=post&s=view&id=" + postId;
+      const res = await fetch(url, { credentials: "include" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const html = await res.text();
+      const dom = new DOMParser().parseFromString(html, "text/html");
+      const tags = [];
+      dom.querySelectorAll("#tag-sidebar li.tag, li.tag").forEach((li) => {
+        const m = (li.className || "").match(/tag-type-([a-z]+)/);
+        const category = m && CATEGORY_COLORS[m[1]] ? m[1] : "general";
+        const a = li.querySelector("a");
+        const name = a ? a.textContent.replace(/\s+/g, " ").trim().replace(/ /g, "_") : "";
+        if (name && name !== "?") tags.push({ name, category });
+      });
+      return tags;
+    };
+    const getTagsFromTitle = (thumb) => {
+      const img = thumb.querySelector("img, video");
+      const title = img && img.title ? img.title : "";
+      if (!title) return [];
+      return String(title).split(/\s+/).map((t) => t.trim()).filter(Boolean).map((name) => ({ name, category: "general" }));
+    };
+    const renderTags = (el, postId, tags) => {
+      el.innerHTML = "";
+      const header = document.createElement("div");
+      header.className = "r34-ov-header";
+      header.textContent = "#" + postId;
+      el.appendChild(header);
+      const groups = /* @__PURE__ */ new Map();
+      tags.forEach((t) => {
+        if (!groups.has(t.category)) groups.set(t.category, []);
+        groups.get(t.category).push(t.name);
+      });
+      CATEGORY_ORDER.forEach((cat) => {
+        const names = groups.get(cat);
+        if (!names || !names.length) return;
+        const row = document.createElement("div");
+        row.className = "r34-ov-group";
+        const label = document.createElement("span");
+        label.className = "r34-ov-label";
+        label.style.color = CATEGORY_COLORS[cat];
+        label.textContent = cat;
+        row.appendChild(label);
+        const shown = cat === "general" ? names.slice(0, 12) : names;
+        shown.forEach((name) => {
+          const tag = document.createElement("span");
+          tag.className = "r34-ov-tag";
+          tag.dataset.tag = name;
+          tag.dataset.category = cat;
+          tag.style.borderColor = CATEGORY_COLORS[cat];
+          tag.style.color = CATEGORY_COLORS[cat];
+          tag.textContent = name.replace(/_/g, " ");
+          row.appendChild(tag);
+        });
+        if (cat === "general" && names.length > 12) {
+          const more = document.createElement("span");
+          more.className = "r34-ov-more";
+          more.textContent = "+" + (names.length - 12) + " general";
+          row.appendChild(more);
+        }
+        el.appendChild(row);
+      });
+      const hint = document.createElement("div");
+      hint.className = "r34-ov-hint";
+      hint.textContent = "L-click: add \xB7 R-click: exclude \xB7 M-click: search";
+      el.appendChild(hint);
+    };
+    const positionOverlay = (el, thumb) => {
+      const rect = thumb.getBoundingClientRect();
+      const width = 380;
+      let left = rect.right + 12;
+      if (left + width > window.innerWidth) left = Math.max(8, rect.left - width - 12);
+      let top = rect.top;
+      if (top + el.offsetHeight > window.innerHeight) top = Math.max(8, window.innerHeight - el.offsetHeight - 8);
+      el.style.left = left + "px";
+      el.style.top = top + "px";
+    };
+    const showOverlay = async (thumb) => {
+      const postId = getThumbId(thumb);
+      if (!postId) return;
+      const seq = ++fetchSeq;
+      let tags = postCache.get(postId);
+      if (!tags) {
+        try {
+          tags = await fetchPostTags(postId);
+          if (seq !== fetchSeq) return;
+          if (postCache.size >= CACHE_LIMIT) postCache.delete(postCache.keys().next().value);
+          postCache.set(postId, tags);
+        } catch (e) {
+          tags = getTagsFromTitle(thumb);
+        }
+      }
+      if (seq !== fetchSeq) return;
+      if (!tags || !tags.length) return;
+      const el = getOverlay();
+      renderTags(el, postId, tags);
+      el.style.display = "block";
+      positionOverlay(el, thumb);
+    };
+    document.addEventListener("mouseover", (e) => {
+      const target = e.target;
+      if (!target || typeof target.closest !== "function") return;
+      if (overlay && overlay.contains(target)) {
+        clearTimeout(hideTimer);
+        return;
+      }
+      const thumb = target.closest("span.thumb");
+      clearTimeout(hideTimer);
+      if (!thumb) {
+        clearTimeout(showTimer);
+        hideTimer = setTimeout(hideOverlay, HIDE_DELAY_MS);
+        return;
+      }
+      clearTimeout(showTimer);
+      showTimer = setTimeout(() => showOverlay(thumb), SHOW_DELAY_MS);
+    });
+    document.addEventListener("mousedown", (e) => {
+      if (!overlay || overlay.style.display === "none") return;
+      const tagEl = e.target && typeof e.target.closest === "function" ? e.target.closest(".r34-ov-tag") : null;
+      if (!tagEl || !tagEl.dataset.tag) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const input = document.querySelector('input[name="tags"]');
+      if (input) {
+        const term = (e.button === 2 ? "-" : "") + tagEl.dataset.tag;
+        const current = String(input.value || "").trim();
+        input.value = current ? current + " " + term : term;
+        if (e.button === 1) {
+          const form = input.closest("form");
+          if (form) form.submit();
+        } else {
+          input.focus();
+        }
+      }
+      hideOverlay();
+    }, true);
+    document.addEventListener("contextmenu", (e) => {
+      const target = e.target;
+      if (target && typeof target.closest === "function" && target.closest(".r34-ov-tag")) e.preventDefault();
+    });
+    window.addEventListener("scroll", hideOverlay, { passive: true });
+    window.addEventListener("popstate", hideOverlay);
+    window.addEventListener("pushstate", hideOverlay);
+    window.addEventListener("replacestate", hideOverlay);
+  };
+
   // src/init.js
   var cleanup = () => {
     observers.forEach((obs) => {
@@ -1644,6 +1934,7 @@
     if (CONFIG.collapsibleHeader) setupCollapsibleHeader();
     setupControlPanel();
     setupSidebarIntegration();
+    if (CONFIG.thumbOverlay) setupThumbOverlay();
     if (CONFIG.restoreDeletedPost && canRestore && getRoute().isPostView) setTimeout(restoreDeletedPost, 500);
     const runAll = (contexts = [document]) => {
       const unique = dedupeContexts(contexts);
@@ -1656,6 +1947,7 @@
         if (CONFIG.removePidParameter) removePidParameter(ctx);
         if (CONFIG.nativeLazyLoading) setNativeLazyLoading(ctx);
         if (CONFIG.removeThumbTitles) removeThumbTitle(ctx);
+        if (CONFIG.favoriteMarker) markFavoritedThumbs(ctx);
       });
       if (CONFIG.hideEmptyThumbSpans) {
         const defer = window.requestIdleCallback || ((cb) => setTimeout(cb, 200));
