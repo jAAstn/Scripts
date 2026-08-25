@@ -31,6 +31,22 @@ npm run lint         # ESLint – eslint:recommended + eqeqeq
 
 ---
 
+## 💤 Aufgeschobene Ideen (Backlog) – nicht umgesetzt
+
+> Bewusst **noch nicht** eingebaut – hier dokumentiert, damit wir später direkt
+> darauf zugreifen und den Stand sehen. Status: *offen* (es sei denn anders vermerkt).
+
+| Kategorie | Intro | Kurzbeschreibung | Warum zurückgestellt |
+|---|---|---|---|
+| **Infinite-Scroll** | **Rule34-API-Fallback** | Wenn der HTML-Fetch eine Challenge-Seite liefert (200er, kein Listen-Markup), stattdessen `api.rule34.xxx` (JSON) abfragen und die Thumbs per HTML-Builder einhängen. | Robuster, aber teuer: neues Modul, Thumb-HTML-Nachbau, zweite Pflegequelle. Der Bug („End of results“) ist schon durch v5.37/v5.38 (Retry) gelöst. Nur sinnvoll, falls der Bot-Schutz mal >7 s anhält. |
+| **Infinite-Scroll** | **Retry-Telemetrie** | Challenge-/Retry-Ereignisse (URL, Versuchszahl) in die Konsole loggen, um zu sehen, wie oft der Bot-Schutz in der Praxis zuschlägt. | Nur Diagnose; ohne konkreten Ärger kein Nutzen. Nützlich, falls man den API-Fallback bauen will. |
+| **Infinite-Scroll** | **30-s-Checkpoint nach 3 Fehlversuchen** | Nach dem 3. (letzten) Retry-Fehlschlag automatisch nach 30 s erneut versuchen, statt auf Scroll zu warten. | Weicherer Komfort-Fallback; aktueller „scroll to retry“ reicht in der Praxis. |
+| **Overlay (Tests)** | **Klick-Handler-Unit-Tests** | Linksklick (bleibt offen), Rechtsklick (`-Tag`, kein Kontextmenü), Mittelklick (Suchen) als Unit-Tests mit gemocktem DOM testen. | Nützlich (sichert v5.34-Features), aber kein Bug; derzeit nur im Browser verifizierbar. |
+| **api.js** | **Post-Restore-Randfall** | `restoreDeletedPost` reagiert auf fremden Favoriten-Seiten / nach SPA-Navigation evtl. nicht sauber (kein dedizierter Reset). | Edge case; selten genutzt. |
+| **init.js (Perf)** | **Doppelte `getRouteContentNodes`-Auswertung** | Im `scheduleRouteScan`-Fingerprint-Zweig werden die Route-Content-Nodes doppelt bestimmt. | Reiner Micro-Opt-Punkt, ~1–2 Zeilen; kein spürbarer Effekt. |
+
+---
+
 ## ⚠️ WICHTIG FÜR KI-AGENTEN (bitte zuerst lesen)
 
 1. **Versionsquelle:** Die Versionsnummern in diesem Changelog beziehen sich auf die
