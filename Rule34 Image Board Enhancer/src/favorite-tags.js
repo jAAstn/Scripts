@@ -3,7 +3,7 @@
 // getTagsHtml()/getTagsHtmlUSER() als ~90 %-Duplikate (nur Storage-Key,
 // DOM-Präfix, Titel, Settings-Button, Listenfarbe und Tagtypen-Sortierung
 // unterschieden sich). Hier steuert `kind` genau diese Unterschiede.
-import { state, getBaseTag, getParsedTagsFromInput, addGlobalStyle, escapeAttr } from './core.js';
+import { state, getParsedTagsFromInput, addGlobalStyle, escapeAttr, mergeTagsIntoList } from './core.js';
 import { settings } from './settings.js';
 import { FAVORITE_TAGS_CSS, FAVORITE_TAGS_USER_CSS } from './css.js';
 import { updateTitleColors } from './title-colors.js';
@@ -69,34 +69,16 @@ export function createFavoriteTagsPanel(kind) {
         const newTags = getParsedTagsFromInput();
         if (!newTags) return;
 
-        const tagList = tagSettings[state.site].trim().split(/\s+/).filter(t=>t);
-        let changed = false;
+        // v2.0.8: mergeTagsIntoList (core.js) – inkl. Pair-Dedup: Pair-Tags
+        // werden reihenfolge-egal verglichen, ein Paar mit denselben Mitgliedern
+        // wird ersetzt statt doppelt gespeichert. Getestet in parser.test.mjs.
+        const merged = mergeTagsIntoList(
+            tagSettings[state.site].trim().split(/\s+/).filter(t=>t),
+            newTags
+        );
 
-        for (const tag of newTags) {
-            const tagLower = tag.toLowerCase();
-            const tagBaseLower = getBaseTag(tag).toLowerCase();
-
-            // 1) Exakte Übereinstimmung → nichts tun (z.B. einfacher Tag vs. einfacher Tag mit gleichem Namen oder gleicher Pair).
-            if (tagList.some(existingTag => existingTag.toLowerCase() === tagLower)) continue;
-
-            // 2) Suche einen vorhandenen Tag mit gleicher Basis (z.B. einfacher "mithrandirart" vs. Pair "(+mithrandirart+~+user:mithrandirart2+)").
-            //    Wenn gefunden, an gleicher Position ersetzen.
-            let replaced = false;
-            for (let i = 0; i < tagList.length; i++) {
-                if (getBaseTag(tagList[i]).toLowerCase() === tagBaseLower) {
-                    tagList[i] = tag;
-                    replaced = true;
-                    changed = true;
-                    break;
-                }
-            }
-
-            // 3) Kein Basis-Match → neu ans Ende anhängen.
-            if (!replaced) { tagList.push(tag); changed = true; }
-        }
-
-        if (changed) {
-            tagSettings[state.site] = tagList.join(' ');
+        if (merged.changed) {
+            tagSettings[state.site] = merged.list.join(' ');
             GM.setValue(cfg.key, tagSettings);
             renderList();
             updateTitleColors();

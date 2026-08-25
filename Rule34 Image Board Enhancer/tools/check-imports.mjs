@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 
 const EXPORTS = {
-    'core.js': ['debounce', 'addGlobalStyle', 'isTyping', 'escapeAttr', 'debugMode', 'getBaseTag', 'parseTagsString', 'getParsedTagsFromInput', 'computeFit', 'state'],
+    'core.js': ['debounce', 'addGlobalStyle', 'isTyping', 'escapeAttr', 'debugMode', 'getBaseTag', 'parseTagsString', 'getParsedTagsFromInput', 'computeFit', 'getPairSet', 'mergeTagsIntoList', 'state'],
     'settings.js': ['DEFAULT_SETTINGS', 'settings', 'loadSettings'],
     'css.js': ['MAIN_CSS', 'FAVORITE_TAGS_CSS', 'FAVORITE_TAGS_USER_CSS'],
     'media.js': ['getContentProps', 'scrollToContent', 'fitContent', 'enhanceContent', 'addWindowEvents', 'keyboardShortcuts'],

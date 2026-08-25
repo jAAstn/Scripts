@@ -10,6 +10,8 @@
 // - Single-Panel: nur main-Panel → Titel wird trotzdem gefärbt (v2.0.7)
 // - Keyboard: isTyping-Guard – Shortcut feuert nicht bei Fokus im Input (v2.0.7)
 // - Minus-Tag: data-minus-tag-Klick hängt " -tag" an (v2.0.7)
+// - Media-Fit: Aspect-Guard + Metadaten-Robustheit Video/Bild (v2.0.8)
+// - Pair-Dedup: umgekehrtes Paar ersetzt statt Duplikat (v2.0.8)
 // Lauf: npm run test:smoke (braucht node --no-experimental-webstorage)
 import path from 'node:path';
 import os from 'node:os';
@@ -57,8 +59,10 @@ try {
 
 // ── Mock-Env: rule34.xxx Post-Ansicht mit #content #image ───────────────────
 // `gm` setzt beliebige GM-Storage-Vorgaben (Keys wie in DEFAULT_SETTINGS);
-// favoriteTags/favoriteTagsUSER sind Komfort-Shorthands.
-function makeEnv({ favoriteTags, favoriteTagsUSER, gm = {} } = {}) {
+// favoriteTags/favoriteTagsUSER sind Komfort-Shorthands. `video: true` baut
+// eine Video-Post-Seite (kein #image, dafür #content video) für die
+// Media-Fit-Flows (v2.0.8).
+function makeEnv({ favoriteTags, favoriteTagsUSER, gm = {}, video = false } = {}) {
     const registry = new Map();     // id → Element (via insertAdjacentHTML registriert)
     const gmStore = new Map();
     const elements = [];            // alle erzeugten Elemente
@@ -81,7 +85,8 @@ function makeEnv({ favoriteTags, favoriteTagsUSER, gm = {} } = {}) {
             open: false, scrollTop: 0, scrollHeight: 0, offsetParent: null,
             offsetWidth: 0, clientWidth: 0, clientHeight: 0, naturalWidth: 0,
             naturalHeight: 0, width: 0, height: 0, volume: 0, loop: false,
-            autoplay: false, controls: false,
+            autoplay: false, controls: false, complete: false,
+            readyState: 0, videoWidth: 0, videoHeight: 0, preload: '',
             play() { return Promise.resolve(); }, pause() {},
             addEventListener(ev, fn) { this.listeners[ev] = fn; },
             removeEventListener() {},
@@ -113,7 +118,8 @@ function makeEnv({ favoriteTags, favoriteTagsUSER, gm = {} } = {}) {
         }
     };
 
-    const imageEl = mkEl('IMG');
+    const imageEl = video ? null : mkEl('IMG');
+    const videoEl = video ? mkEl('VIDEO') : null;
     const toolbarTarget = mkEl('DIV');       // .sidebar > div (nach configureSites)
     const sidebarEl = mkEl('DIV');           // .sidebar (offsetParent null → unsichtbar)
     const inputEl = mkEl('INPUT');
@@ -138,8 +144,8 @@ function makeEnv({ favoriteTags, favoriteTagsUSER, gm = {} } = {}) {
         getElementById,
         querySelector: (sel) => {
             switch (sel) {
-                case '#content #image': return imageEl;
-                case '#content video': return null;
+                case '#content #image': return video ? null : imageEl;
+                case '#content video': return video ? videoEl : null;
                 case '.sidebar > div': return toolbarTarget;
                 case '.sidebar': return sidebarEl;
                 case '#tag-sidebar': return null;
@@ -184,6 +190,7 @@ function makeEnv({ favoriteTags, favoriteTagsUSER, gm = {} } = {}) {
         getElementById, hasId: (id) => registry.has(id),
         get inputEl() { return inputEl; },
         get imageEl() { return imageEl; },
+        get videoEl() { return videoEl; },
         elements, registry, gmStore, docListeners, winListeners,
     };
 }
@@ -360,6 +367,109 @@ async function runMinusTagFlow() {
     });
 }
 
+// ── Media-Fit (v2.0.8): Aspect-Guard + Metadaten-Robustheit ─────────────────
+// Fall A: Video mit bereits geladenen Metadaten (readyState >= 1) → fit läuft
+//         sofort, ohne aufs loadedmetadata-Event zu warten.
+// Fall B: Video ohne Metadaten (readyState 0) → Aspect-Guard (kein Infinity),
+//         danach loadedmetadata feuern → fit läuft über den Listener.
+// Fall C: Bereits geladenes Bild (complete && naturalWidth > 0) → fit läuft
+//         sofort, ohne aufs (evtl. verpasste) load-Event zu warten.
+async function runMediaFitFlow() {
+    const results = [];
+
+    // Fall A: Metadaten schon da
+    const envA = makeEnv({ video: true, gm: { resizeImageToFit: true, resizeVideoToFit: true, autoScrollToContent: false } });
+    envA.document.documentElement.clientWidth = 1000;
+    envA.document.documentElement.clientHeight = 800;
+    envA.videoEl.readyState = 1;
+    envA.videoEl.videoWidth = 1000;
+    envA.videoEl.videoHeight = 1000;
+    await withEnv(envA, async () => {
+        vm.runInThisContext(fs.readFileSync(BUILT, 'utf8'), { filename: BUILT });
+        await waitFor(() => envA.hasId('ibenhancer'), 3000, 'Toolbar (A)');
+        await waitFor(() => envA.videoEl.width === 800, 2000, 'Video-Fit bei readyState>=1');
+        results.push('Video readyState>=1 → Sofort-Fit (800x800)');
+    });
+
+    // Fall B: Metadaten fehlen → Guard + loadedmetadata-Flow
+    const envB = makeEnv({ video: true, gm: { resizeImageToFit: true, resizeVideoToFit: true, autoScrollToContent: false } });
+    envB.document.documentElement.clientWidth = 1000;
+    envB.document.documentElement.clientHeight = 800;
+    envB.videoEl.readyState = 0;
+    envB.videoEl.videoWidth = 0;
+    envB.videoEl.videoHeight = 0;
+    await withEnv(envB, async () => {
+        vm.runInThisContext(fs.readFileSync(BUILT, 'utf8'), { filename: BUILT });
+        await waitFor(() => envB.hasId('ibenhancer'), 3000, 'Toolbar (B)');
+        await new Promise(r => setTimeout(r, 60));
+        const problems = [];
+        if (envB.videoEl.width !== 0) problems.push(`Aspect-Guard: width=${envB.videoEl.width} (erwartet 0, kein Infinity)`);
+        // Metadaten nachreichen + Event feuern → Listener-Pfad
+        envB.videoEl.videoWidth = 1000;
+        envB.videoEl.videoHeight = 1000;
+        if (!envB.videoEl.listeners.loadedmetadata) {
+            problems.push('loadedmetadata-Listener fehlt (readyState=0)');
+        } else {
+            envB.videoEl.listeners.loadedmetadata();
+            await waitFor(() => envB.videoEl.width === 800, 2000, 'Video-Fit nach loadedmetadata');
+        }
+        results.push(problems.length ? 'FEHLER: ' + problems.join('; ') : 'Video readyState=0 → Guard + loadedmetadata-Fit (800x800)');
+    });
+
+    // Fall C: Bild bereits geladen (complete)
+    const envC = makeEnv({ gm: { resizeImageToFit: true, resizeVideoToFit: true, autoScrollToContent: false } });
+    envC.document.documentElement.clientWidth = 1000;
+    envC.document.documentElement.clientHeight = 800;
+    envC.imageEl.complete = true;
+    envC.imageEl.naturalWidth = 1000;
+    envC.imageEl.naturalHeight = 1000;
+    await withEnv(envC, async () => {
+        vm.runInThisContext(fs.readFileSync(BUILT, 'utf8'), { filename: BUILT });
+        await waitFor(() => envC.hasId('ibenhancer'), 3000, 'Toolbar (C)');
+        await waitFor(() => envC.imageEl.width === 800, 2000, 'Bild-Fit bei complete');
+        results.push('Bild complete → Sofort-Fit (800x800)');
+    });
+
+    return results.some(r => r.startsWith('FEHLER')) ? 'FEHLER: ' + results.join(' | ') : 'OK – ' + results.join(' | ');
+}
+
+// ── Pair-Dedup (v2.0.8): umgekehrtes Paar ersetzt statt Duplikat ────────────
+async function runPairDedupFlow() {
+    const env = makeEnv({ favoriteTags: { 'rule34.xxx': '(+kaistar+~+user:kaistar_+)' } });
+    return withEnv(env, async () => {
+        vm.runInThisContext(fs.readFileSync(BUILT, 'utf8'), { filename: BUILT });
+        await waitFor(() => env.hasId('ibenhancer-favorite-tags-add-current'), 3000, 'Add-Button');
+
+        const problems = [];
+        const addBtn = env.getElementById('ibenhancer-favorite-tags-add-current');
+        const saved = () => (env.gmStore.get('favoriteTags') || {})['rule34.xxx'] || '';
+        const count = () => saved().trim().split(/\s+/).filter(t => t).length;
+        if (!addBtn || !addBtn.listeners || !addBtn.listeners.click) {
+            problems.push('add-current-Listener fehlt');
+        } else {
+            // 1) Umgekehrtes Paar abspeichern → ersetzt statt Duplikat
+            env.inputEl.value = '( user:kaistar_ ~ kaistar )';
+            addBtn.listeners.click({ preventDefault() {} });
+            if (saved() !== '(+user:kaistar_+~+kaistar+)') {
+                problems.push(`Pair-Dedup: gespeichert=${JSON.stringify(saved())} (erwartet '(+user:kaistar_+~+kaistar+)')`);
+            }
+            if (count() !== 1) problems.push(`Pair-Dedup: ${count()} Tags statt 1 nach Ersetzen`);
+
+            // 2) Gleiches Paar erneut → unverändert (kein Duplikat)
+            addBtn.listeners.click({ preventDefault() {} });
+            if (count() !== 1) problems.push(`Pair-Dedup: ${count()} Tags statt 1 nach zweitem Klick`);
+
+            // 3) Anderes Paar → wird angehängt
+            env.inputEl.value = '( other ~ tag )';
+            addBtn.listeners.click({ preventDefault() {} });
+            if (count() !== 2) problems.push(`Pair-Dedup: ${count()} Tags statt 2 nach Anhängen`);
+            if (!saved().includes('(+other+~+tag+)')) problems.push(`Pair-Dedup: neues Paar fehlt: ${JSON.stringify(saved())}`);
+        }
+        return problems.length ? 'FEHLER: ' + problems.join('; ')
+            : 'OK – Pair-Dedup: umgekehrtes Paar ersetzt, identisch bleibt, anderes wird angehängt';
+    });
+}
+
 // ── Main ─────────────────────────────────────────────────────────────────────
 (async () => {
     const results = {};
@@ -388,6 +498,8 @@ async function runMinusTagFlow() {
         ['Single-Panel', runSinglePanelFlow],
         ['Keyboard', runKeyboardFlow],
         ['Minus-Tag', runMinusTagFlow],
+        ['Media-Fit (v2.0.8)', runMediaFitFlow],
+        ['Pair-Dedup (v2.0.8)', runPairDedupFlow],
     ];
     let allFlowsOk = true;
     for (const [name, fn] of flows) {

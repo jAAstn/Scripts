@@ -58,6 +58,10 @@ function applyResize(el, isFluidPlayer = false) {
     el.style.maxWidth = '';
 
     const fit = computeFit(currentWindowAspect, contentTrueAspect, currentWindowWidth, currentWindowHeight);
+    // v2.0.8: Aspect-Guard – bei unbekannten/ungültigen Proportionen (null)
+    // nichts setzen (vorher height = Infinity bei Division durch 0).
+    if (!fit) return;
+
     if (isFluidPlayer) {
         el.style.width = fit.width + 'px';
         el.style.height = fit.height + 'px';
@@ -132,22 +136,42 @@ export function enhanceContent() {
         video.autoplay = settings.autoplayVideos;
         video.volume = settings.videoVolume;
         video.loop = true;
+        // v2.0.8: preload=metadata – Metadaten (Maße) werden gezielt geladen,
+        // damit getContentProps/fitContent zuverlässig rechnen können.
+        video.preload = 'metadata';
 
-        if (settings.autoplayVideos) video.play().catch(e => console.warn("Autoplay prevented:", e));
-        else video.pause();
+        if (!settings.autoplayVideos) video.pause();
 
-        video.addEventListener('loadedmetadata', () => {
+        // v2.0.8: Play + Resize/Scroll erst NACH den Metadaten (robustes
+        // loadedmetadata statt sofortigem play vor der Metadaten-Ladung).
+        // Fallback: war das Event schon gefeuert (readyState >= 1, z. B.
+        // gecachtes/sofort geladenes Video), direkt ausführen statt auf ein
+        // verpasstes Event zu warten.
+        const onVideoMetadata = () => {
             getContentProps();
             if (settings.resizeVideoToFit) fitContent(200);
             if (settings.autoScrollToContent) scrollToContent(200);
             video.play().catch(e => console.warn("Autoplay prevented:", e));
-        });
+        };
+        if (video.readyState >= 1) {
+            onVideoMetadata();
+        } else {
+            video.addEventListener('loadedmetadata', onVideoMetadata);
+        }
     } else if (img) {
-        img.addEventListener('load', () => {
+        // v2.0.8: Bei bereits geladenem Bild (complete && naturalWidth > 0,
+        // z. B. aus dem Cache) ist das `load`-Event evtl. schon gefeuert →
+        // sofort rechnen statt auf das verpasste Event zu warten.
+        const onImgLoad = () => {
             getContentProps();
             if (settings.resizeImageToFit) fitContent(200);
             if (settings.autoScrollToContent) scrollToContent(200);
-        });
+        };
+        if (img.complete && img.naturalWidth > 0) {
+            onImgLoad();
+        } else {
+            img.addEventListener('load', onImgLoad);
+        }
     }
 }
 

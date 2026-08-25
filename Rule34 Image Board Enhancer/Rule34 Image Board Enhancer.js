@@ -3,7 +3,7 @@
 // @description  Auto Resize images and video on multiple image boards and enlarges thumbnails on mouse hover and adds content type icons to them. Added Header Color Validation & Fixes.
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      2.0.7
+// @version      2.0.8
 // @match        https://rule34.xxx/index.php*
 // @match        https://*.rule34.xxx/index.php*
 // @grant        GM.setValue
@@ -96,10 +96,57 @@
     return parseTagsString(rawInput);
   }
   function computeFit(windowAspect, contentAspect, windowWidth, windowHeight) {
+    if (!(windowAspect > 0) || !(contentAspect > 0) || !(windowWidth > 0) || !(windowHeight > 0)) {
+      return null;
+    }
     if (windowAspect > contentAspect) {
       return { width: windowHeight * contentAspect, height: windowHeight };
     }
     return { width: windowWidth, height: windowWidth / contentAspect };
+  }
+  function getPairSet(tag) {
+    if (typeof tag !== "string" || !/^\(\+.+\+~.+\+\)$/.test(tag)) return null;
+    const members = tag.slice(2, -2).split("+~+").map((s) => s.trim().toLowerCase());
+    if (members.length < 2) return null;
+    return members.sort();
+  }
+  function mergeTagsIntoList(tagList, newTags) {
+    const result = tagList.slice();
+    let changed = false;
+    for (const tag of newTags) {
+      const tagLower = tag.toLowerCase();
+      const tagBaseLower = getBaseTag(tag).toLowerCase();
+      const tagSet = getPairSet(tag);
+      if (result.some((t) => t.toLowerCase() === tagLower)) continue;
+      let replaced = false;
+      if (tagSet) {
+        const setKey = tagSet.join("\0");
+        for (let i = 0; i < result.length; i++) {
+          const existingSet = getPairSet(result[i]);
+          if (existingSet && existingSet.join("\0") === setKey) {
+            result[i] = tag;
+            replaced = true;
+            changed = true;
+            break;
+          }
+        }
+      }
+      if (!replaced) {
+        for (let i = 0; i < result.length; i++) {
+          if (getBaseTag(result[i]).toLowerCase() === tagBaseLower) {
+            result[i] = tag;
+            replaced = true;
+            changed = true;
+            break;
+          }
+        }
+      }
+      if (!replaced) {
+        result.push(tag);
+        changed = true;
+      }
+    }
+    return { list: result, changed };
   }
 
   // src/settings.js
@@ -225,6 +272,7 @@
     if (!el) return;
     el.style.maxWidth = "";
     const fit = computeFit(currentWindowAspect, contentTrueAspect, currentWindowWidth, currentWindowHeight);
+    if (!fit) return;
     if (isFluidPlayer) {
       el.style.width = fit.width + "px";
       el.style.height = fit.height + "px";
@@ -291,20 +339,30 @@
       video.autoplay = settings.autoplayVideos;
       video.volume = settings.videoVolume;
       video.loop = true;
-      if (settings.autoplayVideos) video.play().catch((e) => console.warn("Autoplay prevented:", e));
-      else video.pause();
-      video.addEventListener("loadedmetadata", () => {
+      video.preload = "metadata";
+      if (!settings.autoplayVideos) video.pause();
+      const onVideoMetadata = () => {
         getContentProps();
         if (settings.resizeVideoToFit) fitContent(200);
         if (settings.autoScrollToContent) scrollToContent(200);
         video.play().catch((e) => console.warn("Autoplay prevented:", e));
-      });
+      };
+      if (video.readyState >= 1) {
+        onVideoMetadata();
+      } else {
+        video.addEventListener("loadedmetadata", onVideoMetadata);
+      }
     } else if (img) {
-      img.addEventListener("load", () => {
+      const onImgLoad = () => {
         getContentProps();
         if (settings.resizeImageToFit) fitContent(200);
         if (settings.autoScrollToContent) scrollToContent(200);
-      });
+      };
+      if (img.complete && img.naturalWidth > 0) {
+        onImgLoad();
+      } else {
+        img.addEventListener("load", onImgLoad);
+      }
     }
   }
   function addWindowEvents() {
@@ -613,28 +671,12 @@
       e.preventDefault();
       const newTags = getParsedTagsFromInput();
       if (!newTags) return;
-      const tagList = tagSettings[state.site].trim().split(/\s+/).filter((t) => t);
-      let changed = false;
-      for (const tag of newTags) {
-        const tagLower = tag.toLowerCase();
-        const tagBaseLower = getBaseTag(tag).toLowerCase();
-        if (tagList.some((existingTag) => existingTag.toLowerCase() === tagLower)) continue;
-        let replaced = false;
-        for (let i = 0; i < tagList.length; i++) {
-          if (getBaseTag(tagList[i]).toLowerCase() === tagBaseLower) {
-            tagList[i] = tag;
-            replaced = true;
-            changed = true;
-            break;
-          }
-        }
-        if (!replaced) {
-          tagList.push(tag);
-          changed = true;
-        }
-      }
-      if (changed) {
-        tagSettings[state.site] = tagList.join(" ");
+      const merged = mergeTagsIntoList(
+        tagSettings[state.site].trim().split(/\s+/).filter((t) => t),
+        newTags
+      );
+      if (merged.changed) {
+        tagSettings[state.site] = merged.list.join(" ");
         GM.setValue(cfg.key, tagSettings);
         renderList();
         updateTitleColors();

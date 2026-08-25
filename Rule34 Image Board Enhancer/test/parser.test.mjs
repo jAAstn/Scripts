@@ -5,7 +5,7 @@
 // Lauf: node test/parser.test.mjs
 globalThis.document = { location: { hostname: 'rule34.xxx' } };
 
-const { getBaseTag, parseTagsString, computeFit, debounce, escapeAttr } = await import('../src/core.js');
+const { getBaseTag, parseTagsString, computeFit, debounce, escapeAttr, getPairSet, mergeTagsIntoList } = await import('../src/core.js');
 const { getTagsHtml } = await import('../src/favorite-tags.js');
 const { parseSearchTokens, tokenMatchesDb } = await import('../src/title-colors.js');
 
@@ -61,12 +61,34 @@ check('Fenster breiter als Content (Höhe begrenzt)', computeFit(1.25, 1, 1000, 
 check('Content breiter als Fenster (Breite begrenzt)', computeFit(1.25, 2, 1000, 800), { width: 1000, height: 500 });
 check('gleiche Aspect-Ratio → Else-Zweig', computeFit(1.25, 1.25, 1000, 800), { width: 1000, height: 800 });
 check('4:3-Fenster vs. 4:3-Content', computeFit(4 / 3, 4 / 3, 640, 480), { width: 640, height: 480 });
-check('0/0-Fall (NaN-Höhe wie Original)', computeFit(0, 0, 0, 0), { width: 0, height: NaN });
+// v2.0.8: Aspect-Guard – unbekannte Proportionen → null statt Infinity
+check('0/0-Fall → null (v2.0.8-Guard)', computeFit(0, 0, 0, 0), null);
+check('Content-Aspect 0 → null (v2.0.8-Guard)', computeFit(1.25, 0, 1000, 800), null);
+check('Window-Aspect 0 → null (v2.0.8-Guard)', computeFit(0, 1, 1000, 800), null);
+check('Window 0 → null (v2.0.8-Guard)', computeFit(1.25, 1, 0, 800), null);
+check('normale Fälle weiterhin berechnet', computeFit(1.25, 1, 1000, 800), { width: 800, height: 800 });
 
 console.log('escapeAttr (v2.0.7):');
 check('& und " escaped', escapeAttr('a&b"c'), 'a&amp;b&quot;c');
 check('Apostroph bleibt (doppelt-quotiertes Attribut)', escapeAttr("a'b"), "a'b");
 check('ohne Sonderzeichen', escapeAttr('azex'), 'azex');
+
+console.log('getPairSet (v2.0.8):');
+check('Pair-Tag → sortierte Mitglieder', getPairSet('(+kaistar+~+user:kaistar_+)'), ['kaistar', 'user:kaistar_']);
+check('umgekehrte Reihenfolge → gleiche sortierte Liste', getPairSet('(+user:kaistar_+~+kaistar+)'), ['kaistar', 'user:kaistar_']);
+check('3er-Pair → 3 sortierte Mitglieder', getPairSet('(+c+~+a+~+b+)'), ['a', 'b', 'c']);
+check('Groß/Klein normalisiert', getPairSet('(+KAIstar+~+user:x+)'), ['kaistar', 'user:x']);
+check('einfacher Tag → null', getPairSet('azex'), null);
+check('user:-Tag → null', getPairSet('user:jastn'), null);
+
+console.log('mergeTagsIntoList (v2.0.8):');
+check('Pair umgekehrt → ersetzt (neue Reihenfolge, gleiche Position)', mergeTagsIntoList(['(+kaistar+~+user:kaistar_+)'], ['(+user:kaistar_+~+kaistar+)']), { list: ['(+user:kaistar_+~+kaistar+)'], changed: true });
+check('identisches Paar → unverändert', mergeTagsIntoList(['(+kaistar+~+user:kaistar_+)'], ['(+kaistar+~+user:kaistar_+)']), { list: ['(+kaistar+~+user:kaistar_+)'], changed: false });
+check('3er-Pair umsortiert → ersetzt', mergeTagsIntoList(['(+a+~+b+~+c+)'], ['(+c+~+a+~+b+)']), { list: ['(+c+~+a+~+b+)'], changed: true });
+check('verschiedene Pairs → beide gespeichert', mergeTagsIntoList(['(+a+~+b+)'], ['(+c+~+d+)']), { list: ['(+a+~+b+)', '(+c+~+d+)'], changed: true });
+check('einfacher Tag → angehängt', mergeTagsIntoList(['azex'], ['other']), { list: ['azex', 'other'], changed: true });
+check('Basis-Ersetzung bleibt (einfach ↔ Pair)', mergeTagsIntoList(['mithrandirart'], ['(+mithrandirart+~+user:x+)']), { list: ['(+mithrandirart+~+user:x+)'], changed: true });
+check('Pair ersetzt einfachen Tag mit gleicher Basis', mergeTagsIntoList(['kaistar'], ['(+kaistar+~+user:kaistar_+)']), { list: ['(+kaistar+~+user:kaistar_+)'], changed: true });
 
 console.log('getTagsHtml / data-minus-tag (v2.0.7):');
 const minusHtml = getTagsHtml('main', ['azex']);

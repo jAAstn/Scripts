@@ -113,9 +113,84 @@ export function getParsedTagsFromInput() {
 // Reine Fit-Mathematik aus applyResize() (media.js): Zielbreite/-höhe bei
 // gegebener Fenster- und Content-Aspect-Ratio. Verhält sich wie das Original
 // inkl. des Else-Zweigs bei exakt gleichem Seitenverhältnis.
+// v2.0.8: Aspect-Guard – bei unbekannten/ungültigen Proportionen (0/NaN,
+// z. B. Medium noch nicht geladen) wird null zurückgegeben statt durch 0 zu
+// dividieren (vorher: height = Infinity). applyResize bricht dann ab.
 export function computeFit(windowAspect, contentAspect, windowWidth, windowHeight) {
+    if (!(windowAspect > 0) || !(contentAspect > 0) || !(windowWidth > 0) || !(windowHeight > 0)) {
+        return null;
+    }
     if (windowAspect > contentAspect) {
         return { width: windowHeight * contentAspect, height: windowHeight };
     }
     return { width: windowWidth, height: windowWidth / contentAspect };
+}
+
+// Sortierte, kleingeschriebene Mitgliederliste eines Pair-Tags in Kanon-Form
+// "(+a+~+b+~+c+)", oder null für einfache Tags. Basis für das Pair-Dedup
+// (v2.0.8): ( TAG1 ~ TAG2 ) und ( TAG2 ~ TAG1 ) sind dasselbe Paar, ebenso
+// ( a ~ b ~ c ) == ( c ~ a ~ b ) – die Reihenfolge der Mitglieder ist egal.
+export function getPairSet(tag) {
+    if (typeof tag !== 'string' || !/^\(\+.+\+~.+\+\)$/.test(tag)) return null;
+    const members = tag.slice(2, -2).split('+~+').map(s => s.trim().toLowerCase());
+    if (members.length < 2) return null;
+    return members.sort();
+}
+
+// Fügt neue Tags in eine bestehende Favorite-Liste ein (v2.0.8, aus dem
+// add-current-Handler von favorite-tags.js extrahiert und rein testbar).
+// Reihenfolge-egal-Vergleich für Pair-Tags: Ist bereits ein Paar mit denselben
+// Mitgliedern gespeichert, wird es an gleicher Position durch das neue Paar
+// ERSETZT statt ein Duplikat anzuhängen. Rückgabe: { list, changed }.
+export function mergeTagsIntoList(tagList, newTags) {
+    const result = tagList.slice();
+    let changed = false;
+
+    for (const tag of newTags) {
+        const tagLower = tag.toLowerCase();
+        const tagBaseLower = getBaseTag(tag).toLowerCase();
+        const tagSet = getPairSet(tag);
+
+        // 1) Exakte Übereinstimmung → nichts tun (z.B. einfacher Tag vs.
+        //    einfacher Tag mit gleichem Namen oder gleicher Pair-Kanon-Form).
+        if (result.some(t => t.toLowerCase() === tagLower)) continue;
+
+        let replaced = false;
+
+        // 2) Gleiche Pair-Mitglieder (Reihenfolge egal) → vorhandenes Paar
+        //    an gleicher Position durch das neue Paar ersetzen.
+        if (tagSet) {
+            const setKey = tagSet.join('\u0000');
+            for (let i = 0; i < result.length; i++) {
+                const existingSet = getPairSet(result[i]);
+                if (existingSet && existingSet.join('\u0000') === setKey) {
+                    result[i] = tag;
+                    replaced = true;
+                    changed = true;
+                    break;
+                }
+            }
+        }
+
+        // 3) Gleiche Basis (z.B. einfacher Tag vs. Pair mit gleichem linken
+        //    Teil) → an gleicher Position ersetzen (Original-Verhalten).
+        if (!replaced) {
+            for (let i = 0; i < result.length; i++) {
+                if (getBaseTag(result[i]).toLowerCase() === tagBaseLower) {
+                    result[i] = tag;
+                    replaced = true;
+                    changed = true;
+                    break;
+                }
+            }
+        }
+
+        // 4) Kein Match → neu ans Ende anhängen.
+        if (!replaced) {
+            result.push(tag);
+            changed = true;
+        }
+    }
+
+    return { list: result, changed };
 }

@@ -67,6 +67,42 @@ saveSettings-Persistenz (Fix 5).
 **Betroffen:** core.js, title-colors.js, favorite-tags.js, init.js, media.js,
 toolbar.js; @version 2.0.7.
 
+## v2.0.8 – Media-Fit-Robustheit, Video-Metadaten & Pair-Tag-Dedup
+
+**Ziel:** Die auf der v2.0.7-Agenda festgehaltenen Härtungen umsetzen (dieser Abschnitt
+ersetzt den Agenda-Block) plus Pair-Tag-Dedup beim Speichern von Favorite Tags.
+
+**Änderungen:**
+- **Aspect-Guard (core.js/media.js):** `computeFit` gibt bei unbekannten/ungültigen
+  Proportionen (Aspect 0/NaN – z. B. Medium noch nicht geladen) `null` zurück und
+  `applyResize` bricht ab – vorher Division durch 0 → `height = Infinity`.
+- **Media-Fit ohne Event (media.js):** `enhanceContent` prüft jetzt, ob ein Medium
+  bereits geladen ist – `img.complete && naturalWidth > 0` bzw. `video.readyState >= 1`
+  – und rechnet dann sofort, statt auf ein evtl. schon gefeuertes `load`/
+  `loadedmetadata`-Event zu warten (z. B. bei gecachtem Medium: vorher nie ein Resize).
+- **Video-Metadaten (media.js):** `preload="metadata"` gesetzt; der Metadaten-Handler
+  ist eine benannte Funktion mit readyState-Fallback; Play wird erst nach den
+  Metadaten gestartet statt sofort (vermeidet abgebrochene Play-Requests).
+- **Pair-Tag-Dedup (core.js/favorite-tags.js):** Beim „aktuelle Suche zu Favoriten
+  hinzufügen“ („+“) werden Pair-Tags reihenfolge-egal verglichen:
+  `( TAG1 ~ TAG2 )` == `( TAG2 ~ TAG1 )`, `( a ~ b ~ c )` == `( c ~ a ~ b )`. Ist ein
+  Paar mit denselben Mitgliedern bereits gespeichert, wird es an gleicher Position
+  durch das neue Paar ersetzt statt doppelt angehängt. Neue pure Helfer `getPairSet`
+  und `mergeTagsIntoList` (unit-getestet).
+
+**Tests:** Parser-Tests für `getPairSet`, `mergeTagsIntoList` (Ersetzen/Umsortieren/
+Anhängen) und den Aspect-Guard (`computeFit` → null); Smoke-Tests für Video
+(readyState≥1 → Sofort-Fit; readyState=0 → Guard + loadedmetadata-Flow), Bild
+(complete → Sofort-Fit) und Pair-Dedup über die UI (umgekehrtes Paar ersetzt,
+identisches bleibt, anderes wird angehängt).
+
+**Nicht enthalten (geprüft & verworfen, aus der Agenda):** isTyping-Guard für den
+Sidebar-Toggle-Listener (toter Code – Klick- statt Fokus-Pfad), renderFavoriteTags-
+Kollision (existiert nicht – eine lokale `renderList()`), applyResize bei gleichen
+Seitenverhältnissen (kein Bug – Else-Zweig rechnet korrekt).
+
+**Betroffen:** core.js, media.js, favorite-tags.js; @version 2.0.8.
+
 ## v2.0.6 – Modul-Split (Entwicklungs-Infrastruktur, keine Verhaltensänderung)
 
 **Ziel:** Die Einzeldatei in getrennte Module zerlegen, ohne das Laufzeit-Verhalten zu
