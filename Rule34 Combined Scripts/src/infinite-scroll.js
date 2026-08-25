@@ -159,7 +159,16 @@ const setupInfiniteScroll = () => {
     const parseThumbs = (html) => {
         const dom = new DOMParser().parseFromString(html, 'text/html');
         const imageList = dom.querySelector('div.image-list');
-        return Array.from((imageList || dom).querySelectorAll('span.thumb'));
+        const thumbs = Array.from((imageList || dom).querySelectorAll('span.thumb'));
+        return {
+            thumbs,
+            // Handelt es sich wirklich um eine Listen-/Favoriten-Seite? rule34
+            // liefert bei Bot-Schutz/Challenge/Rate-Limit gelegentlich 200er-
+            // Seiten OHNE Listen-Markup. Eine solche Antwort darf NICHT als
+            // "Ende der Ergebnisse" gewertet werden (sonst bricht der Scroll
+            // mitten in der Galerie ab und bleibt bis zum Seitenwechsel hängen).
+            isList: !!dom.querySelector('div.image-list, #paginator, span.thumb'),
+        };
     };
 
     const pageUrl = (page) => {
@@ -179,7 +188,8 @@ const setupInfiniteScroll = () => {
         try {
             const html = await limiter.run(() => fetchPage(pageUrl(page)));
             parseFavoritesScripts(html);
-            state.prefetched = { page, thumbs: parseThumbs(html) };
+            const parsed = parseThumbs(html);
+            state.prefetched = { page, thumbs: parsed.thumbs, isList: parsed.isList };
         } catch (e) {
             console.debug('[InfiniteScroll] Preload fehlgeschlagen:', e);
         } finally {
@@ -198,14 +208,23 @@ const setupInfiniteScroll = () => {
         try {
             const page = state.currentPage + 1;
             let thumbs;
+            let isList;
             if (state.prefetched && state.prefetched.page === page) {
                 thumbs = state.prefetched.thumbs;
+                isList = state.prefetched.isList;
                 state.prefetched = null;
             } else {
                 const html = await limiter.run(() => fetchPage(pageUrl(page)));
                 parseFavoritesScripts(html);
-                thumbs = parseThumbs(html);
+                const parsed = parseThumbs(html);
+                thumbs = parsed.thumbs;
+                isList = parsed.isList;
             }
+
+            // Keine echte Listen-Seite (Bot-Schutz/Challenge/Login/Fehler):
+            // NICHT als Ende werten, sondern wie einen Netzwerkfehler behandeln
+            // – der nächste Scroll versucht es erneut.
+            if (!isList) throw new Error('Keine Listen-Seite (Challenge/Fehler) – Retry');
 
             // Ende erkennen: leere Seite ODER nur bereits geladene Posts
             // (rule34 wiederholt auf pid > letzter Seite die letzte Seite).

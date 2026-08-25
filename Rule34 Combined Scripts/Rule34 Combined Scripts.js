@@ -2,7 +2,7 @@
 // @name         Rule34 Combined Scripts
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      5.36
+// @version      5.37
 // @description  Combines multiple scripts for rule34 with performance improvements, UI Panel, API key support + integrated Tag Hider++ (live toggle, no reload).
 // @match        https://rule34.xxx/*
 // @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAAAAGVQALYondf////+67aQPAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC
@@ -1229,7 +1229,8 @@
           const id = getThumbPostId(thumb);
           if (id && favIds.has(id)) {
             if (thumb.dataset) thumb.dataset.r34FavMarked = "1";
-            thumb.style.boxShadow = "0 0 0 3px #ff4444";
+            thumb.style.boxShadow = "0 0 0 2.5px #ff0000";
+            thumb.style.opacity = "0.3";
           }
         });
       });
@@ -2270,7 +2271,16 @@
     const parseThumbs = (html) => {
       const dom = new DOMParser().parseFromString(html, "text/html");
       const imageList = dom.querySelector("div.image-list");
-      return Array.from((imageList || dom).querySelectorAll("span.thumb"));
+      const thumbs = Array.from((imageList || dom).querySelectorAll("span.thumb"));
+      return {
+        thumbs,
+        // Handelt es sich wirklich um eine Listen-/Favoriten-Seite? rule34
+        // liefert bei Bot-Schutz/Challenge/Rate-Limit gelegentlich 200er-
+        // Seiten OHNE Listen-Markup. Eine solche Antwort darf NICHT als
+        // "Ende der Ergebnisse" gewertet werden (sonst bricht der Scroll
+        // mitten in der Galerie ab und bleibt bis zum Seitenwechsel hängen).
+        isList: !!dom.querySelector("div.image-list, #paginator, span.thumb")
+      };
     };
     const pageUrl = (page) => {
       const pid = page * getPerPage();
@@ -2287,7 +2297,8 @@
       try {
         const html = await limiter.run(() => fetchPage(pageUrl(page)));
         parseFavoritesScripts(html);
-        state.prefetched = { page, thumbs: parseThumbs(html) };
+        const parsed = parseThumbs(html);
+        state.prefetched = { page, thumbs: parsed.thumbs, isList: parsed.isList };
       } catch (e) {
         console.debug("[InfiniteScroll] Preload fehlgeschlagen:", e);
       } finally {
@@ -2304,14 +2315,19 @@
       try {
         const page = state.currentPage + 1;
         let thumbs;
+        let isList;
         if (state.prefetched && state.prefetched.page === page) {
           thumbs = state.prefetched.thumbs;
+          isList = state.prefetched.isList;
           state.prefetched = null;
         } else {
           const html = await limiter.run(() => fetchPage(pageUrl(page)));
           parseFavoritesScripts(html);
-          thumbs = parseThumbs(html);
+          const parsed = parseThumbs(html);
+          thumbs = parsed.thumbs;
+          isList = parsed.isList;
         }
+        if (!isList) throw new Error("Keine Listen-Seite (Challenge/Fehler) \u2013 Retry");
         const existingIds = /* @__PURE__ */ new Set();
         document.querySelectorAll("span.thumb").forEach((t) => {
           const id = getThumbId(t);

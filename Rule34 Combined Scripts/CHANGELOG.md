@@ -549,6 +549,21 @@ Build-Artefakt `Rule34 Combined Scripts.js` neu gebaut (@version 5.33).
 
 ---
 
+## v5.37 – Bugfix: Falsches „— End of results —“ bei Bot-Schutz-/Challenge-Seiten
+
+**Problem (Bug):** Der Infinite-Scroll meldete nach einiger Zeit „— End of results —“, obwohl noch weitere Seiten existierten (z. B. „Page 53 / 2396“ mit ungeladenen Seiten).
+
+**Diagnose:** rule34 blockt Request-Bursts gelegentlich mit Bot-Schutz/Challenge-Seiten, die mit **HTTP 200** ausgeliefert werden (Cloudflare-Challenge). Solche Antworten enthalten kein Listen-Markup (kein `div.image-list`/`#paginator`/`span.thumb`), sahen für die bisherige Ende-Erkennung aber genauso aus wie eine leere letzte Seite → falsches „Ende“, das bis zum Seitenwechsel hängen blieb.
+
+**Fix (infinite-scroll.js):**
+- `parseThumbs()` liefert jetzt zusätzlich `isList` – true nur, wenn die Antwort echtes Listen-Markup enthält (`div.image-list, #paginator, span.thumb`; gilt für Such- UND Favoriten-Seiten).
+- `loadMore()` behandelt eine Antwort ohne Listen-Markup NICHT mehr als Ende, sondern wirft einen Fehler → normale Retry-Pfad-Statuszeile („⚠️ Load failed – scroll to retry“), der nächste Scroll versucht es erneut.
+- Echte End-Erkennung (leere Seite oder nur bereits geladene Posts) bleibt unverändert.
+
+**Betroffen:** src/infinite-scroll.js; Build-Artefakt `Rule34 Combined Scripts.js` (@version 5.37).
+
+---
+
 ## Häufige Befehle (Entwicklung)
 
 Kurzreferenz für den täglichen Workflow – alle Befehle im Projektordner `Rule34 Combined Scripts/`:
