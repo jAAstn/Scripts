@@ -1,0 +1,119 @@
+# CHANGELOG – Rule34 Image Board Enhancer
+
+> Userscript für https://rule34.xxx – passt Bilder/Videos an die Fenstergröße an,
+> scrollt zum Inhalt, bietet Favorite-Tags-Panels mit Header-Farb-Validierung und
+> einen robusten Such-Input-Observer (Titel grün/rot je nach Übereinstimmung).
+
+## 🔨 Build / Entwicklung (seit dem Modul-Split)
+
+Das Script wird nicht mehr direkt in einer Datei entwickelt, sondern in `src/` (9 Module)
+und per esbuild zu einer installierbaren Einzeldatei gebaut:
+
+```bash
+npm install          # einmalig – holt esbuild + ESLint (Dev-Dependencies)
+npm run build              # überschreibt Rule34 Image Board Enhancer.js und erhöht danach
+                           # automatisch die letzte Versionskomponente (2.0.5 → 2.0.6 → …)
+npm run build -- --no-bump # baut, ohne die Version zu erhöhen (lokales Testen)
+npm run test:parser        # Unit-Tests für die pure Helfer (36 Fälle, ohne DOM/GM)
+npm run test:smoke   # Mock-Browser-Test: Bundle vs. Git-Stand + UI-Flow
+npm run test:imports # prüft, ob alle Modul-Imports vollständig sind
+npm run lint         # ESLint – eslint:recommended + eqeqeq
+```
+
+- **Quelle der Wahrheit:** `src/` – `Rule34 Image Board Enhancer.js` ist die gebaute,
+  installierbare Datei und bleibt wie bisher Teil des Repos.
+- **Versionsnummer:** zentral in `src/version.js` – `npm run build` erhöht die LETZTE
+  Versionskomponente nach jedem erfolgreichen Build automatisch (bewusst ohne
+  Float-Arithmetik, funktioniert für 2- und 3-teilige Versionen).
+- **Module:** `core.js` (Site/State/pure Helfer) · `settings.js` (GM-Einstellungen) ·
+  `css.js` (zentrale Styles) · `media.js` (Resize/Autoplay/Scroll) ·
+  `favorite-tags.js` (beide Panels, parametrisiert) · `title-colors.js`
+  (Farb-Validierung + Input-Observer) · `toolbar.js` (Toolbar + Settings-Modal) ·
+  `sites.js` (Site-Konfiguration) · `init.js` (Entry: loadSettings + init).
+
+---
+
+## ⚠️ WICHTIG FÜR KI-AGENTEN (bitte zuerst lesen)
+
+1. **Versionsquelle:** Die Versionsnummer steht zentral in `src/version.js` und wird
+   vom Build in `@version` übernommen. `npm run build` erhöht nach jedem erfolgreichen
+   Build automatisch die LETZTE Versionskomponente (v2.0.5 → v2.0.6 → …); `--no-bump`
+   baut, ohne zu erhöhen. Committete Konvention: Bundle-`@version` == version.js →
+   nach `npm run build` einmal `npm run build -- --no-bump` nachbauen.
+2. **Skript-Architektur (Kontext für jede Version):**
+   - `init.js` = Entry-Modul: lädt Einstellungen (`loadSettings`), ruft `init()`
+     in derselben Reihenfolge wie das Original + document-Listener (input/capture-click).
+   - `core.js` = Site-Erkennung, gemeinsames `state`-Objekt (Selektoren, Keyboard-Flag),
+     pure Helfer (`getBaseTag`, `parseTagsString`, `computeFit` – testbar) + `debounce`/`addGlobalStyle`.
+   - `settings.js` = zentrale Einstellungen (GM-Storage, ersetzt die top-level `await GM.getValue`).
+   - `media.js` = Resize/Autoplay/Scroll für Bild & Video (Fenster-/Content-Proportionen modul-lokal).
+   - `favorite-tags.js` = BEIDE Favorite-Tags-Panels (main + USER) als EINE parametrisierte
+     Komponente (`createFavoriteTagsPanel(kind)`) – das Original hatte ~90 % Duplikate.
+   - `title-colors.js` = Header-Farb-Validierung + Input-Observer (MutationObserver +
+     value-Setter-Interception + Shadow-Root-Fallback) + `addTagToInputWithReplace`; pure
+     Helfer `parseSearchTokens`/`tokenMatchesDb` (testbar).
+   - `toolbar.js` = Toolbar `#ibenhancer` + Settings-Modal (Save/Hide/Shortcut-Erfassung).
+   - `sites.js` = Site-Konfiguration (rule34-Sonderfall + Custom-Sites-Setup/Delete).
+   - `css.js` = zentrale CSS-Sammlung (MAIN_CSS, FAVORITE_TAGS_CSS, FAVORITE_TAGS_USER_CSS).
+3. **Storage:** Alle Einstellungen in `GM.setValue/GM.getValue` (Keys = Variablennamen,
+   siehe `DEFAULT_SETTINGS` in `settings.js`).
+
+---
+
+## v2.0.6 – Modul-Split (Entwicklungs-Infrastruktur, keine Verhaltensänderung)
+
+**Ziel:** Die Einzeldatei in getrennte Module zerlegen, ohne das Laufzeit-Verhalten zu
+ändern (gleiches Muster wie v4.16 des Favorites Enhancers / v5.27 des Combined Scripts).
+Die gebaute Datei bleibt wie bisher Teil des Repos und wird direkt installiert.
+
+**Änderungen:**
+- `src/` mit 9 Modulen + `version.js` (Aufteilung siehe oben). Der gesamte modul-
+  übergreifende Zustand liegt im `state`-Objekt (core.js) bzw. `settings`-Objekt
+  (settings.js) – gleiche Datenstände wie die Closure-Variablen der Einzeldatei.
+- **Duplikat-Code eliminiert:** `addFavoriteTags()`/`addFavoriteTagsUSER()` und
+  `getTagsHtml()`/`getTagsHtmlUSER()` (~90 % identisch) → eine parametrisierte
+  Komponente `createFavoriteTagsPanel(kind)` + `getTagsHtml(kind, tags)`. Die 17
+  top-level `await GM.getValue(...)`-Aufrufe → `loadSettings()`.
+- `build.js` (esbuild) baut die Module zu `Rule34 Image Board Enhancer.js` und
+  überschreibt die Datei direkt im Projekt. Banner-Metadaten (`@name`, `@namespace`,
+  `@match`, `@grant`, `@run-at document-body`, `@noframes`) sind byte-identisch zum
+  Original; `@version` kommt aus `src/version.js`.
+- **Versions-Bump an 3-teilige Versionen angepasst:** `bumpVersion()` erhöht jetzt die
+  LETZTE Komponente (2.0.5 → 2.0.6) statt `major + '.' + (minor+1)` (das hätte 2.1 ergeben).
+- Tests: `test/parser.test.mjs` (36 Unit-Tests für `getBaseTag`, `parseTagsString`,
+  `parseSearchTokens`, `tokenMatchesDb`, `computeFit`), `tools/smoke-test.js`
+  (Mock-Browser: Bundle vs. Git-Baseline = Original v2.0.5, inkl. UI-Flow mit
+  Toolbar/Panels/Titel-Farben), `tools/check-imports.mjs` (Modul-Imports vollständig).
+- ESLint (Flat Config, eslint:recommended + `eqeqeq`) eingeführt – Exit 0.
+
+**Betroffen:** Entwicklungs-Infrastruktur; `@version` 2.0.6. Verhalten unverändert
+(verifiziert per Smoke-Test: Bundle und Git-Baseline evaluieren identisch).
+
+---
+
+## v2.0.5 – Ausgangsbasis (Original, vor dem Modul-Split)
+
+**Ziel:** Dokumentierter Basiszustand des Scripts vor der Zerlegung (eingerichtet als
+Git-Baseline für den Smoke-Test).
+
+**Enthaltene Funktionalität (Bestand, nicht neu):**
+- **Media-Fit:** Bilder/Videos (`#content #image` / `#content video`) werden an die
+  Fenstergröße minus Sidebar angepasst (`resizeImageToFit`/`resizeVideoToFit`), mit
+  Window-Resize-Handling (optional) und Fit-/Scroll-Buttons (optional).
+- **Video:** Autoplay (optional), Lautstärke (Default 0), Loop; `removeFluid` ersetzt
+  den Fluid-Player durch ein natives `<video>`.
+- **Auto-Scroll** zum Inhalt beim Laden und beim ersten Tab-Fokus (optional).
+- **Tastatur-Shortcuts:** `[` = Fit, `]` = Scroll (in den Settings umbelegbar, Escape bricht ab).
+- **Favorite-Tags-Panels (main + USER):** persönliche Tag-Listen pro Site mit +/−/Tag-
+  Links, Textarea-Editor, „aktuelle Suche übernehmen“ (mit Pair-Tag-Basis-Ersetzung),
+  Auf-/Zugeklappt-Zustand persistiert.
+- **Header-Farb-Validierung:** Titel „Image Board Enhancer (User)“ wird grün, wenn die
+  aktuelle Suche Favorite-Tags trifft, sonst rot; läuft über einen robusten Input-Observer
+  (MutationObserver + value-Setter-Interception + Shadow-Root-Fallback).
+- **Custom-Sites:** Konfiguration über Setup-/Delete-Button (JSON-Prompt), sonst Default-Selektoren.
+- **Settings-Modal:** Checkboxen, Lautstärke, Shortcut-Umbelegung; Speichern lädt die Seite neu.
+
+**Hinweis:** Bekannte Schwachstellen des Originals (Titel-Farben-Early-Return wenn nur
+ein Panel gezeichnet, unescaped Inline-`onclick` beim −-Link, Debounce-Fehlgebrauch im
+input-Listener, fehlende `isTyping`-Guards, Einstellungen ohne UI-Schalter) sind im
+Split bewusst UNVERÄNDERT übernommen worden – sie werden separat (v2.0.7+) adressiert.
