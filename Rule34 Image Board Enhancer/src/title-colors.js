@@ -2,7 +2,7 @@
 // Enthält die puren, testbaren Helfer (parseSearchTokens/tokenMatchesDb) und
 // die DOM-Logik (readTagsInput, updateTitleColors, setupInputObserver) sowie
 // addTagToInputWithReplace für die "+"-Links der Favorite-Tag-Listen.
-import { debounce, getParsedTagsFromInput, state, debugMode } from './core.js';
+import { debounce, getParsedTagsFromInput, getPairSet, state, debugMode } from './core.js';
 import { settings } from './settings.js';
 
 // Hält für jedes input[name="tags"] den zuletzt gesehenen Wert fest, um
@@ -40,15 +40,13 @@ export function tokenMatchesDb(searchTokens, dbString) {
 }
 
 // ── Input-Logik ──────────────────────────────────────────────────────────────
-// Wird von den "+" Links in den Favorite-Tag-Listen aufgerufen.
-// Ersetzt im Input einen einfachen Tag, dessen Wert der "Basis" (linker
-// Teil eines Pair-Tags) entspricht, durch den übergebenen Tag am gleichen
-// Platz. Findet sich keine Entsprechung, wird der Tag ans Ende angehängt.
-// Hat der Input noch keinen Wert, wird er auf den übergebenen Tag gesetzt.
-export function addTagToInputWithReplace(displayTag) {
-    const inputEl = document.querySelector('input[name="tags"]');
-    if (!inputEl) return;
-
+// Pure Helfer: wendet die +-Link-Ersetzungslogik auf eine geparste Tag-Liste
+// (Kanon-Form) an. displayTag ist die Anzeige-Form (einfacher Tag oder
+// "( a ~ b )"). Ersetzt einfache Tags mit gleicher Basis an gleicher Position
+// und – v2.0.9 – Pairs mit denselben Mitgliedern (Reihenfolge egal:
+// ( TAG1 ~ TAG2 ) == ( TAG2 ~ TAG1 ), ( a ~ b ~ c ) == ( c ~ a ~ b )). Sonst
+// wird angehängt, sofern die kanonische Form nicht schon enthalten ist.
+export function replaceTagInParsedList(parsed, displayTag) {
     const trimmed = String(displayTag).trim();
     const isPairDisplay = trimmed.startsWith('(') && trimmed.endsWith(')');
     let baseForMatch = trimmed;
@@ -60,27 +58,55 @@ export function addTagToInputWithReplace(displayTag) {
     }
     const baseLower = baseForMatch.toLowerCase();
     const canonicalLower = canonical.toLowerCase();
+    const canonicalSet = isPairDisplay ? getPairSet(canonical) : null;
+    const canonicalSetKey = canonicalSet ? canonicalSet.join('\u0000') : null;
 
-    const parsed = getParsedTagsFromInput();
-    let result;
-    let changed = false;
-
-    if (parsed) {
-        // Nur einfache Tags (keine Pair-Kanon-Form) ersetzen, deren Wert baseLower entspricht;
-        // vorhandene Pair-Tags werden in Ruhe gelassen.
-        result = parsed.map(t => {
-            if (!t.startsWith('(+') && t.toLowerCase() === baseLower) {
-                if (t !== displayTag) changed = true;
+    const result = parsed.map(t => {
+        // 1) Einfacher Tag mit gleicher Basis → ersetzen (Original-Verhalten).
+        if (!t.startsWith('(+') && t.toLowerCase() === baseLower) {
+            return displayTag;
+        }
+        // 2) v2.0.9: Pair mit denselben Mitgliedern (Reihenfolge egal) → ersetzen.
+        //    Ausnahme: identische Kanon-Form → unangetastet lassen (wie bisher).
+        if (canonicalSetKey && t.toLowerCase() !== canonicalLower) {
+            const tSet = getPairSet(t);
+            if (tSet && tSet.join('\u0000') === canonicalSetKey) {
                 return displayTag;
             }
-            return t;
-        });
-        // Falls nichts ersetzt wurde: hänge an, sofern die kanonische Form noch nicht enthalten ist.
+        }
+        return t;
+    });
+    let changed = result.some((t, i) => t !== parsed[i]);
+    if (!changed) {
+        // Falls nichts ersetzt wurde: hänge an, sofern die kanonische Form
+        // noch nicht enthalten ist.
         const present = result.some(t => t.toLowerCase() === canonicalLower);
-        if (!changed && !present) {
+        if (!present) {
             result.push(displayTag);
             changed = true;
         }
+    }
+    return { list: result, changed };
+}
+
+// Wird von den "+" Links in den Favorite-Tag-Listen aufgerufen.
+// Ersetzt im Input einen einfachen Tag, dessen Wert der "Basis" (linker
+// Teil eines Pair-Tags) entspricht, durch den übergebenen Tag am gleichen
+// Platz. v2.0.9: Pairs mit denselben Mitgliedern werden unabhängig von der
+// Reihenfolge ersetzt statt doppelt angehängt. Findet sich keine
+// Entsprechung, wird der Tag ans Ende angehängt. Hat der Input noch keinen
+// Wert, wird er auf den übergebenen Tag gesetzt.
+export function addTagToInputWithReplace(displayTag) {
+    const inputEl = document.querySelector('input[name="tags"]');
+    if (!inputEl) return;
+
+    const parsed = getParsedTagsFromInput();
+    let result;
+    let changed;
+    if (parsed) {
+        const merged = replaceTagInParsedList(parsed, displayTag);
+        result = merged.list;
+        changed = merged.changed;
     } else {
         result = [displayTag];
         changed = true;

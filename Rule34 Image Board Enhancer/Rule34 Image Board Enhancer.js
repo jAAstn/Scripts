@@ -3,7 +3,7 @@
 // @description  Auto Resize images and video on multiple image boards and enlarges thumbnails on mouse hover and adds content type icons to them. Added Header Color Validation & Fixes.
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      2.0.8
+// @version      2.0.9
 // @match        https://rule34.xxx/index.php*
 // @match        https://*.rule34.xxx/index.php*
 // @grant        GM.setValue
@@ -436,7 +436,7 @@
             #ibenhancerUSER-favorite-tags details summary:after { content: '\u25BA'; float: right; transform: rotate(90deg); }
             #ibenhancerUSER-favorite-tags details[open] summary:after { transform: rotate(270deg); }
             #ibenhancerUSER-favorite-tags details { text-align: left; padding: 2px 8px; color: white; }
-            #ibenhancerUSER-favorite-tags details[open] { height:525px; }
+            #ibenhancerUSER-favorite-tags details[open] { height:532px; }
             #ibenhancerUSER-favorite-tags-edit-button { color: white; cursor: pointer; user-select: none; margin-right: 100px; }
             #ibenhancerUSER-favorite-tags-edit-button:hover { text-decoration: underline; }
             #ibenhancerUSER-favorite-tags #ibenhancerUSER-favorite-tags-editor { display: none; }
@@ -467,9 +467,7 @@
     const finalDbBases = dbTokens.map((t) => t.startsWith("user:") ? t.substring(5) : t);
     return searchTokens.some((searchBase) => finalDbBases.includes(searchBase));
   }
-  function addTagToInputWithReplace(displayTag) {
-    const inputEl = document.querySelector('input[name="tags"]');
-    if (!inputEl) return;
+  function replaceTagInParsedList(parsed, displayTag) {
     const trimmed = String(displayTag).trim();
     const isPairDisplay = trimmed.startsWith("(") && trimmed.endsWith(")");
     let baseForMatch = trimmed;
@@ -481,22 +479,40 @@
     }
     const baseLower = baseForMatch.toLowerCase();
     const canonicalLower = canonical.toLowerCase();
-    const parsed = getParsedTagsFromInput();
-    let result;
-    let changed = false;
-    if (parsed) {
-      result = parsed.map((t) => {
-        if (!t.startsWith("(+") && t.toLowerCase() === baseLower) {
-          if (t !== displayTag) changed = true;
+    const canonicalSet = isPairDisplay ? getPairSet(canonical) : null;
+    const canonicalSetKey = canonicalSet ? canonicalSet.join("\0") : null;
+    const result = parsed.map((t) => {
+      if (!t.startsWith("(+") && t.toLowerCase() === baseLower) {
+        return displayTag;
+      }
+      if (canonicalSetKey && t.toLowerCase() !== canonicalLower) {
+        const tSet = getPairSet(t);
+        if (tSet && tSet.join("\0") === canonicalSetKey) {
           return displayTag;
         }
-        return t;
-      });
+      }
+      return t;
+    });
+    let changed = result.some((t, i) => t !== parsed[i]);
+    if (!changed) {
       const present = result.some((t) => t.toLowerCase() === canonicalLower);
-      if (!changed && !present) {
+      if (!present) {
         result.push(displayTag);
         changed = true;
       }
+    }
+    return { list: result, changed };
+  }
+  function addTagToInputWithReplace(displayTag) {
+    const inputEl = document.querySelector('input[name="tags"]');
+    if (!inputEl) return;
+    const parsed = getParsedTagsFromInput();
+    let result;
+    let changed;
+    if (parsed) {
+      const merged = replaceTagInParsedList(parsed, displayTag);
+      result = merged.list;
+      changed = merged.changed;
     } else {
       result = [displayTag];
       changed = true;

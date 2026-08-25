@@ -96,6 +96,29 @@ saveSettings-Persistenz (Fix 5).
 **Betroffen:** core.js, title-colors.js, favorite-tags.js, init.js, media.js,
 toolbar.js; @version 2.0.7.
 
+## v2.0.9 – Pair-Dedup auch für die „+“-Links in den Such-Input
+
+**Ziel:** Das reihenfolge-egal-Pair-Matching aus v2.0.8 (Favoriten-Speichern) auch auf die
+„+“-Links anwenden, die Tags aus den Favorite-Tag-Listen in den Such-Input übernehmen.
+
+**Änderung (title-colors.js):** `addTagToInputWithReplace` nutzt jetzt die neue pure
+Funktion `replaceTagInParsedList` (unit-getestet): Enthält der Such-Input bereits ein Paar
+mit denselben Mitgliedern – unabhängig von der Reihenfolge, `( TAG1 ~ TAG2 )` ==
+`( TAG2 ~ TAG1 )`, `( a ~ b ~ c )` == `( c ~ a ~ b )` – wird es an gleicher Position durch
+das geklickte Paar ersetzt statt doppelt angehängt. Ein bereits identisch (kanonisch)
+enthaltenes Paar bleibt wie bisher unangetastet; einfache Tags mit gleicher Basis werden
+weiterhin ersetzt, ohne Match wird angehängt.
+
+**Beispiel:** Input enthält `( user:kaistar_ ~ kaistar )` und der „+“-Link von
+`( kaistar ~ user:kaistar_ )` wird geklickt → Input ist danach genau `( kaistar ~ user:kaistar_ )`,
+nicht beide Paare.
+
+**Tests:** 7 Parser-Tests für `replaceTagInParsedList` (andere/identische Reihenfolge,
+3er-Pair, Basis-Ersetzung, Anhängen); Smoke-Flow „Pair-Input“ (Ersetzen, leerer Input,
+Basis-Ersetzung über den echten Click-Handler).
+
+**Betroffen:** title-colors.js; @version 2.0.9.
+
 ## v2.0.8 – Media-Fit-Robustheit, Video-Metadaten & Pair-Tag-Dedup
 
 **Ziel:** Die auf der v2.0.7-Agenda festgehaltenen Härtungen umsetzen (dieser Abschnitt

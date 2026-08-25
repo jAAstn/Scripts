@@ -10,7 +10,7 @@ const EXPORTS = {
     'css.js': ['MAIN_CSS', 'FAVORITE_TAGS_CSS', 'FAVORITE_TAGS_USER_CSS'],
     'media.js': ['getContentProps', 'scrollToContent', 'fitContent', 'enhanceContent', 'addWindowEvents', 'keyboardShortcuts'],
     'favorite-tags.js': ['createFavoriteTagsPanel', 'getTagsHtml'],
-    'title-colors.js': ['parseSearchTokens', 'tokenMatchesDb', 'addTagToInputWithReplace', 'updateTitleColors', 'setupInputObserver'],
+    'title-colors.js': ['parseSearchTokens', 'tokenMatchesDb', 'replaceTagInParsedList', 'addTagToInputWithReplace', 'updateTitleColors', 'setupInputObserver'],
     'toolbar.js': ['createToolbar', 'showSettings'],
     'sites.js': ['configureSites'],
     'version.js': ['VERSION'],

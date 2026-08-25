@@ -12,6 +12,7 @@
 // - Minus-Tag: data-minus-tag-Klick hängt " -tag" an (v2.0.7)
 // - Media-Fit: Aspect-Guard + Metadaten-Robustheit Video/Bild (v2.0.8)
 // - Pair-Dedup: umgekehrtes Paar ersetzt statt Duplikat (v2.0.8)
+// - Pair-Input: +-Link ersetzt Paar in anderer Reihenfolge im Such-Input (v2.0.9)
 // Lauf: npm run test:smoke (braucht node --no-experimental-webstorage)
 import path from 'node:path';
 import os from 'node:os';
@@ -470,6 +471,49 @@ async function runPairDedupFlow() {
     });
 }
 
+// ── Pair-Input (v2.0.9): +-Link ersetzt Paar in anderer Reihenfolge im Such-Input ─
+async function runPairInputFlow() {
+    const env = makeEnv({ favoriteTags: { 'rule34.xxx': '(+kaistar+~+user:kaistar_+)' } });
+    return withEnv(env, async () => {
+        vm.runInThisContext(fs.readFileSync(BUILT, 'utf8'), { filename: BUILT });
+        await waitFor(() => env.hasId('ibenhancer'), 3000, 'Toolbar');
+
+        const problems = [];
+        const click = env.docListeners.click;
+        const addTagClick = (addTag) => click({
+            target: { closest: (sel) => (sel === '[data-add-tag]' ? { dataset: { addTag } } : null) },
+            preventDefault() {},
+        });
+        if (typeof click !== 'function') {
+            problems.push('click-Listener fehlt');
+        } else {
+            // 1) Input enthält das Paar in umgekehrter Reihenfolge → +-Link ersetzt statt anhängt
+            env.inputEl.value = '( user:kaistar_ ~ kaistar )';
+            addTagClick('( kaistar ~ user:kaistar_ )');
+            if (env.inputEl.value !== '( kaistar ~ user:kaistar_ )') {
+                problems.push(`+-Link Pair-Ersetzung: value=${JSON.stringify(env.inputEl.value)} (erwartet '( kaistar ~ user:kaistar_ )')`);
+            }
+            if (env.inputEl.value.includes('(+')) problems.push('+-Link: kanonisches Duplikat verblieben');
+
+            // 2) Leerer Input → Paar wird gesetzt
+            env.inputEl.value = '';
+            addTagClick('( kaistar ~ user:kaistar_ )');
+            if (env.inputEl.value !== '( kaistar ~ user:kaistar_ )') {
+                problems.push(`+-Link leerer Input: ${JSON.stringify(env.inputEl.value)}`);
+            }
+
+            // 3) Einfacher Tag mit gleicher Basis → wird durch das Paar ersetzt
+            env.inputEl.value = 'kaistar azex';
+            addTagClick('( kaistar ~ user:kaistar_ )');
+            if (env.inputEl.value !== '( kaistar ~ user:kaistar_ ) azex') {
+                problems.push(`+-Link Basis-Ersetzung: ${JSON.stringify(env.inputEl.value)} (erwartet '( kaistar ~ user:kaistar_ ) azex')`);
+            }
+        }
+        return problems.length ? 'FEHLER: ' + problems.join('; ')
+            : 'OK – +-Link: Paar in anderer Reihenfolge wird ersetzt statt doppelt angehängt (v2.0.9)';
+    });
+}
+
 // ── Main ─────────────────────────────────────────────────────────────────────
 (async () => {
     const results = {};
@@ -500,6 +544,7 @@ async function runPairDedupFlow() {
         ['Minus-Tag', runMinusTagFlow],
         ['Media-Fit (v2.0.8)', runMediaFitFlow],
         ['Pair-Dedup (v2.0.8)', runPairDedupFlow],
+        ['Pair-Input (v2.0.9)', runPairInputFlow],
     ];
     let allFlowsOk = true;
     for (const [name, fn] of flows) {

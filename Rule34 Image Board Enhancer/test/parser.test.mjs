@@ -7,7 +7,7 @@ globalThis.document = { location: { hostname: 'rule34.xxx' } };
 
 const { getBaseTag, parseTagsString, computeFit, debounce, escapeAttr, getPairSet, mergeTagsIntoList } = await import('../src/core.js');
 const { getTagsHtml } = await import('../src/favorite-tags.js');
-const { parseSearchTokens, tokenMatchesDb } = await import('../src/title-colors.js');
+const { parseSearchTokens, tokenMatchesDb, replaceTagInParsedList } = await import('../src/title-colors.js');
 
 let pass = 0, fail = 0;
 const eq = (actual, expected) => JSON.stringify(actual) === JSON.stringify(expected);
@@ -67,6 +67,16 @@ check('Content-Aspect 0 → null (v2.0.8-Guard)', computeFit(1.25, 0, 1000, 800)
 check('Window-Aspect 0 → null (v2.0.8-Guard)', computeFit(0, 1, 1000, 800), null);
 check('Window 0 → null (v2.0.8-Guard)', computeFit(1.25, 1, 0, 800), null);
 check('normale Fälle weiterhin berechnet', computeFit(1.25, 1, 1000, 800), { width: 800, height: 800 });
+
+console.log('replaceTagInParsedList (v2.0.9):');
+const r = replaceTagInParsedList;
+check('Pair in anderer Reihenfolge → ersetzt', r(['(+user:kaistar_+~+kaistar+)'], '( kaistar ~ user:kaistar_ )'), { list: ['( kaistar ~ user:kaistar_ )'], changed: true });
+check('Pair in identischer Reihenfolge → unverändert', r(['(+kaistar+~+user:kaistar_+)'], '( kaistar ~ user:kaistar_ )'), { list: ['(+kaistar+~+user:kaistar_+)'], changed: false });
+check('3er-Pair umsortiert → ersetzt', r(['(+c+~+a+~+b+)'], '( a ~ b ~ c )'), { list: ['( a ~ b ~ c )'], changed: true });
+check('Pair ersetzt einfachen Tag mit gleicher Basis', r(['kaistar', 'azex'], '( kaistar ~ user:kaistar_ )'), { list: ['( kaistar ~ user:kaistar_ )', 'azex'], changed: true });
+check('Pair ohne Match → angehängt', r(['azex'], '( kaistar ~ user:kaistar_ )'), { list: ['azex', '( kaistar ~ user:kaistar_ )'], changed: true });
+check('einfacher Tag, kein Match → angehängt', r(['mithrandirart', 'azex'], 'other'), { list: ['mithrandirart', 'azex', 'other'], changed: true });
+check('einfacher Tag, identisch → unverändert', r(['kaistar'], 'kaistar'), { list: ['kaistar'], changed: false });
 
 console.log('escapeAttr (v2.0.7):');
 check('& und " escaped', escapeAttr('a&b"c'), 'a&amp;b&quot;c');
