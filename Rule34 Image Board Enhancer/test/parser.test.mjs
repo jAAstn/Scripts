@@ -1,11 +1,12 @@
-// Unit-Tests für die pure Helfer (src/core.js + src/title-colors.js) –
-// reine Logik, kein DOM/GM nötig.
+// Unit-Tests für die pure Helfer (src/core.js, src/favorite-tags.js,
+// src/title-colors.js) – reine Logik, kein DOM/GM nötig.
 // core.js liest document.location.hostname beim Modul-Load (site-Erkennung),
 // daher wird vor dem Import ein minimales document-Stub gesetzt.
 // Lauf: node test/parser.test.mjs
 globalThis.document = { location: { hostname: 'rule34.xxx' } };
 
-const { getBaseTag, parseTagsString, computeFit } = await import('../src/core.js');
+const { getBaseTag, parseTagsString, computeFit, debounce, escapeAttr } = await import('../src/core.js');
+const { getTagsHtml } = await import('../src/favorite-tags.js');
 const { parseSearchTokens, tokenMatchesDb } = await import('../src/title-colors.js');
 
 let pass = 0, fail = 0;
@@ -62,5 +63,34 @@ check('gleiche Aspect-Ratio → Else-Zweig', computeFit(1.25, 1.25, 1000, 800), 
 check('4:3-Fenster vs. 4:3-Content', computeFit(4 / 3, 4 / 3, 640, 480), { width: 640, height: 480 });
 check('0/0-Fall (NaN-Höhe wie Original)', computeFit(0, 0, 0, 0), { width: 0, height: NaN });
 
-console.log(`\nErgebnis: ${pass} bestanden, ${fail} fehlgeschlagen`);
-process.exit(fail === 0 ? 0 : 1);
+console.log('escapeAttr (v2.0.7):');
+check('& und " escaped', escapeAttr('a&b"c'), 'a&amp;b&quot;c');
+check('Apostroph bleibt (doppelt-quotiertes Attribut)', escapeAttr("a'b"), "a'b");
+check('ohne Sonderzeichen', escapeAttr('azex'), 'azex');
+
+console.log('getTagsHtml / data-minus-tag (v2.0.7):');
+const minusHtml = getTagsHtml('main', ['azex']);
+check('Minus-Link nutzt data-minus-tag', minusHtml.includes('data-minus-tag="azex"'), true);
+check('kein onclick im HTML', minusHtml.includes('onclick='), false);
+check('Plus-Link escaped (data-add-tag)', minusHtml.includes('data-add-tag="azex"'), true);
+const apostropheHtml = getTagsHtml('main', ["a'b"]);
+check('Apostroph im data-minus-tag (kein Breakout)', apostropheHtml.includes('data-minus-tag="a\'b"'), true);
+const userHtml = getTagsHtml('user', ['azex', 'rating:safe']);
+check('USER-Variante: keine Metadaten-Sortierung', userHtml.indexOf('rating:safe') > userHtml.indexOf('azex'), true);
+const mainHtmlSorted = getTagsHtml('main', ['azex', 'rating:safe']);
+check('main-Variante: Metadaten-Tags ans Ende', mainHtmlSorted.indexOf('rating:safe') > mainHtmlSorted.indexOf('azex'), true);
+check('Kommentar "//" beendet die Liste', getTagsHtml('main', ['azex', '//', 'foo']).includes('foo'), false);
+
+console.log('debounce:');
+(async () => {
+  let calls = 0;
+  const debounced = debounce(() => { calls++; }, 50);
+  debounced(); debounced(); debounced();
+  await new Promise(r => setTimeout(r, 120));
+  const ok = calls === 1;
+  ok ? pass++ : fail++;
+  console.log((ok ? '  ✓ ' : '  ✗ ') + '3 schnelle Aufrufe → 1 Ausführung' + (ok ? '' : ` (${calls} Ausführungen)`));
+
+  console.log(`\nErgebnis: ${pass} bestanden, ${fail} fehlgeschlagen`);
+  process.exit(fail === 0 ? 0 : 1);
+})();

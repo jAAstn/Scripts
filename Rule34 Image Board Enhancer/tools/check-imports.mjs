@@ -5,11 +5,11 @@
 import fs from 'node:fs';
 
 const EXPORTS = {
-    'core.js': ['debounce', 'addGlobalStyle', 'debugMode', 'getBaseTag', 'parseTagsString', 'getParsedTagsFromInput', 'computeFit', 'state'],
+    'core.js': ['debounce', 'addGlobalStyle', 'isTyping', 'escapeAttr', 'debugMode', 'getBaseTag', 'parseTagsString', 'getParsedTagsFromInput', 'computeFit', 'state'],
     'settings.js': ['DEFAULT_SETTINGS', 'settings', 'loadSettings'],
     'css.js': ['MAIN_CSS', 'FAVORITE_TAGS_CSS', 'FAVORITE_TAGS_USER_CSS'],
     'media.js': ['getContentProps', 'scrollToContent', 'fitContent', 'enhanceContent', 'addWindowEvents', 'keyboardShortcuts'],
-    'favorite-tags.js': ['createFavoriteTagsPanel'],
+    'favorite-tags.js': ['createFavoriteTagsPanel', 'getTagsHtml'],
     'title-colors.js': ['parseSearchTokens', 'tokenMatchesDb', 'addTagToInputWithReplace', 'updateTitleColors', 'setupInputObserver'],
     'toolbar.js': ['createToolbar', 'showSettings'],
     'sites.js': ['configureSites'],
@@ -24,7 +24,7 @@ for (const f of files) {
     // 1) Kommentare entfernen
     code = code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
     // 2) String-Literale (single/double quote) entfernen – enthalten keinen Code
-    code = code.replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"/g, '""');
+    code = code.replace(/'(?:[^'\\n]|\.)*'|"(?:[^"\\n]|\.)*"/g, '""');
     // 3) Objekt-Key-Definitionen entfernen (z.B. "hideBlacklisted: true" → " true")
     code = code.replace(/\b[A-Za-z_$][\w$]*\s*:/g, '');
 
@@ -41,7 +41,7 @@ for (const f of files) {
         if (other === f) continue;
         for (const name of names) {
             if (definedLocally.has(name) || imported.has(name)) continue;
-            if (new RegExp('\\b' + name + '\\b').test(code)) {
+            if (new RegExp('\b' + name + '\b').test(code)) {
                 console.log(`FEHLT: ${f} verwendet "${name}" (aus ${other}), aber importiert es nicht`);
                 problems++;
             }

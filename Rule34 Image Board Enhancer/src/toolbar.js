@@ -47,6 +47,11 @@ export function createToolbar() {
                     <label><input id="removeFluidCheckbox" type="checkbox" ${settings.removeFluid ? 'checked' : ''}>Remove fluid video player.</label><br>
                     <label><input id="alwaysShowScrollbarsCheckbox" type="checkbox" ${settings.alwaysShowScrollbars ? 'checked' : ''}>Always show scrollbars.</label><br>
                     <label><input id="showFavoriteTagsCheckbox" type="checkbox" ${settings.showFavoriteTags['draw'] ? 'checked' : ''}>Show favorite tags.</label><br>
+                    <label><input id="showFavoriteTagsUSERCheckbox" type="checkbox" ${settings.showFavoriteTagsUSER['draw'] ? 'checked' : ''}>Show favorite tags USER.</label><br>
+                    <label><input id="updateWithWindowResizeCheckbox" type="checkbox" ${settings.updateWithWindowResize ? 'checked' : ''}>Update with window resize.</label><br>
+                    <label><input id="updateScrollOnWindowResizeCheckbox" type="checkbox" ${settings.updateScrollOnWindowResize ? 'checked' : ''}>Update scroll on window resize.</label><br>
+                    <label><input id="showFitButtonCheckbox" type="checkbox" ${settings.showFitButton ? 'checked' : ''}>Show fit button.</label><br>
+                    <label><input id="showScrollButtonCheckbox" type="checkbox" ${settings.showScrollButton ? 'checked' : ''}>Show scroll button.</label><br>
                     <label>Video volume: <input id="videoVolumeInput" type="number" min="0" max="1" step="0.01" value="${settings.videoVolume}" style="width:60px;">0 - 1</label><br>
                     <label>Resize keyboard shortcut: <button id="resizeButton">${settings.resizeButton}</button></label><br>
                     <label>Scroll keyboard shortcut: <button id="scrollButton">${settings.scrollButton}</button></label><br>
@@ -89,11 +94,14 @@ function hideSettings() {
     setCheckbox('resizeVideoToFitCheckbox', settings.resizeVideoToFit);
     setCheckbox('autoplayVideosCheckbox', settings.autoplayVideos);
     setCheckbox('autoScrollToContentCheckbox', settings.autoScrollToContent);
-    setCheckbox('updateWithWindowResizeCheckbox', settings.updateWithWindowResize); // Existiert nicht im HTML, wirft nun aber keinen Fehler mehr
-    setCheckbox('updateScrollOnWindowResizeCheckbox', settings.updateScrollOnWindowResize); // Existiert nicht im HTML
+    setCheckbox('updateWithWindowResizeCheckbox', settings.updateWithWindowResize);
+    setCheckbox('updateScrollOnWindowResizeCheckbox', settings.updateScrollOnWindowResize);
     setCheckbox('removeFluidCheckbox', settings.removeFluid);
     setCheckbox('alwaysShowScrollbarsCheckbox', settings.alwaysShowScrollbars);
     setCheckbox('showFavoriteTagsCheckbox', settings.showFavoriteTags['draw']);
+    setCheckbox('showFavoriteTagsUSERCheckbox', settings.showFavoriteTagsUSER['draw']);
+    setCheckbox('showFitButtonCheckbox', settings.showFitButton);
+    setCheckbox('showScrollButtonCheckbox', settings.showScrollButton);
 
     const volInput = document.getElementById('videoVolumeInput');
     if (volInput) volInput.value = settings.videoVolume;
@@ -109,6 +117,9 @@ function changeButtonClicked(buttonType) {
     }
 }
 
+// v2.0.7: Speichert jetzt auch die fünf vorher schalter-losen Optionen
+// (showFavoriteTagsUSER, updateWithWindowResize, updateScrollOnWindowResize,
+// showFitButton, showScrollButton) – vorher nur per GM-Storage änderbar.
 function saveSettings() {
     GM.setValue('resizeImageToFit', document.getElementById('resizeImageToFitCheckbox').checked);
     GM.setValue('resizeVideoToFit', document.getElementById('resizeVideoToFitCheckbox').checked);
@@ -119,6 +130,12 @@ function saveSettings() {
     GM.setValue('alwaysShowScrollbars', document.getElementById('alwaysShowScrollbarsCheckbox').checked);
     settings.showFavoriteTags['draw'] = document.getElementById('showFavoriteTagsCheckbox').checked;
     GM.setValue('showFavoriteTags', settings.showFavoriteTags);
+    settings.showFavoriteTagsUSER['draw'] = document.getElementById('showFavoriteTagsUSERCheckbox').checked;
+    GM.setValue('showFavoriteTagsUSER', settings.showFavoriteTagsUSER);
+    GM.setValue('updateWithWindowResize', document.getElementById('updateWithWindowResizeCheckbox').checked);
+    GM.setValue('updateScrollOnWindowResize', document.getElementById('updateScrollOnWindowResizeCheckbox').checked);
+    GM.setValue('showFitButton', document.getElementById('showFitButtonCheckbox').checked);
+    GM.setValue('showScrollButton', document.getElementById('showScrollButtonCheckbox').checked);
     GM.setValue('resizeButton', settings.resizeButton);
     GM.setValue('scrollButton', settings.scrollButton);
     location.reload();

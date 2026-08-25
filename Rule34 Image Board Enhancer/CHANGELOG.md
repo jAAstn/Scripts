@@ -31,6 +31,42 @@
 
 ---
 
+## v2.0.7 – Bugfix-Runde: die fünf bekannten Schwachstellen
+
+**Ziel:** Die im v2.0.5-Abschnitt dokumentierten Schwachstellen beheben – jeweils
+mit gezielter Verhaltensänderung genau dort, wo das Original fehlerhaft war.
+
+1. **Titel-Farben unabhängig (title-colors.js):** `updateTitleColors()` brach ab,
+   sobald nur EIN Titel-Element existierte (z. B. wenn das USER-Panel nicht
+   gezeichnet ist) – dann wurde KEIN Titel mehr gefärbt. Jetzt wird jedes
+   vorhandene Titel-Element einzeln gefärbt (main nach `favoriteTags`, user nach
+   `favoriteTagsUSER`); der Early-Return greift nur noch, wenn gar kein Titel da ist.
+2. **Inline-onclick ersetzt (favorite-tags.js + init.js):** Der −-Link der
+   Favorite-Tag-Listen baute `onclick="… ' -${displayTag}' …"` mit unescaped
+   Tag-Text (Attribut-Breakout bei Apostroph möglich). Jetzt nutzt er wie der
+   +-Link ein data-Attribut (`data-minus-tag`, escaped über den neuen Helfer
+   `escapeAttr` in core.js); der zentrale Click-Handler in init.js hängt den Tag
+   mit `e.preventDefault()` an – gleiches Anfüge-Verhalten (" -tag"), ohne JS im HTML.
+3. **Debounce-Fehlgebrauch (init.js):** Der input-Listener erzeugte pro Event eine
+   NEUE Debounce-Closure (`debounce(updateTitleColors, 300)()` – kein Coalescing).
+   Jetzt EINE geteilte Instanz (`debouncedTitleUpdate`), die wiederverwendet wird.
+4. **isTyping-Guard (media.js):** `keyboardShortcuts()` prüft jetzt via neuem
+   `isTyping()`-Helfer (core.js, wie im Combined Scripts), ob der Fokus in einem
+   Eingabefeld liegt – `[`/`]` feuern beim Tippen im Suchfeld nicht mehr.
+5. **Fehlende Settings-Schalter (toolbar.js):** Neue Checkboxen für
+   `updateWithWindowResize`, `updateScrollOnWindowResize`, `showFavoriteTagsUSER`
+   (draw), `showFitButton`, `showScrollButton` – jetzt über das Modal änderbar,
+   persistiert in `saveSettings()`, zurückgesetzt in `hideSettings()`.
+
+**Tests:** Parser-Tests für `escapeAttr`, `getTagsHtml` (kein `onclick` mehr,
+Apostroph-Fall, Metadaten-Sortierung) und `debounce`-Coalescing; Smoke-Tests für
+Single-Panel-Titel-Farben (Fix 1), isTyping-Guard (Fix 4, inkl. Fit-Berechnung
+800x800), data-minus-tag-Klick (Fix 2) und die neuen Settings-Checkboxen inkl.
+saveSettings-Persistenz (Fix 5).
+
+**Betroffen:** core.js, title-colors.js, favorite-tags.js, init.js, media.js,
+toolbar.js; @version 2.0.7.
+
 ## v2.0.6 – Modul-Split (Entwicklungs-Infrastruktur, keine Verhaltensänderung)
 
 **Ziel:** Die Einzeldatei in getrennte Module zerlegen, ohne das Laufzeit-Verhalten zu

@@ -3,7 +3,7 @@
 // getTagsHtml()/getTagsHtmlUSER() als ~90 %-Duplikate (nur Storage-Key,
 // DOM-Präfix, Titel, Settings-Button, Listenfarbe und Tagtypen-Sortierung
 // unterschieden sich). Hier steuert `kind` genau diese Unterschiede.
-import { state, getBaseTag, getParsedTagsFromInput, addGlobalStyle } from './core.js';
+import { state, getBaseTag, getParsedTagsFromInput, addGlobalStyle, escapeAttr } from './core.js';
 import { settings } from './settings.js';
 import { FAVORITE_TAGS_CSS, FAVORITE_TAGS_USER_CSS } from './css.js';
 import { updateTitleColors } from './title-colors.js';
@@ -143,7 +143,9 @@ export function createFavoriteTagsPanel(kind) {
 // `main` sortiert Metadaten-Tags (rating:/score:/user:/id:/date:/status:/size:)
 // ans Ende (tagtype 10), `user` behält die Eingabe-Reihenfolge – identisch
 // zu getTagsHtml()/getTagsHtmlUSER() des Originals.
-function getTagsHtml(kind, tags) {
+// v2.0.7: Beide Links nutzen data-Attribute (+/−) mit escapeAttr statt
+// Inline-onclick mit unescaped Tag-Text (Attribut-Breakout möglich).
+export function getTagsHtml(kind, tags) {
     const cfg = PANELS[kind];
     let tagHTML = '';
     const linksHTML = [];
@@ -158,8 +160,8 @@ function getTagsHtml(kind, tags) {
             const color = '';
             let tagtype = 5;
             if (displayTag.startsWith("rating:") || displayTag.startsWith("score:") || displayTag.startsWith("user:") || displayTag.startsWith("id:") || displayTag.startsWith("date:") || displayTag.startsWith("status:") || displayTag.startsWith("size:")) tagtype = 10;
-            const plusLink = `<a href="https://rule34.xxx/" data-add-tag="${displayTag.replace(/&/g, "&amp;").replace(/"/g, "&quot;")}" ${color}>+</a>`;
-            const minusLink = `<a href="https://rule34.xxx/" onclick="document.querySelector('input[name=tags]').value += ' -${displayTag}'; return false;" ${color}>-</a>`;
+            const plusLink = `<a href="https://rule34.xxx/" data-add-tag="${escapeAttr(displayTag)}" ${color}>+</a>`;
+            const minusLink = `<a href="https://rule34.xxx/" data-minus-tag="${escapeAttr(displayTag)}" ${color}>-</a>`;
             const tagLink  = `<a href="${state.tagSearchLink}${displayTag}" ${color}>${displayTag}</a>`;
             linksHTML.push({ html: `<span>${plusLink}&nbsp;${minusLink}&nbsp;${tagLink}</span>`, type: tagtype });
         }

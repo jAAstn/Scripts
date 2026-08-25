@@ -45,6 +45,21 @@ export function addGlobalStyle(css) {
     style.innerHTML += css;
 }
 
+// True, wenn der Nutzer gerade in ein Eingabefeld tippt – Keyboard-Shortcuts
+// sollen dann nicht feuern (v2.0.7). Gleiche Logik wie im Combined Scripts.
+export function isTyping() {
+    const el = document.activeElement;
+    if (!el) return false;
+    const tag = el.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+}
+
+// Escaped einen Wert für ein doppelt-quotiertes HTML-Attribut (data-*).
+// Ersetzt den doppelten Inline-Replace der Favorite-Tag-Links (v2.0.7).
+export function escapeAttr(value) {
+    return String(value).replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+}
+
 // ── Pure Helfer (testbar) ────────────────────────────────────────────────────
 // Extrahiert die "Basis" eines Tags für den Vergleich.
 // Für Pair-Tags "(+left+~+right+)" wird der linke Teil zurückgegeben.

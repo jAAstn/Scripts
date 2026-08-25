@@ -4,11 +4,12 @@
 // (HEAD), wird zusätzlich das zuletzt committete Script als Baseline geladen
 // und verglichen.
 //
-// Der UI-Flow-Test (runUiFlow) prüft darüber hinaus:
-// - Toolbar #ibenhancer + Settings-Modal werden erzeugt
-// - Beide Favorite-Tags-Panels (main + USER) werden gezeichnet
-// - updateTitleColors setzt die Titel initial auf #fff und nach der
-//   value-Setter-Interception (input.value = 'azex') auf grün/rot
+// Flow-Tests (Bundle):
+// - UI-Flow: Toolbar + Settings-Modal (inkl. v2.0.7-Checkboxen), beide Panels,
+//   Titel-Farben (#fff → grün/rot), input-Listener (Debounce), saveSettings
+// - Single-Panel: nur main-Panel → Titel wird trotzdem gefärbt (v2.0.7)
+// - Keyboard: isTyping-Guard – Shortcut feuert nicht bei Fokus im Input (v2.0.7)
+// - Minus-Tag: data-minus-tag-Klick hängt " -tag" an (v2.0.7)
 // Lauf: npm run test:smoke (braucht node --no-experimental-webstorage)
 import path from 'node:path';
 import os from 'node:os';
@@ -55,22 +56,24 @@ try {
 }
 
 // ── Mock-Env: rule34.xxx Post-Ansicht mit #content #image ───────────────────
-function makeEnv({ favoriteTags, favoriteTagsUSER } = {}) {
+// `gm` setzt beliebige GM-Storage-Vorgaben (Keys wie in DEFAULT_SETTINGS);
+// favoriteTags/favoriteTagsUSER sind Komfort-Shorthands.
+function makeEnv({ favoriteTags, favoriteTagsUSER, gm = {} } = {}) {
     const registry = new Map();     // id → Element (via insertAdjacentHTML registriert)
     const gmStore = new Map();
     const elements = [];            // alle erzeugten Elemente
     const docListeners = {};
     const winListeners = {};
 
-    // GM-Storage-Vorgaben (Default = die Defaults des Scripts)
     if (favoriteTags) gmStore.set('favoriteTags', favoriteTags);
     if (favoriteTagsUSER) gmStore.set('favoriteTagsUSER', favoriteTagsUSER);
+    for (const [k, v] of Object.entries(gm)) gmStore.set(k, v);
 
     const getElementById = (id) => registry.get(id) || null;
 
     const mkEl = (tag = 'DIV') => {
         const el = {
-            dataset: {}, style: {},
+            dataset: {}, style: {}, listeners: {},
             classList: { contains: () => false, add() {}, remove() {} },
             children: [], firstChild: null, parentElement: null, parentNode: null,
             nextElementSibling: null, tagName: tag, id: '', href: '', src: '',
@@ -80,7 +83,8 @@ function makeEnv({ favoriteTags, favoriteTagsUSER } = {}) {
             naturalHeight: 0, width: 0, height: 0, volume: 0, loop: false,
             autoplay: false, controls: false,
             play() { return Promise.resolve(); }, pause() {},
-            addEventListener() {}, removeEventListener() {},
+            addEventListener(ev, fn) { this.listeners[ev] = fn; },
+            removeEventListener() {},
             appendChild() {}, insertBefore() {}, remove() {}, replaceWith() {},
             setAttribute() {}, getAttribute() { return null; }, removeAttribute() {},
             replaceChild() {}, scrollIntoView() {},
@@ -179,6 +183,7 @@ function makeEnv({ favoriteTags, favoriteTagsUSER } = {}) {
         // Assertions-Helfer
         getElementById, hasId: (id) => registry.has(id),
         get inputEl() { return inputEl; },
+        get imageEl() { return imageEl; },
         elements, registry, gmStore, docListeners, winListeners,
     };
 }
@@ -195,12 +200,11 @@ function loadFile(file, env) {
     });
 }
 
-// ── UI-Flow: Toolbar + Panels + Titel-Farben ────────────────────────────────
+// ── UI-Flow: Toolbar + Settings + Panels + Titel-Farben + Save ──────────────
 async function runUiFlow() {
     const env = makeEnv({ favoriteTags: { 'rule34.xxx': 'azex' } });
     return withEnv(env, async () => {
         vm.runInThisContext(fs.readFileSync(BUILT, 'utf8'), { filename: BUILT });
-        // Toolbar wird erzeugt, sobald init() (nach loadSettings) durch ist
         await waitFor(() => env.hasId('ibenhancer'), 3000, 'Toolbar #ibenhancer');
 
         const problems = [];
@@ -211,6 +215,11 @@ async function runUiFlow() {
             'ibenhancerUSER-favorite-tags', 'ibenhancerUSER-favorite-tags-list',
             'ibe-title-main', 'ibe-title-user']) {
             if (!env.hasId(id)) problems.push(`Panel-Element #${id} fehlt`);
+        }
+        // v2.0.7: neue Settings-Checkboxen
+        for (const id of ['showFavoriteTagsUSERCheckbox', 'updateWithWindowResizeCheckbox',
+            'updateScrollOnWindowResizeCheckbox', 'showFitButtonCheckbox', 'showScrollButtonCheckbox']) {
+            if (!env.hasId(id)) problems.push(`Settings-Checkbox #${id} fehlt (v2.0.7)`);
         }
 
         const titleMain = env.getElementById('ibe-title-main');
@@ -226,13 +235,132 @@ async function runUiFlow() {
             env.inputEl.value = 'azex';
             if (titleMain.style.color !== '#00FF00') problems.push(`Titel main nach 'azex': ${titleMain.style.color} (erwartet #00FF00)`);
             if (titleUser.style.color !== '#FF0000') problems.push(`Titel user nach 'azex': ${titleUser.style.color} (erwartet #FF0000)`);
+
+            // v2.0.7: input-Listener (geteilte Debounce-Instanz) aktualisiert weiter
+            const inputListener = env.docListeners.input;
+            if (typeof inputListener !== 'function') {
+                problems.push('input-Listener fehlt');
+            } else {
+                inputListener({ target: env.inputEl });
+                await new Promise(r => setTimeout(r, 400));
+                if (titleMain.style.color !== '#00FF00') problems.push(`Titel nach input-Event: ${titleMain.style.color} (erwartet #00FF00)`);
+            }
+        }
+
+        // v2.0.7: saveSettings persistiert die neuen Optionen
+        const saveBtn = env.getElementById('ibenhancerSettingsSave');
+        const userCb = env.getElementById('showFavoriteTagsUSERCheckbox');
+        const fitCb = env.getElementById('showFitButtonCheckbox');
+        if (!saveBtn || !saveBtn.listeners || !saveBtn.listeners.click) {
+            problems.push('saveSettings-Listener fehlt');
+        } else if (!userCb || !fitCb) {
+            problems.push('Neue Checkboxen fehlen für den Save-Test');
+        } else {
+            userCb.checked = true;
+            fitCb.checked = true;
+            saveBtn.listeners.click();
+            if (env.gmStore.get('showFitButton') !== true) problems.push('saveSettings: showFitButton nicht persistiert');
+            if (env.gmStore.get('updateWithWindowResize') !== false) problems.push('saveSettings: updateWithWindowResize nicht persistiert (false)');
+            const savedUser = env.gmStore.get('showFavoriteTagsUSER');
+            if (!savedUser || savedUser.draw !== true) problems.push('saveSettings: showFavoriteTagsUSER.draw nicht persistiert');
         }
 
         if (problems.length) return 'FEHLER: ' + problems.join('; ');
-        return 'OK – Toolbar+Settings+Panels erzeugt, Titel-Farben #fff → #00FF00/#FF0000';
+        return 'OK – Toolbar+Settings(+v2.0.7-Checkboxen)+Panels, Farben #fff→#00FF00/#FF0000, Save persistiert';
     });
 }
 
+// ── Single-Panel: nur main-Panel → Titel wird trotzdem gefärbt (v2.0.7) ──────
+async function runSinglePanelFlow() {
+    const env = makeEnv({
+        gm: {
+            showFavoriteTagsUSER: { draw: false, open: false },
+            favoriteTags: { 'rule34.xxx': 'azex' },
+        },
+    });
+    return withEnv(env, async () => {
+        vm.runInThisContext(fs.readFileSync(BUILT, 'utf8'), { filename: BUILT });
+        await waitFor(() => env.hasId('ibenhancer'), 3000, 'Toolbar');
+
+        const problems = [];
+        if (env.hasId('ibe-title-user')) problems.push('USER-Titel existiert trotz showFavoriteTagsUSER.draw=false');
+        const titleMain = env.getElementById('ibe-title-main');
+        if (!titleMain) {
+            problems.push('Main-Titel fehlt');
+        } else {
+            env.inputEl.value = 'azex';
+            if (titleMain.style.color !== '#00FF00') {
+                problems.push(`Titel main (nur 1 Panel): ${titleMain.style.color} (erwartet #00FF00)`);
+            }
+        }
+        return problems.length ? 'FEHLER: ' + problems.join('; ')
+            : 'OK – nur main-Panel: Titel wird trotzdem grün (v2.0.7)';
+    });
+}
+
+// ── Keyboard: isTyping-Guard – Shortcut feuert nicht bei Fokus im Input ─────
+async function runKeyboardFlow() {
+    const env = makeEnv({ gm: { resizeImageToFit: false } });
+    return withEnv(env, async () => {
+        vm.runInThisContext(fs.readFileSync(BUILT, 'utf8'), { filename: BUILT });
+        await waitFor(() => env.hasId('ibenhancer'), 3000, 'Toolbar');
+
+        // Fenster 1000x800 (Aspect 1.25), Bild 1000x1000 (Aspect 1) → Fit = 800x800
+        env.document.documentElement.clientWidth = 1000;
+        env.document.documentElement.clientHeight = 800;
+        env.imageEl.naturalWidth = 1000;
+        env.imageEl.naturalHeight = 1000;
+
+        const problems = [];
+        const keyup = env.docListeners.keyup;
+        if (typeof keyup !== 'function') {
+            problems.push('keyup-Listener fehlt');
+        } else {
+            // Fokus im Such-Input → Shortcut darf NICHT feuern (v2.0.7)
+            env.document.activeElement = env.inputEl;
+            keyup({ code: 'BracketLeft' });
+            await new Promise(r => setTimeout(r, 60));
+            if (env.imageEl.width !== 0) problems.push(`Fit feuerte trotz Fokus im Input (width=${env.imageEl.width})`);
+
+            // Kein Fokus → Shortcut feuert → Bild wird auf 800x800 gefittet
+            env.document.activeElement = null;
+            keyup({ code: 'BracketLeft' });
+            await new Promise(r => setTimeout(r, 60));
+            if (env.imageEl.width !== 800) problems.push(`Fit nach Shortcut: width=${env.imageEl.width} (erwartet 800)`);
+        }
+        return problems.length ? 'FEHLER: ' + problems.join('; ')
+            : 'OK – isTyping-Guard: kein Fit im Input, Fit ohne Fokus (800x800)';
+    });
+}
+
+// ── Minus-Tag: data-minus-tag-Klick hängt " -tag" an (v2.0.7) ────────────────
+async function runMinusTagFlow() {
+    const env = makeEnv({});
+    return withEnv(env, async () => {
+        vm.runInThisContext(fs.readFileSync(BUILT, 'utf8'), { filename: BUILT });
+        await waitFor(() => env.hasId('ibenhancer'), 3000, 'Toolbar');
+
+        const problems = [];
+        const click = env.docListeners.click;
+        if (typeof click !== 'function') {
+            problems.push('click-Listener fehlt');
+        } else {
+            // Apostroph-Tag: früher hätte der Inline-onclick das Attribut aufgebrochen
+            const fakeMinus = { dataset: { minusTag: "a'b" } };
+            const fakeTarget = {
+                closest: (sel) => (sel === '[data-minus-tag]' ? fakeMinus : null),
+            };
+            click({ target: fakeTarget, preventDefault() {} });
+            if (env.inputEl.value !== " -a'b") {
+                problems.push(`Minus-Tag: value=${JSON.stringify(env.inputEl.value)} (erwartet " -a'b")`);
+            }
+        }
+        return problems.length ? 'FEHLER: ' + problems.join('; ')
+            : 'OK – data-minus-tag hängt " -tag" an (ohne Inline-onclick)';
+    });
+}
+
+// ── Main ─────────────────────────────────────────────────────────────────────
 (async () => {
     const results = {};
     const files = [['Bundle', BUILT]];
@@ -255,14 +383,23 @@ async function runUiFlow() {
         console.log('SMOKE-TEST BESTANDEN – Bundle evaluiert und init() läuft ohne Fehler');
     }
 
-    let flowOk = false;
-    try {
-        const flowResult = await runUiFlow();
-        console.log('UI-Flow:', flowResult);
-        flowOk = flowResult.startsWith('OK');
-    } catch (e) {
-        console.log('UI-Flow: FEHLER: ' + e.message);
+    const flows = [
+        ['UI-Flow', runUiFlow],
+        ['Single-Panel', runSinglePanelFlow],
+        ['Keyboard', runKeyboardFlow],
+        ['Minus-Tag', runMinusTagFlow],
+    ];
+    let allFlowsOk = true;
+    for (const [name, fn] of flows) {
+        try {
+            const result = await fn();
+            console.log(name + ':', result);
+            if (!result.startsWith('OK')) allFlowsOk = false;
+        } catch (e) {
+            console.log(name + ': FEHLER: ' + e.message);
+            allFlowsOk = false;
+        }
     }
 
-    process.exit(baselineOk && flowOk ? 0 : 1);
+    process.exit(baselineOk && allFlowsOk ? 0 : 1);
 })();

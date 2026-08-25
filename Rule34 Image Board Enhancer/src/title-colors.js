@@ -166,22 +166,28 @@ export function updateTitleColors() {
 
     const validTokensToCheck = parseSearchTokens(rawInput);
 
+    // v2.0.7: Beide Titel werden UNABHÄNGIG voneinander gefärbt. Vorher brach
+    // die Funktion ab, sobald nur EIN Titel-Element existierte (z.B. wenn das
+    // USER-Panel nicht gezeichnet ist) – dann wurde kein Titel mehr gefärbt.
     const titleMain = document.getElementById('ibe-title-main');
     const titleUser = document.getElementById('ibe-title-user');
 
-    if (!titleMain || !titleUser) return;
+    if (!titleMain && !titleUser) return;
 
     if (validTokensToCheck.length === 0) {
-        titleMain.style.color = '#fff';
-        titleUser.style.color = '#fff';
+        if (titleMain) titleMain.style.color = '#fff';
+        if (titleUser) titleUser.style.color = '#fff';
         return;
     }
 
-    const matchMain = tokenMatchesDb(validTokensToCheck, settings.favoriteTags[state.site]);
-    const matchUser = tokenMatchesDb(validTokensToCheck, settings.favoriteTagsUSER[state.site]);
-
-    titleMain.style.color = matchMain ? '#00FF00' : '#FF0000';
-    titleUser.style.color = matchUser ? '#00FF00' : '#FF0000';
+    if (titleMain) {
+        const matchMain = tokenMatchesDb(validTokensToCheck, settings.favoriteTags[state.site]);
+        titleMain.style.color = matchMain ? '#00FF00' : '#FF0000';
+    }
+    if (titleUser) {
+        const matchUser = tokenMatchesDb(validTokensToCheck, settings.favoriteTagsUSER[state.site]);
+        titleUser.style.color = matchUser ? '#00FF00' : '#FF0000';
+    }
 }
 
 // Beobachtet die Such-Inputs (und ggf. ihre Shadow Roots) auf Mutationen.

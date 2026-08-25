@@ -4,7 +4,7 @@
 // Verhalten identisch zum Original (fitContent/scrollToContent über
 // setTimeout-Delays, applyResize setzt width/height-Attribute und entfernt
 // danach den Style – beim Fluid-Player inline Styles).
-import { state, computeFit, debounce } from './core.js';
+import { state, computeFit, debounce, isTyping } from './core.js';
 import { settings } from './settings.js';
 
 let currentWindowWidth = 0;
@@ -162,6 +162,10 @@ export function addWindowEvents() {
 
 export function keyboardShortcuts() {
     document.addEventListener('keyup', (e) => {
+        // v2.0.7: Shortcuts nicht feuern, wenn der Nutzer gerade in ein
+        // Eingabefeld tippt (Suchfeld etc.) – isTyping-Guard wie im Combined Scripts.
+        if (isTyping()) return;
+
         if (state.changeKeyboardShortcut && e.code === 'Escape') {
             document.getElementById('resizeButton').innerHTML = settings.resizeButton;
             document.getElementById('scrollButton').innerHTML = settings.scrollButton;

@@ -3,7 +3,7 @@
 // @description  Auto Resize images and video on multiple image boards and enlarges thumbnails on mouse hover and adds content type icons to them. Added Header Color Validation & Fixes.
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      2.0.6
+// @version      2.0.7
 // @match        https://rule34.xxx/index.php*
 // @match        https://*.rule34.xxx/index.php*
 // @grant        GM.setValue
@@ -48,6 +48,15 @@
       document.head.appendChild(style);
     }
     style.innerHTML += css;
+  }
+  function isTyping() {
+    const el = document.activeElement;
+    if (!el) return false;
+    const tag = el.tagName;
+    return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable;
+  }
+  function escapeAttr(value) {
+    return String(value).replace(/&/g, "&amp;").replace(/"/g, "&quot;");
   }
   function getBaseTag(tag) {
     if (/^\(\+.+\+~.+\+\)$/.test(tag)) {
@@ -308,6 +317,7 @@
   }
   function keyboardShortcuts() {
     document.addEventListener("keyup", (e) => {
+      if (isTyping()) return;
       if (state.changeKeyboardShortcut && e.code === "Escape") {
         document.getElementById("resizeButton").innerHTML = settings.resizeButton;
         document.getElementById("scrollButton").innerHTML = settings.scrollButton;
@@ -489,16 +499,20 @@
     const validTokensToCheck = parseSearchTokens(rawInput);
     const titleMain = document.getElementById("ibe-title-main");
     const titleUser = document.getElementById("ibe-title-user");
-    if (!titleMain || !titleUser) return;
+    if (!titleMain && !titleUser) return;
     if (validTokensToCheck.length === 0) {
-      titleMain.style.color = "#fff";
-      titleUser.style.color = "#fff";
+      if (titleMain) titleMain.style.color = "#fff";
+      if (titleUser) titleUser.style.color = "#fff";
       return;
     }
-    const matchMain = tokenMatchesDb(validTokensToCheck, settings.favoriteTags[state.site]);
-    const matchUser = tokenMatchesDb(validTokensToCheck, settings.favoriteTagsUSER[state.site]);
-    titleMain.style.color = matchMain ? "#00FF00" : "#FF0000";
-    titleUser.style.color = matchUser ? "#00FF00" : "#FF0000";
+    if (titleMain) {
+      const matchMain = tokenMatchesDb(validTokensToCheck, settings.favoriteTags[state.site]);
+      titleMain.style.color = matchMain ? "#00FF00" : "#FF0000";
+    }
+    if (titleUser) {
+      const matchUser = tokenMatchesDb(validTokensToCheck, settings.favoriteTagsUSER[state.site]);
+      titleUser.style.color = matchUser ? "#00FF00" : "#FF0000";
+    }
   }
   function setupInputObserver() {
     const observed = /* @__PURE__ */ new WeakSet();
@@ -672,8 +686,8 @@
         const color = "";
         let tagtype = 5;
         if (displayTag.startsWith("rating:") || displayTag.startsWith("score:") || displayTag.startsWith("user:") || displayTag.startsWith("id:") || displayTag.startsWith("date:") || displayTag.startsWith("status:") || displayTag.startsWith("size:")) tagtype = 10;
-        const plusLink = `<a href="https://rule34.xxx/" data-add-tag="${displayTag.replace(/&/g, "&amp;").replace(/"/g, "&quot;")}" ${color}>+</a>`;
-        const minusLink = `<a href="https://rule34.xxx/" onclick="document.querySelector('input[name=tags]').value += ' -${displayTag}'; return false;" ${color}>-</a>`;
+        const plusLink = `<a href="https://rule34.xxx/" data-add-tag="${escapeAttr(displayTag)}" ${color}>+</a>`;
+        const minusLink = `<a href="https://rule34.xxx/" data-minus-tag="${escapeAttr(displayTag)}" ${color}>-</a>`;
         const tagLink = `<a href="${state.tagSearchLink}${displayTag}" ${color}>${displayTag}</a>`;
         linksHTML.push({ html: `<span>${plusLink}&nbsp;${minusLink}&nbsp;${tagLink}</span>`, type: tagtype });
       }
@@ -721,6 +735,11 @@
                     <label><input id="removeFluidCheckbox" type="checkbox" ${settings.removeFluid ? "checked" : ""}>Remove fluid video player.</label><br>
                     <label><input id="alwaysShowScrollbarsCheckbox" type="checkbox" ${settings.alwaysShowScrollbars ? "checked" : ""}>Always show scrollbars.</label><br>
                     <label><input id="showFavoriteTagsCheckbox" type="checkbox" ${settings.showFavoriteTags["draw"] ? "checked" : ""}>Show favorite tags.</label><br>
+                    <label><input id="showFavoriteTagsUSERCheckbox" type="checkbox" ${settings.showFavoriteTagsUSER["draw"] ? "checked" : ""}>Show favorite tags USER.</label><br>
+                    <label><input id="updateWithWindowResizeCheckbox" type="checkbox" ${settings.updateWithWindowResize ? "checked" : ""}>Update with window resize.</label><br>
+                    <label><input id="updateScrollOnWindowResizeCheckbox" type="checkbox" ${settings.updateScrollOnWindowResize ? "checked" : ""}>Update scroll on window resize.</label><br>
+                    <label><input id="showFitButtonCheckbox" type="checkbox" ${settings.showFitButton ? "checked" : ""}>Show fit button.</label><br>
+                    <label><input id="showScrollButtonCheckbox" type="checkbox" ${settings.showScrollButton ? "checked" : ""}>Show scroll button.</label><br>
                     <label>Video volume: <input id="videoVolumeInput" type="number" min="0" max="1" step="0.01" value="${settings.videoVolume}" style="width:60px;">0 - 1</label><br>
                     <label>Resize keyboard shortcut: <button id="resizeButton">${settings.resizeButton}</button></label><br>
                     <label>Scroll keyboard shortcut: <button id="scrollButton">${settings.scrollButton}</button></label><br>
@@ -759,6 +778,9 @@
     setCheckbox("removeFluidCheckbox", settings.removeFluid);
     setCheckbox("alwaysShowScrollbarsCheckbox", settings.alwaysShowScrollbars);
     setCheckbox("showFavoriteTagsCheckbox", settings.showFavoriteTags["draw"]);
+    setCheckbox("showFavoriteTagsUSERCheckbox", settings.showFavoriteTagsUSER["draw"]);
+    setCheckbox("showFitButtonCheckbox", settings.showFitButton);
+    setCheckbox("showScrollButtonCheckbox", settings.showScrollButton);
     const volInput = document.getElementById("videoVolumeInput");
     if (volInput) volInput.value = settings.videoVolume;
   }
@@ -781,6 +803,12 @@
     GM.setValue("alwaysShowScrollbars", document.getElementById("alwaysShowScrollbarsCheckbox").checked);
     settings.showFavoriteTags["draw"] = document.getElementById("showFavoriteTagsCheckbox").checked;
     GM.setValue("showFavoriteTags", settings.showFavoriteTags);
+    settings.showFavoriteTagsUSER["draw"] = document.getElementById("showFavoriteTagsUSERCheckbox").checked;
+    GM.setValue("showFavoriteTagsUSER", settings.showFavoriteTagsUSER);
+    GM.setValue("updateWithWindowResize", document.getElementById("updateWithWindowResizeCheckbox").checked);
+    GM.setValue("updateScrollOnWindowResize", document.getElementById("updateScrollOnWindowResizeCheckbox").checked);
+    GM.setValue("showFitButton", document.getElementById("showFitButtonCheckbox").checked);
+    GM.setValue("showScrollButton", document.getElementById("showScrollButtonCheckbox").checked);
     GM.setValue("resizeButton", settings.resizeButton);
     GM.setValue("scrollButton", settings.scrollButton);
     location.reload();
@@ -795,9 +823,10 @@
     enhanceContent();
     updateTitleColors();
     setupInputObserver();
+    const debouncedTitleUpdate = debounce(updateTitleColors, 300);
     document.addEventListener("input", (e) => {
       if (e.target && e.target.name === "tags") {
-        debounce(updateTitleColors, 300)();
+        debouncedTitleUpdate();
       }
     });
     document.addEventListener("click", (e) => {
@@ -810,6 +839,13 @@
       if (addTagEl) {
         e.preventDefault();
         addTagToInputWithReplace(addTagEl.dataset.addTag);
+        return;
+      }
+      const minusTagEl = e.target.closest("[data-minus-tag]");
+      if (minusTagEl) {
+        e.preventDefault();
+        const inputEl = document.querySelector('input[name="tags"]');
+        if (inputEl) inputEl.value += " -" + minusTagEl.dataset.minusTag;
         return;
       }
       const sidebarToggle = e.target.closest('li[class*="tag-type-"] a[href="#"]');

@@ -19,10 +19,13 @@ function init() {
 
     setupInputObserver();
 
-    // Event Listener für Input Änderungen
+    // Event Listener für Input Änderungen. v2.0.7: EINE geteilte
+    // Debounce-Instanz – vorher erzeugte debounce(updateTitleColors, 300)()
+    // pro Event eine neue Closure mit eigenem Timer (kein echtes Coalescing).
+    const debouncedTitleUpdate = debounce(updateTitleColors, 300);
     document.addEventListener('input', (e) => {
         if (e.target && e.target.name === 'tags') {
-            debounce(updateTitleColors, 300)();
+            debouncedTitleUpdate();
         }
     });
 
@@ -44,6 +47,18 @@ function init() {
         if (addTagEl) {
             e.preventDefault();
             addTagToInputWithReplace(addTagEl.dataset.addTag);
+            return;
+        }
+
+        // "−" Links in den Favorite-Tag-Listen (data-minus-tag): Tag als
+        // Ausschluss ans Ende des Such-Inputs anhängen. v2.0.7: ersetzt den
+        // früheren Inline-onclick mit unescaped Tag-Text – gleiches Anfüge-
+        // Verhalten (" -tag"), aber ohne JS im HTML.
+        const minusTagEl = e.target.closest('[data-minus-tag]');
+        if (minusTagEl) {
+            e.preventDefault();
+            const inputEl = document.querySelector('input[name="tags"]');
+            if (inputEl) inputEl.value += ' -' + minusTagEl.dataset.minusTag;
             return;
         }
 
@@ -69,8 +84,8 @@ function init() {
             return;
         }
 
-        // "-" und andere Links in den Favorite-Tag-Listen, deren inline onclick
-        // das Such-Input programmatisch verändert (aber kein 'input'-Event feuert).
+        // Andere Links in den Favorite-Tag-Listen (z.B. der Tag-Name): das
+        // Such-Input wird ggf. programmatisch verändert (kein 'input'-Event).
         if (e.target.closest('#ibenhancer-favorite-tags-list a, #ibenhancerUSER-favorite-tags-list a')) {
             setTimeout(updateTitleColors, 0);
         }
