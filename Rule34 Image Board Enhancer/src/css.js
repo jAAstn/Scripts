@@ -42,7 +42,7 @@ export const FAVORITE_TAGS_USER_CSS = `
             #ibenhancerUSER-favorite-tags details summary:after { content: '►'; float: right; transform: rotate(90deg); }
             #ibenhancerUSER-favorite-tags details[open] summary:after { transform: rotate(270deg); }
             #ibenhancerUSER-favorite-tags details { text-align: left; padding: 2px 8px; color: white; }
-            #ibenhancerUSER-favorite-tags details[open] { height:525px; }
+            #ibenhancerUSER-favorite-tags details[open] { height:532px; }
             #ibenhancerUSER-favorite-tags-edit-button { color: white; cursor: pointer; user-select: none; margin-right: 100px; }
             #ibenhancerUSER-favorite-tags-edit-button:hover { text-decoration: underline; }
             #ibenhancerUSER-favorite-tags #ibenhancerUSER-favorite-tags-editor { display: none; }
