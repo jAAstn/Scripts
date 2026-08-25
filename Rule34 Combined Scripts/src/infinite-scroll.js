@@ -20,6 +20,38 @@ const FETCH_DELAY_MS = 250;     // Debounce vor dem Fetch (nahe Seitenende)
 const BOTTOM_THRESHOLD = 600;   // px vor dem Seitenende auslösen
 const PRELOAD_THRESHOLD = 2200; // px vor dem Seitenende: nächste Seite vorladen
 const RATE_INTERVAL_MS = 500;   // Mindestabstand zwischen Requests
+const MAX_RETRIES = 3;          // Retry-Versuche bei Challenge-/Fehlerseiten
+const RETRY_BASE_MS = 1000;     // Backoff-Basis: 1000, 2000, 4000 ms
+
+// Exponentieller Backoff für Retry-Versuche (pure, unit-testbar).
+export const backoffDelay = (attempt) => RETRY_BASE_MS * Math.pow(2, attempt);
+
+// Parst eine geladene Listen-/Favoriten-Seite (pure, unit-testbar): liefert die
+// span.thumb-Elemente plus isList – true nur, wenn die Antwort echtes
+// Listen-Markup enthält (div.image-list/#paginator/span.thumb; gilt für Such-
+// UND Favoriten-Seiten). rule34 liefert bei Bot-Schutz/Challenge/Rate-Limit
+// gelegentlich 200er-Seiten OHNE Listen-Markup; eine solche Antwort darf
+// NICHT als "Ende der Ergebnisse" gewertet werden.
+export const parseThumbs = (html) => {
+    const dom = new DOMParser().parseFromString(html, 'text/html');
+    const imageList = dom.querySelector('div.image-list');
+    const thumbs = Array.from((imageList || dom).querySelectorAll('span.thumb'));
+    return {
+        thumbs,
+        isList: !!dom.querySelector('div.image-list, #paginator, span.thumb'),
+    };
+};
+
+// Pure Entscheidungslogik der Ende-/Retry-Erkennung (unit-testbar):
+//   'retry'  → keine echte Listen-Seite (Challenge/Bot-Schutz/Login/Fehler)
+//   'end'    → leere Seite ODER nur bereits geladene Posts (letzte Seite)
+//   'append' → neue Posts vorhanden → einhängen
+export const classifyLoadResult = ({ thumbs, isList, existingIds, newIds }) => {
+    if (!isList) return 'retry';
+    if (thumbs.length === 0) return 'end';
+    if (newIds.length > 0 && newIds.every(id => existingIds.has(id))) return 'end';
+    return 'append';
+};
 
 // Minimaler RateLimiter (1 Request gleichzeitig, Mindestabstand) – angelehnt an
 // die Favorites-Search-Gallery, damit rule34 nicht mit Requests überschüttet wird.
@@ -63,6 +95,8 @@ const setupInfiniteScroll = () => {
         scrollCheckAt: 0,
         pagetualHinted: false,
         paused: false,          // via Klick auf den Seiten-Indikator pausiert
+        retryCount: 0,          // verbrauchte Retry-Versuche (Backoff-Zähler)
+        retryTimer: null,       // laufender Retry-Timer (Challenge-/Fehlerseiten)
     };
 
     // Scrollbar auf Such-Listen (post/s=list) UND Favoriten-Seiten (favorites/s=view)
@@ -127,7 +161,9 @@ const setupInfiniteScroll = () => {
         state.preloading = false;
         state.prefetched = null;
         state.paused = false; // neue Route → automatisch weiterlaufen
+        state.retryCount = 0;
         if (state.fetchTimer) { clearTimeout(state.fetchTimer); state.fetchTimer = null; }
+        if (state.retryTimer) { clearTimeout(state.retryTimer); state.retryTimer = null; }
         clearStatus();
         broadcast();
     };
@@ -156,21 +192,6 @@ const setupInfiniteScroll = () => {
         });
     };
 
-    const parseThumbs = (html) => {
-        const dom = new DOMParser().parseFromString(html, 'text/html');
-        const imageList = dom.querySelector('div.image-list');
-        const thumbs = Array.from((imageList || dom).querySelectorAll('span.thumb'));
-        return {
-            thumbs,
-            // Handelt es sich wirklich um eine Listen-/Favoriten-Seite? rule34
-            // liefert bei Bot-Schutz/Challenge/Rate-Limit gelegentlich 200er-
-            // Seiten OHNE Listen-Markup. Eine solche Antwort darf NICHT als
-            // "Ende der Ergebnisse" gewertet werden (sonst bricht der Scroll
-            // mitten in der Galerie ab und bleibt bis zum Seitenwechsel hängen).
-            isList: !!dom.querySelector('div.image-list, #paginator, span.thumb'),
-        };
-    };
-
     const pageUrl = (page) => {
         const pid = page * getPerPage();
         return state.baseUrl + (state.baseUrl.includes('?') ? '&' : '?') + 'pid=' + pid;
@@ -178,7 +199,7 @@ const setupInfiniteScroll = () => {
 
     // Nächste Seite im Hintergrund vorladen (Cache in state.prefetched).
     const preloadNext = async () => {
-        if (state.isLoading || state.preloading || !state.hasMore || state.paused) return;
+        if (state.isLoading || state.preloading || !state.hasMore || state.paused || state.retryTimer) return;
         const info = getRouteInfo();
         if (!info.scrollable) return;
         if (info.baseUrl !== state.baseUrl) resetForRoute(info);
@@ -221,21 +242,23 @@ const setupInfiniteScroll = () => {
                 isList = parsed.isList;
             }
 
-            // Keine echte Listen-Seite (Bot-Schutz/Challenge/Login/Fehler):
-            // NICHT als Ende werten, sondern wie einen Netzwerkfehler behandeln
-            // – der nächste Scroll versucht es erneut.
-            if (!isList) throw new Error('Keine Listen-Seite (Challenge/Fehler) – Retry');
-
-            // Ende erkennen: leere Seite ODER nur bereits geladene Posts
-            // (rule34 wiederholt auf pid > letzter Seite die letzte Seite).
+            // Ende/Retry-Entscheidung: classifyLoadResult (pure, unit-testbar).
+            // 'retry' → keine echte Listen-Seite (Challenge/Bot-Schutz/Fehler):
+            //           NICHT als Ende werten, sondern wie einen Netzwerkfehler
+            //           behandeln – der automatische Retry versucht es erneut.
+            // 'end'   → leere Seite ODER nur bereits geladene Posts (rule34
+            //           wiederholt auf pid > letzter Seite die letzte Seite).
+            // 'append'→ neue Posts vorhanden → einhängen.
             const existingIds = new Set();
             document.querySelectorAll('span.thumb').forEach(t => { const id = getThumbId(t); if (id) existingIds.add(id); });
             const newIds = thumbs.map(getThumbId).filter(Boolean);
-            const allDuplicates = newIds.length > 0 && newIds.every(id => existingIds.has(id));
+            const result = classifyLoadResult({ thumbs, isList, existingIds, newIds });
 
-            if (thumbs.length === 0 || allDuplicates) {
+            if (result === 'retry') throw new Error('Keine Listen-Seite (Challenge/Fehler) – Retry');
+            if (result === 'end') {
                 state.hasMore = false;
                 state.prefetched = null;
+                state.retryCount = 0;
                 setStatus('— End of results —');
                 return;
             }
@@ -249,13 +272,25 @@ const setupInfiniteScroll = () => {
             imageList.appendChild(fragment);
 
             state.currentPage = page;
+            state.retryCount = 0; // Erfolg → Backoff-Zähler zurücksetzen
             broadcast(); // Seiten-Indikator (features.js) über die neue Seite informieren
             clearStatus();
             preloadNext(); // übernächste Seite bereits im Hintergrund nachladen
         } catch (e) {
             console.debug('[InfiniteScroll] Fehler beim Laden:', e);
-            // Kein harter Stop: nächster Scroll versucht es erneut
-            setStatus('⚠️ Load failed – scroll to retry', 'r34-inf-error');
+            // Automatischer Retry mit Backoff bei Challenge-/Fehlerseiten:
+            // bis zu MAX_RETRIES Versuche mit wachsendem Abstand (1000/2000/
+            // 4000 ms), danach weicher Fallback auf "scroll to retry" – kein
+            // Endlos-Loop, der den Bot-Schutz weiter füttert.
+            if (state.retryCount < MAX_RETRIES) {
+                const delay = backoffDelay(state.retryCount);
+                state.retryCount++;
+                setStatus(`⚠️ Challenge – Retry in ${delay / 1000}s…`, 'r34-inf-error');
+                state.retryTimer = setTimeout(() => { state.retryTimer = null; loadMore(); }, delay);
+            } else {
+                state.retryCount = 0;
+                setStatus('⚠️ Load failed – scroll to retry', 'r34-inf-error');
+            }
         } finally {
             state.isLoading = false;
         }
@@ -269,7 +304,7 @@ const setupInfiniteScroll = () => {
         const info = getRouteInfo();
         if (!info.scrollable) return;
         if (info.baseUrl !== state.baseUrl) resetForRoute(info);
-        if (!state.hasMore || state.isLoading || state.paused) return;
+        if (!state.hasMore || state.isLoading || state.paused || state.retryTimer) return;
 
         const docEl = document.documentElement;
         const remaining = docEl.scrollHeight - (window.innerHeight + window.scrollY);
@@ -330,6 +365,8 @@ const setupInfiniteScroll = () => {
     window.addEventListener('r34th:inf-toggle', () => {
         state.paused = !state.paused;
         if (state.paused && state.fetchTimer) { clearTimeout(state.fetchTimer); state.fetchTimer = null; }
+        if (state.paused && state.retryTimer) { clearTimeout(state.retryTimer); state.retryTimer = null; }
+        if (state.paused) state.retryCount = 0;
         broadcast();
         if (!state.paused) onScroll();
     });

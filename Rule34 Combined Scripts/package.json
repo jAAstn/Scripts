@@ -8,6 +8,7 @@
     "lint": "eslint .",
     "test:parser": "node test/parser.test.mjs",
     "test:overlay": "node test/overlay-parser.test.mjs",
+    "test:infinite": "node test/infinite-scroll.test.mjs",
     "test:smoke": "node --no-experimental-webstorage tools/smoke-test.js",
     "test:imports": "node tools/check-imports.mjs"
   },

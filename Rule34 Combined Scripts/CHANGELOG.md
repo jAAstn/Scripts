@@ -564,6 +564,24 @@ Build-Artefakt `Rule34 Combined Scripts.js` neu gebaut (@version 5.33).
 
 ---
 
+## v5.38 – Automatischer Retry mit Backoff + Unit-Tests für die Ende-/Retry-Erkennung
+
+**Ziel:** Nach einer Challenge-/Fehlerseite soll der Infinite-Scroll von selbst weitermachen (statt auf den nächsten Scroll zu warten) und die Ende-/Retry-Erkennung dauerhaft per Unit-Test abgesichert sein.
+
+**Änderungen:**
+
+1. **Automatischer Retry mit Backoff (infinite-scroll.js):** Schlägt eine geladene Seite fehl (Challenge, Bot-Schutz, Netzwerkfehler), versucht `loadMore()` jetzt bis zu **3 Mal** mit wachsendem Abstand (1000 / 2000 / 4000 ms, exponentiell: `backoffDelay(attempt)`), statt auf den nächsten Scroll-Event zu warten. Die Statuszeile zeigt „⚠️ Challenge – Retry in Xs…“. Nach dem letzten Versuch greift der weiche Fallback „⚠️ Load failed – scroll to retry“ – kein Endlos-Loop, der den Bot-Schutz weiter füttert.
+   - Der Retry-Zähler wird bei jedem Erfolg und bei echtem Ende zurückgesetzt; Pause-Toggle und Seitenwechsel räumen einen laufenden Retry-Timer auf.
+   - Scroll-Check und Preloading sind während eines laufenden Retrys gesperrt (kein Doppel-Fetch derselben Seite).
+
+2. **Testbare Kernlogik extrahiert (infinite-scroll.js):** `parseThumbs()` und die neue pure Funktion `classifyLoadResult({ thumbs, isList, existingIds, newIds })` (→ `'retry'` / `'end'` / `'append'`) sind jetzt exportiert und unit-testbar; `loadMore()` nutzt sie.
+
+3. **Neu: `test/infinite-scroll.test.mjs` (18 Tests, linkedom)** – Fixtures für echte Liste, leere letzte Seite, Duplikat-Seite (rule34 wiederholt die letzte Seite) und Challenge-Seite ohne Listen-Markup; sichert genau den v5.37-Bug ab („Challenge mit 0 Thumbs → retry, NICHT end“). Neues npm-Script `test:infinite`.
+
+**Betroffen:** src/infinite-scroll.js, neu test/infinite-scroll.test.mjs, package.json (test:infinite); Build-Artefakt `Rule34 Combined Scripts.js` (@version 5.38).
+
+---
+
 ## Häufige Befehle (Entwicklung)
 
 Kurzreferenz für den täglichen Workflow – alle Befehle im Projektordner `Rule34 Combined Scripts/`:
@@ -577,6 +595,7 @@ Kurzreferenz für den täglichen Workflow – alle Befehle im Projektordner `Rul
 | `node build.js --help` | zeigt Hilfe zu allen Optionen |
 | `npm run test:parser` | 26 Unit-Tests für den Regel-Parser (ohne DOM/GM) |
 | `npm run test:overlay` | 12 Unit-Tests für den Post-Seiten-Parser (linkedom) |
+| `npm run test:infinite` | 18 Unit-Tests für die Ende-/Retry-Erkennung des Infinite-Scrolls (linkedom) |
 | `npm run test:smoke` | Mock-Browser-Test: gebautes Bundle vs. Git-Stand |
 | `npm run test:imports` | prüft, ob alle Module-Imports vollständig sind |
 | `npm run lint` | ESLint – eslint:recommended + eqeqeq |
@@ -587,7 +606,7 @@ Kurzreferenz für den täglichen Workflow – alle Befehle im Projektordner `Rul
 npm run build                            # Release: bauen + Version 5.28 → 5.29
 npm run build -- --no-bump               # nur bauen, Version bleibt unverändert
 node build.js --watch                    # während der Entwicklung offen lassen
-npm run test:parser && npm run test:overlay && npm run test:smoke && npm run test:imports   # alles testen
+npm run test:parser && npm run test:overlay && npm run test:infinite && npm run test:smoke && npm run test:imports   # alles testen
 ```
 
 **Hinweis:** Bei `npm run` müssen Argumente hinter `--` stehen (`npm run build -- --no-bump`),

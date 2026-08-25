@@ -2,7 +2,7 @@
 // @name         Rule34 Combined Scripts
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      5.37
+// @version      5.38
 // @description  Combines multiple scripts for rule34 with performance improvements, UI Panel, API key support + integrated Tag Hider++ (live toggle, no reload).
 // @match        https://rule34.xxx/*
 // @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAAAAGVQALYondf////+67aQPAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC
@@ -2141,6 +2141,24 @@
   var BOTTOM_THRESHOLD = 600;
   var PRELOAD_THRESHOLD = 2200;
   var RATE_INTERVAL_MS = 500;
+  var MAX_RETRIES = 3;
+  var RETRY_BASE_MS = 1e3;
+  var backoffDelay = (attempt) => RETRY_BASE_MS * Math.pow(2, attempt);
+  var parseThumbs = (html) => {
+    const dom = new DOMParser().parseFromString(html, "text/html");
+    const imageList = dom.querySelector("div.image-list");
+    const thumbs = Array.from((imageList || dom).querySelectorAll("span.thumb"));
+    return {
+      thumbs,
+      isList: !!dom.querySelector("div.image-list, #paginator, span.thumb")
+    };
+  };
+  var classifyLoadResult = ({ thumbs, isList, existingIds, newIds }) => {
+    if (!isList) return "retry";
+    if (thumbs.length === 0) return "end";
+    if (newIds.length > 0 && newIds.every((id) => existingIds.has(id))) return "end";
+    return "append";
+  };
   var RateLimiter = class {
     constructor({ minIntervalMs = RATE_INTERVAL_MS } = {}) {
       this.minIntervalMs = minIntervalMs;
@@ -2182,8 +2200,12 @@
       fetchTimer: null,
       scrollCheckAt: 0,
       pagetualHinted: false,
-      paused: false
+      paused: false,
       // via Klick auf den Seiten-Indikator pausiert
+      retryCount: 0,
+      // verbrauchte Retry-Versuche (Backoff-Zähler)
+      retryTimer: null
+      // laufender Retry-Timer (Challenge-/Fehlerseiten)
     };
     const isScrollable = () => {
       const r = getRoute();
@@ -2242,9 +2264,14 @@
       state.preloading = false;
       state.prefetched = null;
       state.paused = false;
+      state.retryCount = 0;
       if (state.fetchTimer) {
         clearTimeout(state.fetchTimer);
         state.fetchTimer = null;
+      }
+      if (state.retryTimer) {
+        clearTimeout(state.retryTimer);
+        state.retryTimer = null;
       }
       clearStatus();
       broadcast();
@@ -2268,26 +2295,12 @@
         }
       });
     };
-    const parseThumbs = (html) => {
-      const dom = new DOMParser().parseFromString(html, "text/html");
-      const imageList = dom.querySelector("div.image-list");
-      const thumbs = Array.from((imageList || dom).querySelectorAll("span.thumb"));
-      return {
-        thumbs,
-        // Handelt es sich wirklich um eine Listen-/Favoriten-Seite? rule34
-        // liefert bei Bot-Schutz/Challenge/Rate-Limit gelegentlich 200er-
-        // Seiten OHNE Listen-Markup. Eine solche Antwort darf NICHT als
-        // "Ende der Ergebnisse" gewertet werden (sonst bricht der Scroll
-        // mitten in der Galerie ab und bleibt bis zum Seitenwechsel hängen).
-        isList: !!dom.querySelector("div.image-list, #paginator, span.thumb")
-      };
-    };
     const pageUrl = (page) => {
       const pid = page * getPerPage();
       return state.baseUrl + (state.baseUrl.includes("?") ? "&" : "?") + "pid=" + pid;
     };
     const preloadNext = async () => {
-      if (state.isLoading || state.preloading || !state.hasMore || state.paused) return;
+      if (state.isLoading || state.preloading || !state.hasMore || state.paused || state.retryTimer) return;
       const info2 = getRouteInfo();
       if (!info2.scrollable) return;
       if (info2.baseUrl !== state.baseUrl) resetForRoute(info2);
@@ -2327,17 +2340,18 @@
           thumbs = parsed.thumbs;
           isList = parsed.isList;
         }
-        if (!isList) throw new Error("Keine Listen-Seite (Challenge/Fehler) \u2013 Retry");
         const existingIds = /* @__PURE__ */ new Set();
         document.querySelectorAll("span.thumb").forEach((t) => {
           const id = getThumbId(t);
           if (id) existingIds.add(id);
         });
         const newIds = thumbs.map(getThumbId).filter(Boolean);
-        const allDuplicates = newIds.length > 0 && newIds.every((id) => existingIds.has(id));
-        if (thumbs.length === 0 || allDuplicates) {
+        const result = classifyLoadResult({ thumbs, isList, existingIds, newIds });
+        if (result === "retry") throw new Error("Keine Listen-Seite (Challenge/Fehler) \u2013 Retry");
+        if (result === "end") {
           state.hasMore = false;
           state.prefetched = null;
+          state.retryCount = 0;
           setStatus("\u2014 End of results \u2014");
           return;
         }
@@ -2350,12 +2364,24 @@
         thumbs.forEach((t) => fragment.appendChild(t));
         imageList.appendChild(fragment);
         state.currentPage = page;
+        state.retryCount = 0;
         broadcast();
         clearStatus();
         preloadNext();
       } catch (e) {
         console.debug("[InfiniteScroll] Fehler beim Laden:", e);
-        setStatus("\u26A0\uFE0F Load failed \u2013 scroll to retry", "r34-inf-error");
+        if (state.retryCount < MAX_RETRIES) {
+          const delay = backoffDelay(state.retryCount);
+          state.retryCount++;
+          setStatus(`\u26A0\uFE0F Challenge \u2013 Retry in ${delay / 1e3}s\u2026`, "r34-inf-error");
+          state.retryTimer = setTimeout(() => {
+            state.retryTimer = null;
+            loadMore();
+          }, delay);
+        } else {
+          state.retryCount = 0;
+          setStatus("\u26A0\uFE0F Load failed \u2013 scroll to retry", "r34-inf-error");
+        }
       } finally {
         state.isLoading = false;
       }
@@ -2367,7 +2393,7 @@
       const info2 = getRouteInfo();
       if (!info2.scrollable) return;
       if (info2.baseUrl !== state.baseUrl) resetForRoute(info2);
-      if (!state.hasMore || state.isLoading || state.paused) return;
+      if (!state.hasMore || state.isLoading || state.paused || state.retryTimer) return;
       const docEl = document.documentElement;
       const remaining = docEl.scrollHeight - (window.innerHeight + window.scrollY);
       if (remaining <= BOTTOM_THRESHOLD) {
@@ -2419,6 +2445,11 @@
         clearTimeout(state.fetchTimer);
         state.fetchTimer = null;
       }
+      if (state.paused && state.retryTimer) {
+        clearTimeout(state.retryTimer);
+        state.retryTimer = null;
+      }
+      if (state.paused) state.retryCount = 0;
       broadcast();
       if (!state.paused) onScroll();
     });
