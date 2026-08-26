@@ -1,29 +1,29 @@
-# Performance-Audit (v4.6)
+# Performance-Audit
 
-## Aktive Beobachter & Listener
+## Beobachter (Observer)
 
-Das Script hängt sich absichtlich früh (`document_start`) an die Seite. Wichtigste Kostenstellen:
+Die Leisten reagieren auf Content-/Größen-Änderungen über mehrere Observer, die in `add_dimension_checkers()` verdrahtet werden (erst nach `document.readyState === "complete"`, damit das Laden der Seite nicht ausgebremst wird):
 
-| Beobachter/Listener | Auslöser | Kosten | Stand |
-|---|---|---|---|
-| `DOM_observer` (MutationObserver) | `childList`+`subtree` auf `document.body` | `check_dimensions()` bei **jeder** DOM-Änderung → `set_new_scrollMax_values()` → ggf. `adjust_ui_new_size()` → `resize_vbar()` | unverändert |
-| `height_observer` (MutationObserver) | `height`/`style`-Attribute, `subtree` | `check_dimensions()` (z. B. Disqus-Wachstum) | unverändert |
-| `theme_observer` (MutationObserver) | `<meta name="theme-color">` | `inject_css()` (kompletter Style-Rewrite) | unverändert |
-| `resize_observer` (ResizeObserver) | `document.body`-Größe | `check_dimensions()` | unverändert |
-| `scroll`-Listener | `window.scroll` | `reposition_bars()` / `show_or_hide_buttons()` | unverändert |
-| `wheel`-Listener | Mausrad (nur wenn nötig) | eigenes Scrollen (`mousescroll_y`) | unverändert |
+| Observer | Beobachtet | Auslöser |
+|---|---|---|
+| `ResizeObserver` (`resize_observer`) | `document.body` | Größenänderungen der Seite |
+| `MutationObserver` (`DOM_observer`) | `document.body`, `childList` + `subtree` | DOM-Ein-/Ausbau (z. B. nachladende Inhalte) |
+| `MutationObserver` (`height_observer`) | `document.body`, `attributes: ["height", "style"]` | Höhen-/Style-Änderungen (u. a. Disqus) |
+| `MutationObserver` (`theme_observer`) | `<meta name="theme-color">` | Auto-Coloring bei Theme-Wechsel |
 
-## Hotspots & Bewertung
+Alle feuern `check_dimensions()`, das **nur bei tatsächlicher Änderung** von `scrollMaxX`/`scrollMaxY` weiterarbeitet (`adjust_ui_new_size()` → `resize_bars()`). Entprellt wird `check_dimensions_after_click` mit 200 ms-Timeout nach Klicks.
 
-1. **`DOM_observer` auf `subtree: true`** ist der größte potenzielle Hotspot: JS-lastige Seiten (SPAs, Chats, Infinite-Scroll) lösen bei jeder Knotenänderung `check_dimensions()` aus. Das ist aber die bestehende Upstream-Architektur; in v4.6 nicht verändert.
-   - Entschärfung in v4.6: `check_dimensions()` ist jetzt billiger, weil `resize_vbar()` **keine** Regel mehr entfernt/einfügt (CSSOM-Sheet-Operation → kein Reflow durch Sheet-Mutation) und weil das horizontale Scrollen entfällt (`scrollMaxX` wird konstant 0 auf normalen Seiten → `adjust_ui_new_size()` ändert nichts).
-2. **`inject_css()` (kompletter Rewrite):** Nur bei Theme-Wechsel oder Settings-Änderung, kein Dauerproblem. Kostet durch die entfernten hbar-Regeln minimal weniger.
-3. **Bootstrap-Retry:** Pollt nur bis `body`/`scrollingElement` existieren (max. ~2,5 s in Extremfällen, sonst 0–2 Iterationen) und retried `add_ms()` max. 50×50 ms nur **bei Fehlern**. Danach ist der Poll beendet — kein Dauer-Timer im Normalbetrieb. (Ein dauerhaft fehlschlagender Retry wurde als Bug gesehen und mit dem „Extension context invalidated“-Check entschärft.)
-4. **Shadow-DOM:** Deutlich kleiner als in v4.5 — drei Knoten weniger (`ms_h_container` + 2 Kinder), keine hbar-Drag-/Klick-Handler, keine Overscroll-Animation (`@keyframes scrollright`), eine CSS-Regel weniger. Weniger DOM = weniger Layout-/Paint-Arbeit bei Scrollbars.
-5. **`overflow-x: hidden !important` auf `html, body`:** Verhindert horizontale Layout-Überläufe und damit unnötige horizontale Scroll-Kalkulationen. Kein messbarer Nachteil; Seiten, die horizontales Scrollen *brauchen* (z. B. breite Tabellen mit `overflow-x: auto` auf inneren Elementen), sind von der Regel nicht betroffen — es trifft nur das **Seiten**-Scrolling, innere Elemente scrollen weiter (nur ihre Scrollbar ist versteckt).
+## Hotspots & Gegenmaßnahmen
 
-## Empfehlungen (nicht Teil dieser Version)
+1. **`check_dimensions()` bei jeder DOM-Mutation** — inhärent, aber abgefedert durch den `scrollMaxX/Y`-Vergleich: Solange sich die scrollbaren Maße nicht ändern, passiert nichts.
+2. **`resize_vbar()` schrieb per CSSOM um** (v4.5) — der `removeRule`/`addRule`-Dance bei **jedem** Resize hat nicht nur das Stylesheet zerstört, sondern war auch teuer (Regel-Insertion triggert Style-Recompute im Shadow-DOM). **v4.6:** ein `setProperty` auf der bestehenden Regel — kein Einfügen/Entfernen, keine Regelzahl-Änderung → Style-Recompute minimal.
+3. **`update_bookmarks()`** — baut alle Lesezeichen-Indikatoren neu; läuft nur bei `show_bookmarks ≠ 1` und nur bei Größenänderung.
+4. **Retry-Loop** — pollt `initialize()` nur, solange `add_ms()` fehlschlägt (max. 200 × 100 ms, danach Stopp; `load`-Event als letzter Versuch). Bei Erfolg läuft keine Schleife. „Extension context invalidated" bricht sofort ab → kein Hintergrund-Spam nach Extension-Reload.
+5. **Scroll-Events** — `reposition_bars`/`show_or_hide_buttons` hängen an `window.scroll`; in Chromium ≥ 121 übernimmt die CSS-`animation-timeline` die Daumen-Positionierung (kein JS pro Scroll-Frame).
+6. **Startup-Style** — die sofortige `#ms_style`-Injektion ist ein einmaliger, synchroner DOM-Vorgang vor dem ersten Paint; `inject_css()` ersetzt den Inhalt später durch die präferenzabhängige Fassung (kein doppelter Style im DOM, da dieselbe `id` wiederverwendet wird).
 
-- `DOM_observer` auf `childList` ohne `subtree` oder mit Debounce prüfen — größter Hebel für SPA-Performance.
-- `check_dimensions()` selbst könnte throttlen (z. B. `requestAnimationFrame`).
-- Siehe auch `docs/roadmap.md`.
+## Empfehlungen
+
+- Nicht zurück zu `removeRule`/`addRule` gehen; in-place `setProperty` verwenden.
+- Falls `style_element_bars` auf langsamen Seiten ruckelt: `autohide_element_bars` ist bereits als „fehleranfällig" dokumentiert; die Webkit-Scrollbar-Styles (`body *::-webkit-scrollbar …`) sind der größte Re-Style-Kandidat.
+- Die horizontale Leiste entfällt komplett → weniger Elemente im Shadow-DOM, keine `--hbar-width`-Berechnungen, keine horizontalen Repositionierungen.

@@ -1,57 +1,50 @@
-# modern scroll
+# modern scroll (Fork v4.6)
 
-Ein persönlicher Fork von [modern scroll](https://github.com/Christoph142/modern-scroll) (v4.5 → **v4.6**).
+Eigenständiger Fork der Browser-Erweiterung **modern scroll** (Upstream: [Christoph142/modern-scroll](https://github.com/Christoph142/modern-scroll)).
+Version: **4.6** — Chromium-basiert (MV3), funktioniert auch in Firefox.
 
-Modern scroll ersetzt die nativen Scrollbars des Browsers durch eigene, frei konfigurierbare Scrollbars und erweitert das Scrollen um Mausrad-, Tastatur- und Mittelklick-Scrolling.
+## Was dieser Fork anders macht
 
-## Besonderheiten dieses Forks (v4.6)
+**Fehlerbehebungen gegenüber v4.5:**
 
-Gegenüber der Basis v4.5 enthält dieser Fork folgende Änderungen:
+- **Scrollbar erscheint zuverlässig** — die Initialisierung versucht es wiederholt, bis `document.body` und `document.scrollingElement` existieren, statt nach dem ersten Fehlschlag still aufzugeben. Das behebt die fehlende Scrollbar auf `file://`-Seiten, in Hintergrund-Tabs und auf langsamen Seiten (z. B. simpcity.cr), die vorher nur durch Tab-Wechsel oder Reload repariert werden konnte.
+- **Kein `IndexSizeError` mehr** — die `--vbar-height`-Regel wird per CSSOM in-place aktualisiert, statt per `removeRule`/`addRule` neu aufgebaut zu werden. Der alte Code hat pro Resize eine Regel vom Ende des Stylesheets entfernt (irgendwann auch `--max-top` → der Daumen sprang nach jeder Bewegung wieder nach oben, Farben brachen weg) und crashte mit `IndexSizeError: removeRule … (4294967295)`, sobald nur noch eine Regel übrig war.
+- **MV3-Manifest korrekt** — `background.scripts`/`preferred_environment` (MV2-Überbleibsel) entfernt, nur noch `service_worker`.
+- **Kein „Could not establish connection"** mehr aus `background.js` (unbehandelte `tabs.sendMessage`-Promises abgefangen).
+- **Keine Retry-Endlosschleife** nach Extension-Reload („Extension context invalidated" wird erkannt und abgebrochen).
+- **Kein Scrollbar-Flackern beim Seitenladen** — native Scrollbars werden sofort beim Script-Start (vor dem ersten Paint) ausgeblendet.
 
-### 🐛 Fehlerbehebungen
-- **Scrollbar erschien erst nach Tab-Wechsel / Reload:** Die Initialisierung bricht nicht mehr still ab, wenn `document.scrollingElement` beim Laden noch `null` ist (typisch für `file://`-Seiten im Quirks-Mode bzw. Seiten, die im Hintergrund-Tab laden). Die Bootstrap-Logik pollt jetzt, bis die Seite wirklich bereit ist, und wiederholt die Initialisierung bei Fehlern (max. 50 Versuche).
-- **`IndexSizeError` in `resize_vbar`:** Das alte `removeRule`/`addRule`-Verfahren fraß bei jedem Resize eine CSS-Regel vom Ende des Stylesheets, bis nur noch eine übrig war → `removeRule(-1)` warf `IndexSizeError` auf jeder Seite. Die `--vbar-height`-Regel wird jetzt direkt per CSSOM in-place aktualisiert.
-- **`TypeError: Cannot read properties of undefined (reading 'cssRules')`:** Abgefangen, wenn das Style-Element im Shadow-DOM fehlt oder extern entfernt wurde.
-- **„Extension context invalidated“:** Nach dem Neuladen der Extension gibt der Retry-Loop auf statt endlos weiterzulaufen.
-- **Manifest-V3-Kompatibilität:** Das ungültige `background.scripts` (nur MV2) wurde entfernt — es läuft jetzt sauber als `service_worker`.
-- **`background.js`:** Unbehandelte Promise-Rejections (`Could not establish connection. Receiving end does not exist.`) werden abgefangen.
+**Entfernte Funktionen:**
 
-### ✨ Neue Funktion: Horizontale Scrollbar dauerhaft entfernt
-- Die horizontale Leiste (`#ms_h_container`, `#ms_hbar`, `#ms_hbar_bg`) wird **nicht mehr ins DOM gebaut** — das Shadow-DOM enthält nur noch die vertikale Leiste.
-- **Native** horizontale Scrollbars sind auf jeder Seite versteckt (`overflow-x: hidden` + `::-webkit-scrollbar`-Regeln), horizontales Seiten-Scrollen ist deaktiviert.
-- Der tote Overscroll-Button `↻` (`.action_button`) wurde komplett entfernt — er kann nie wieder erscheinen.
-- Die jetzt sinnlose Option „Horizontale Leiste oben anzeigen“ (`hbar_at_top`) wurde aus den Optionen entfernt.
+- **Horizontale Scrollbar komplett entfernt** — die Elemente `#ms_h_container` / `#ms_hbar` / `#ms_hbar_bg` werden nicht mehr ins Shadow-DOM gebaut; native horizontale Scrollbars sind überall ausgeblendet (`overflow-x: hidden` + `height: 0`). Horizontales Seiten-Scrollen ist deaktiviert.
+- **Superbar-Option entfernt** — Checkbox, Defaults, Locales und sämtlicher Code (CSS, Drag-Handler, Minipage, `toggle_superbar`-API). Die Superbar hing an der horizontalen Leiste und war durch deren Entfernung tot.
+- **Toter Overscroll-Button (↻)** — war bereits deaktiviert, das ungestylte `<div class="action_button">` kann nicht mehr auftauchen.
 
-## Funktionen (aus der Basis v4.5)
+## Installation (Chromium/Edge/Brave)
 
-- Eigene vertikale Scrollbar mit automatischem Ausblenden (konfigurierbar)
-- Scrollen per Mausrad, Tastatur und Mittelklick (auch in iframes)
-- Superbar, Lesezeichen-Indikatoren im Text, Seiten-Schnellzugriff
-- Auto-Färbung anhand der Seitenfarben (`theme-color` / `scrollbar-color`)
-- Kontextmenü-Integration, benutzerdefinierte Sets pro Domain, Zoom-Unterstützung
+1. `chrome://extensions` (bzw. `edge://extensions`, `brave://extensions`) öffnen.
+2. „Entwicklermodus" aktivieren.
+3. „Entpackte Erweiterung laden" → den Ordner **`Modern Scroll/`** auswählen.
+4. Nach Änderungen am Code: auf der Extensions-Seite den **Neu laden**-Button (↻) klicken und betroffene Tabs neu laden.
+5. Alte Fehlereinträge unter „Fehler" mit „Alle löschen" leeren.
 
-## Installation (manuell, „Load unpacked“)
+## Struktur
 
-1. Repository klonen oder herunterladen.
-2. In Chrome/Edge/Brave `chrome://extensions` (bzw. `edge://extensions`) öffnen.
-3. **Entwicklermodus** aktivieren.
-4. **Entpackte Erweiterung laden** → den Ordner `Modern Scroll/` auswählen.
-5. Nach Updates: auf der Extensions-Seite bei „modern scroll“ den **Neu laden**-Button klicken.
+```
+Modern Scroll/
+├── manifest.json            MV3-Manifest (service_worker)
+├── modern_scroll.js         Content-Script (komplette Logik, eine Datei)
+├── background.js            Service Worker (Kontextmenü, Zoom, Dialogs)
+├── options/                 Optionsseite (options.html, prefs.js, options.css)
+├── _locales/                Übersetzungen (en, de)
+├── img/                     Icons
+├── docs/                    Fork-Dokumentation (Architektur, Performance, Roadmap)
+├── README.md
+└── CHANGELOG.md
+```
 
-## Optionen
+## Nützliche Hinweise
 
-Die Optionen sind über das Extension-Icon (Popup) bzw. über `chrome-extension://…/options/options.html` erreichbar. Gespeichert wird in `browser.storage.sync` (Standardwerte siehe `modern_scroll.js`, `load_prefs()`).
-
-## Entwicklung
-
-- `modern_scroll.js` — Content-Script (Bootstrap, UI, Scrolling, CSS-Injektion)
-- `background.js` — Service Worker (Kontextmenüs, Zoom, Storage-Handling)
-- `options/` — Options-Seite (`options.html`, `prefs.js`, `options.css`)
-- `_locales/` — Übersetzungen (`en`, `de`)
-- `docs/` — Architektur, Kontext, Performance-Audit, Roadmap
-
-Änderungen bitte in `docs/architecture.md` nachziehen. Nach Änderungen `node --check` über die geänderten JS-Dateien laufen lassen.
-
-## Lizenz
-
-Basis: [modern scroll](https://github.com/Christoph142/modern-scroll) von Christoph142 (MIT).
+- **Einstellungen:** Optionen werden in `chrome.storage.sync` gespeichert und über die Optionsseite (`Modern Scroll/options/options.html`) verwaltet.
+- **Domain-Deaktivierung:** Über das Kontextmenü (Rechtsklick → „Auf dieser Seite deaktivieren") lässt sich modern scroll pro Domain abschalten.
+- **Autocoloring:** Die Farbe der Leisten orientiert sich standardmäßig an der Seite (`auto_coloring`), kann aber in den Optionen deaktiviert werden.

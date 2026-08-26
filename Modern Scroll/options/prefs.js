@@ -72,7 +72,6 @@ function savePrefs(e) // save preferences:
 function update_slider_value(target)
 {
 	if(target.id === "opacity")					document.getElementById("storage.opacity").textContent				= target.value;
-	if(target.id === "superbar_opacity")		document.getElementById("storage.superbar_opacity").textContent		= target.value;
 	if(target.id === "button_opacity")			document.getElementById("storage.button_opacity").textContent		= target.value;
 	if(target.id === "keyscroll_velocity")		document.getElementById("storage.keyscroll_velocity").textContent	= Math.round(100*target.value/2);
 	if(target.id === "mousescroll_velocity")	document.getElementById("storage.mousescroll_velocity").textContent	= Math.round(100*target.value/3);
@@ -123,10 +122,6 @@ async function restorePrefs() {
 		
 		style_element_bars:		"1",
 		autohide_element_bars:	"0",
-		
-		show_superbar:			"0",
-		show_superbar_minipage: "1",
-		superbar_opacity:		"70",
 
 		bookmark_text_color:	"#FFFFFF",
 		bookmark_text_size:		"16",
