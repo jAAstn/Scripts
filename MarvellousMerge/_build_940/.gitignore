@@ -1,0 +1,17 @@
+.dccache
+.dev-notes/
+.DS_Store
+.vscode/bookmarks.json
+*.pem
+*.zip
+/.claude
+/.vscode
+/.tokensave
+/CLAUDE.md
+/memory
+/test
+build
+node_modules
+src/js/gsOauthSecrets.local.js
+Thumbs.db
+tmp
