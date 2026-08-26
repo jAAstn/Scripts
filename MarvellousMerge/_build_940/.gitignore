@@ -16,4 +16,4 @@ node_modules
 src/js/gsOauthSecrets.local.js
 /TMS Latest SRC v9.0.4.zip
 /TMS Latest SRC v9.0.4
-!_build_940/build/zip/*.zip
+!build/zip/*.zip
