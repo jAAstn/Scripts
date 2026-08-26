@@ -4,14 +4,16 @@
 .vscode/bookmarks.json
 *.pem
 *.zip
+*.7z
 /.claude
 /.vscode
+.vscode
 /.tokensave
 /CLAUDE.md
 /memory
 /test
-build
 node_modules
 src/js/gsOauthSecrets.local.js
-Thumbs.db
-tmp
+/TMS Latest SRC v9.0.4.zip
+/TMS Latest SRC v9.0.4
+!_build_940/build/zip/*.zip
