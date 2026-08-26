@@ -38,13 +38,7 @@
     }
   ],
   "background": {
-    "service_worker": "background.js",
-    "scripts": [
-      "background.js"
-    ],
-    "preferred_environment": [
-      "service_worker"
-    ]
+    "service_worker": "background.js"
   },
   "options_page": "options/options.html",
   "options_ui": {

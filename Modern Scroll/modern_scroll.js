@@ -177,10 +177,19 @@ async function add_ms()
 		return true;
 	}
 	catch (error) {
+		// extension was reloaded/updated while the page was open -> the context is
+		// permanently dead, retrying can never succeed:
+		try {
+			if (!browser.runtime?.id || String(error?.message).includes("Extension context invalidated")) {
+				document.getElementById("modern_scroll")?.remove();
+				return true; // don't retry
+			}
+		} catch (e) { /* context is dead */ }
+
 		console.error("modern scroll: initialization failed, retrying…", error);
 		// clean up so the retry can start from scratch:
-		browser.storage.onChanged.removeListener(update_prefs);
-		browser.runtime.onMessage.removeListener(handleRuntimeMessage);
+		try { browser.storage.onChanged.removeListener(update_prefs); } catch (e) {}
+		try { browser.runtime.onMessage.removeListener(handleRuntimeMessage); } catch (e) {}
 		document.getElementById("modern_scroll")?.remove();
 		return false;
 	}
@@ -360,8 +369,7 @@ function inject_css()
 		"@media print{ :host{ display:none !important; } }\n\
 		\n\
 		:host { --max-top: calc(100vh - var(--vbar-height)); }\n\
-		:host { --vbar-height: 30px; }\n\
-		:host { --hbar-width: 30px; }\
+		:host { --vbar-height: 30px; }\
 		";
 
 	if(ms.querySelector("style")) ms.querySelector("style").innerHTML = ms_style;
@@ -741,10 +749,15 @@ function resize_vbar()
 	const vbar_new_height = Math.max(Math.round(window.innerHeight/(Math.max(document.documentElement.scrollHeight,document.body.scrollHeight)/window.innerHeight)), 30+2*w.gap);
 	
 	if(vbar.offsetHeight !== vbar_new_height){
-		if(!ms.styleSheets[0].cssRules.length) return; // externally removed CSS rules -> needs to be replaced entirely
+		const sheet = ms.styleSheets[0];
+		if(!sheet || !sheet.cssRules.length) return; // externally removed CSS rules -> needs to be replaced entirely
 
-		ms.styleSheets[0].removeRule(ms.styleSheets[0].cssRules.length-2);
-		ms.styleSheets[0].addRule(":host", "--vbar-height: " + vbar_new_height + "px;", ms.styleSheets[0].cssRules.length-1);
+		// update the existing `:host { --vbar-height: … }` rule in place.
+		// (the old removeRule/addRule dance ate one rule per resize from the end
+		// of the stylesheet until only 1 rule was left -> IndexSizeError)
+		let host_rule = Array.from(sheet.cssRules).find(rule => rule.selectorText === ":host" && rule.style.getPropertyValue("--vbar-height") !== "");
+		if (host_rule) host_rule.style.setProperty("--vbar-height", vbar_new_height + "px");
+		else sheet.addRule(":host", "--vbar-height: " + vbar_new_height + "px;", sheet.cssRules.length);
 
 		show_bar("v");
 	}
