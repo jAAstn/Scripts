@@ -108,7 +108,6 @@ async function restorePrefs() {
 		border_blur:			"0",
 		border_color:			"#FFFFFF",
 		vbar_at_left:			"0",
-		hbar_at_top:			"0",
 
 		show_when:				"2", // 1 = onmouseover only, 2 = normal, 3 = always
 		show_bg_bars_when:		"2", // 1 = never, 2 = onmouseover only, 3 = like bars

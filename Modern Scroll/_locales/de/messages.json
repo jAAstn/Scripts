@@ -33,7 +33,6 @@
 	"border_color" : 					{ "message" : "Farbe" },
 	"border_blur" : 					{ "message" : "Unschärfe" },
 	"vbar_at_left" : 					{ "message" : "Zeige die vertikale Bildlaufleiste links statt rechts" },
-	"hbar_at_top" : 					{ "message" : "Zeige die horizontale Bildlaufleiste oben statt unten" },
 	"behavior" : 						{ "message" : "Verhalten" },
 	"show_when" : 						{ "message" : "Wann sollen die Bildlaufleisten zu sehen sein?" },
 	"only_over" : 						{ "message" : "Nur wenn die Maus darüber ist" },

@@ -33,7 +33,6 @@
 	"border_color" : 					{ "message" : "Color" },
 	"border_blur" : 					{ "message" : "Blur" },
 	"vbar_at_left" : 					{ "message" : "Display the vertical scroll bar at the left instead of right" },
-	"hbar_at_top" : 					{ "message" : "Display the horizontal scroll bar at the top instead of bottom" },
 	"behavior" : 						{ "message" : "Behavior" },
 	"show_when" : 						{ "message" : "When do you want the bars to show up?" },
 	"only_over" : 						{ "message" : "Only when hovered with the mouse" },
