@@ -7,7 +7,7 @@
     <link rel="icon" type="image/png" href="../img/contextmenu.png">
     
     <script type="text/javascript" src="prefs.js"></script>
-    <script type="text/javascript" src="../modern_scroll.js"></script>
+    <script type="text/javascript" src="../includes/modern_scroll.js"></script>
 </head>
 
 <body>
@@ -15,7 +15,7 @@
 <header>
 	<img src="../img/icon.png">
     <h1><span>modern</span> <span>scroll</span></h1>
-    <h3><span data-i18n="by"></span> <a href="https://github.com/sponsors/Christoph142" target="_blank">Christoph142</a></h3>
+    <h3><span data-i18n="by"></span> <a href="https://buymeacoffee.com/Christoph142" target="_blank">Christoph142</a></h3>
 </header>
 
 <section>
@@ -79,6 +79,9 @@
     <table class="c"><tr>
         <td><input type="checkbox" id="vbar_at_left" name="vbar_at_left"></td>
         <td><label for="vbar_at_left" data-i18n="vbar_at_left"></label></td>
+    </tr><tr>
+    	<td><input type="checkbox" id="hbar_at_top" name="hbar_at_top"></td>
+        <td><label for="hbar_at_top" data-i18n="hbar_at_top"></label></td>
     </tr></table>
     </fieldset>
     
@@ -111,10 +114,10 @@
     </tr>
     </table>
     <table class="c">
-    <tr>
+    <!--tr>
         <td><input type="checkbox" id="squeeze_bars" name="squeeze_bars"></td>
         <td><label for="squeeze_bars" data-i18n="squeeze_bars"></label></td>
-    </tr><!--tr id="overscroll_action_setting">
+    </tr><tr id="overscroll_action_setting">
         <td><input type="checkbox" id="overscroll_actions" name="overscroll_actions"></td>
         <td><label for="overscroll_actions" data-i18n="overscroll_actions"></label></td>
     </tr-->
@@ -157,6 +160,21 @@
     </div>
     </fieldset>
 
+    <fieldset>
+    <h4 id="superbar" data-i18n="superbar"></h4>
+    <input type="checkbox" class="toggle" id="show_superbar" name="show_superbar"> <label for="show_superbar" data-i18n="show_superbar"></label>
+    <div id="superbar_info" class="i" tabindex="0">i<div id="superbar_info_text" class="i_text">
+    	<span data-i18n="explanation_superbar"></span>
+    </div></div>
+    <div class="toggle-container">
+    <input type="checkbox" id="show_superbar_minipage" name="show_superbar_minipage" checked="checked"> <label for="show_superbar_minipage" data-i18n="show_superbar_minipage"></label><br>
+    <table><tr>
+        <td style="vertical-align:top;"><label for="superbar_opacity" data-i18n="superbar_opacity"></label>: <label id="superbar_opacity_display"><span class="slider_values" id="storage.superbar_opacity"></span></label></td>
+        <td><input type="range" name="superbar_opacity" id="superbar_opacity" min="0" max="100" value="70" step="1"></td>
+    </tr></table>
+    </div>
+    </fieldset>
+    
     <fieldset>
     <h4 id="bookmarks" data-i18n="bookmarks"></h4>
     <table>
@@ -278,17 +296,10 @@
     <h4 id="external_interface_headline" data-i18n="external_interface_headline"></h4>
     <input type="checkbox" id="external_interface" name="external_interface"> <label for="external_interface" data-i18n="external_interface"></label><div id="external_interface_info" class="i" tabindex="0">i<div id="external_interface_info_text" class="i_text"><span data-i18n="explanation_external_interface"></span></div></div>
     </fieldset>
-    
-    <span id="buttons">
-        <a class="button translate" href="https://explore.transifex.com/christoph142/modern-scroll/" target="_blank" data-i18n="translate" tabindex="0"></a>
-        <a class="button bug" href="https://github.com/Christoph142/modern-scroll/issues" target="_blank" data-i18n="report_issue" tabindex="0"></a>
-        <a class="button rate" href="https://chromewebstore.google.com/detail/@@extension_id/reviews" target="_blank" data-i18n="rate" tabindex="0"></a>
-        <a class="button sponsor" href="https://github.com/sponsors/Christoph142" target="_blank" data-i18n="sponsor" tabindex="0"></a>
-    </span>
 </section>
 
 <footer>
-    <span data-i18n="footer"></span> 🙂
+    <span data-i18n="footer"></span>
 </footer>
 
 <!-- DIALOGS -->
@@ -376,7 +387,7 @@
         <span data-i18n="im_sorry_to_hear"></span>
     </div>
     <div class="action_area">
-        <a class="button bug" href="https://github.com/Christoph142/modern-scroll/issues" target="_blank" data-i18n="report_issue" tabindex="0"></a>
+        <a class="button bug" href="https://chromewebstore.google.com/detail/@@extension_id/support" target="_blank" data-i18n="report_issue" tabindex="0"></a>
     </div>
 </dialog>
 
@@ -389,7 +400,7 @@
     <div class="action_area">
         <a class="button translate" href="https://explore.transifex.com/christoph142/modern-scroll/" target="_blank" data-i18n="translate" tabindex="0"></a>
         <a class="button rate" href="https://chromewebstore.google.com/detail/@@extension_id/reviews" target="_blank" data-i18n="rate" tabindex="0"></a>
-        <a class="button sponsor" href="https://github.com/sponsors/Christoph142" target="_blank" data-i18n="sponsor" tabindex="0"></a>
+        <a class="button buymeacoffee" href="https://buymeacoffee.com/Christoph142" target="_blank" data-i18n="buymeacoffee" tabindex="0"></a>
     </div>
 </dialog>
 
@@ -401,9 +412,9 @@
     </div>
     <div class="action_area">
         <a class="button translate" href="https://explore.transifex.com/christoph142/modern-scroll/" target="_blank" data-i18n="translate" tabindex="0"></a>
-        <a class="button bug" href="https://github.com/Christoph142/modern-scroll/issues" target="_blank" data-i18n="report_issue" tabindex="0"></a>
+        <a class="button bug" href="https://chromewebstore.google.com/detail/@@extension_id/support" target="_blank" data-i18n="report_issue" tabindex="0"></a>
         <a class="button rate" href="https://chromewebstore.google.com/detail/@@extension_id/reviews" target="_blank" data-i18n="rate" tabindex="0"></a>
-        <a class="button sponsor" href="https://github.com/sponsors/Christoph142" target="_blank" data-i18n="sponsor" tabindex="0"></a>
+        <a class="button buymeacoffee" href="https://buymeacoffee.com/Christoph142" target="_blank" data-i18n="buymeacoffee" tabindex="0"></a>
     </div>
 </dialog>
 
@@ -414,7 +425,7 @@
         <span data-i18n="report_domain"></span>
     </div>
     <div class="action_area">
-        <a class="button" href="https://github.com/Christoph142/modern-scroll/issues" target="_blank" data-i18n="report_issue" tabindex="0"></a>
+        <a class="button" href="https://chromewebstore.google.com/detail/@@extension_id/support" target="_blank" data-i18n="report_issue" tabindex="0"></a>
     </div>
 </dialog>
 

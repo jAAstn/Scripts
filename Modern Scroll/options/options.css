@@ -128,6 +128,7 @@ dialog button, dialog .button	{ padding:0.5em 1em; }
 	fieldset {
 		background: #3b3b3b;
 		border-top: 0.2rem solid #222;
+		border-bottom: 0.2rem solid #222;
 	}
 	a {
 		color: #ffe;

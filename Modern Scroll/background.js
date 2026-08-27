@@ -1,6 +1,3 @@
-// remove when Chrome min version is 148 and switch to Promises
-// see https://developer.chrome.com/docs/extensions/develop/concepts/browser-namespace
-// and https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Build_a_cross_browser_extension
 if (!globalThis.browser) globalThis.browser = chrome;
 
 browser.storage.onChanged.addListener((changes, area) => {
@@ -17,7 +14,6 @@ async function handleMessage(request, sender, sendResponse)
 		if (sender.tab) {
 			browser.tabs.getZoom(sender.tab.id, zoomFactor => 
 				browser.tabs.sendMessage(sender.tab.id, { "zoomFactor" : zoomFactor })
-						   .catch(e => {/*ignore; tab may have been closed meanwhile*/})
 			);
 		}
 	}
@@ -164,8 +160,7 @@ async function handle_contextmenu_click(info, tab) {
 	}
 	else
 	{
-		browser.tabs.sendMessage(tab.id, { "data" : "ms_toggle_visibility" })
-			   .catch(e => {/*ignore; tab may have been closed or its content script not ready*/});
+		browser.tabs.sendMessage(tab.id, { "data" : "ms_toggle_visibility" });
 	}
 }
 
