@@ -1,5 +1,18 @@
 # Changelog
 
+## FIX 1 v2.0 – React-Kompatibilitäts-Fix („Something went wrong“ beim Scrollen) [2026-08-27]
+
+**Bugfix:** Beim Runterscrollen auf einem Profil und anschließendem Zurückscrollen zeigte Instagram „Something went wrong“ und in der Dev-Console erschien wiederholt `Failed to execute 'removeChild' on 'Node': The node to be removed is not a child of this node` (aus `CometPlaceholder.react`).
+
+**Ursache:** Instagrams UI ist React (Comet). `rebalanceGrid()` im Memory Saver hat React-verwaltete Grid-Zellen entfernt (`cell.remove()`), zwischen Reihen verschoben (`appendChild`, um 5 Spalten zu erzwingen) und leere Reihen gelöscht. Dadurch wich die echte DOM-Struktur von Reacts interner Knotenverwaltung ab – beim nächsten Reconciliation (Zurückscrollen) crashte React mit dem `removeChild`-Fehler. `overlay-removal.js` und `cleanupPosts()` entfernten ebenfalls React-verwaltete Knoten (gleiche Fehlerklasse).
+
+**Geändert:**
+- **`memory-saver.js` v6 – React-sicher:** Kein `remove()`/`appendChild` mehr. `rebalanceGrid` heißt jetzt `hideGridReels` und blendet Reel-Zellen nur noch per `display:none` aus (fällt aus dem Flex-Layout, Knoten bleibt React erhalten). Das Erzwingen von 5 Spalten (20 %-Breite + Zellen-Verschieben) ist entfernt. `cleanupPosts` blendet alte Feed-Artikel per `display:none` aus statt sie zu entfernen (img.src-Entleerung bleibt für den Speicher). `stripHeaderBlocks` ist komplett entfernt – das CSS am Modulanfang blendet Stories-/Reels-Strips ohnehin schon aus.
+- **`overlay-removal.js` – React-sicher:** Leere Overlay-Divs werden per `display:none` ausgeblendet statt entfernt (optisch identisch, gleicher Rechtsklick-Effekt).
+- **Versions-Konvention:** Bundle-`@version` 2.0 == `src/version.js` 2.0 (nach `npm run build` + einmal `npm run build -- --no-bump`).
+
+**Hinweis:** Die alte `rebalanceGrid`-Logik (Reels entfernen + 5 Spalten erzwingen) ist bewusst weg – sie ist mit Reacts DOM-Verwaltung nicht vereinbar. Wer die Reel-Ausblendung im Grid nicht möchte, kann `hideGridReels` in `src/memory-saver.js` auskommentieren.
+
 ## v2.0 – Modularer Umbau (src/ + esbuild) [2026-08-27]
 
 **Großer Umbau:** Das Script wurde von einer Einzeldatei (569 Zeilen, 12 IIFE-Sektionen) in ein `src/`-Modulprojekt mit esbuild-Build überführt – identische Struktur wie die Rule34-Projekte.

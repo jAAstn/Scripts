@@ -1,13 +1,24 @@
-// ========== MEMORY SAVER v5 ==========
+// ========== MEMORY SAVER v6 ==========
+//
+// v6: React-Kompatibilität (Bugfix). Instagrams UI ist React (Comet) – entfernt
+// oder verschiebt ein Script Knoten, die React verwaltet, crasht React beim
+// nächsten Reconciliation mit
+//   "Failed to execute 'removeChild' on 'Node': The node to be removed is
+//    not a child of this node"
+// und Instagram zeigt "Something went wrong". Das passierte beim Scrollen auf
+// Profilen: rebalanceGrid v5 hat Reel-Zellen entfernt und Bild-Zellen zwischen
+// Reihen verschoben. Deshalb gilt hier ab v6:
+//   → React-verwaltete Knoten werden NIE entfernt oder verschoben, sondern
+//     nur per display/visibility ausgeblendet (Knoten bleibt React erhalten).
 (function () {
     'use strict';
 
     // ----- CONFIG -----
     const MAX_POSTS = 50;
     const CLEANUP_THRESHOLD = 70;
-    const PER_ROW = 5;
 
-    // ----- CSS (nur Stories-/Reels-Strip ausblenden) -----
+    // ----- CSS (Stories-/Reels-Strip ausblenden – ersetzt die alte
+    //      stripHeaderBlocks-Funktion, die Knoten per remove() entfernt hat) -----
     const style = document.createElement('style');
     style.textContent = `
         div[role="presentation"] > div[aria-label="Stories"],
@@ -19,7 +30,7 @@
 
     // ----- HELPERS -----
 
-    /** Videos pausieren. Dialog: Reel komplett entfernen. Feed: display:none. */
+    /** Videos pausieren. Artikel ausblenden statt entfernen (React). */
     function hideVideos(root) {
         if (!root || !root.querySelectorAll) return;
         for (const video of root.querySelectorAll('video')) {
@@ -27,18 +38,18 @@
             const article = video.closest('article');
             if (!article || article.dataset.scriptHidden) continue;
             article.dataset.scriptHidden = '1';
-
-            if (article.closest('div[role="dialog"]')) {
-                // NICHT remove()! navPost erkennt das Reel über das <video> im Artikel.
-                article.style.visibility = 'hidden';
-            } else {
-                // Home-Feed: visibility:hidden statt display:none (Infinite Scroll intakt)
-                article.style.visibility = 'hidden';
-            }
+            // NICHT remove()! navPost erkennt das Reel über das <video> im Artikel.
+            article.style.visibility = 'hidden';
         }
     }
 
-    /** Entfernt alte <article>, wenn der Feed zu lang wird. */
+    /**
+     * Blendet alte <article> aus, wenn der Feed zu lang wird.
+     * display:none statt remove() – der Knoten bleibt React erhalten, fällt
+     * aber aus dem Layout (kein sichtbarer Platz, wie vorher nach remove()).
+     * Die img.src-Entleerung bleibt, weil sie den Bildspeicher freigibt,
+     * ohne Reacts Knotenstruktur anzufassen.
+     */
     function cleanupPosts() {
         const articles = document.querySelectorAll('article:not([data-script-cleaned])');
         if (articles.length < CLEANUP_THRESHOLD) return;
@@ -52,57 +63,32 @@
                 img.src = '';
                 img.removeAttribute('src');
             });
-            post.remove();
+            post.style.display = 'none';
         }
     }
 
-    /** Profil-Grid: Reels entfernen + Reihen auf 5 Bilder auffüllen. */
-    function rebalanceGrid() {
+    /**
+     * Profil-Grid: Reel-Zellen ausblenden (React-sicher).
+     * v5 hat Reel-Zellen per remove() entfernt und Bild-Zellen per
+     * appendChild() zwischen Reihen verschoben (5 pro Reihe erzwungen) – genau
+     * das hat Reacts DOM-Annahmen zerstört und den "Something went wrong"-
+     * Crash beim Zurückscrollen ausgelöst. display:none entfernt Flex-Items
+     * aus dem Layout, ohne den Knoten anzufassen: Reels sind weg, React bleibt
+     * konsistent.
+     */
+    function hideGridReels() {
         const allRows = [...document.querySelectorAll('main div._ac7v')].filter(r =>
             r.querySelector('a[href*="/p/"], a[href*="/reel/"]')
         );
         const rows = allRows.filter(r => !allRows.some(o => o !== r && o.contains(r)));
-        if (!rows.length) return;
-
         rows.forEach(row => {
             [...row.children].forEach(cell => {
-                if (cell.querySelector('a[href*="/reel/"]')) cell.remove();
+                if (cell.querySelector('a[href*="/reel/"]') && !cell.dataset.reelHidden) {
+                    cell.dataset.reelHidden = '1';
+                    cell.style.display = 'none';
+                }
             });
         });
-
-        const cells = [];
-        rows.forEach(row => {
-            [...row.children].forEach(cell => {
-                if (cell.querySelector('a[href*="/p/"]')) cells.push(cell);
-            });
-        });
-
-        cells.forEach(cell => {
-            cell.style.flexBasis = '20%';
-            cell.style.maxWidth = '20%';
-            cell.style.minWidth = '20%';
-        });
-
-        cells.forEach((cell, i) => {
-            const target = rows[Math.floor(i / PER_ROW)];
-            if (target && cell.parentElement !== target) {
-                target.appendChild(cell);
-            }
-        });
-
-        rows.forEach(row => {
-            if (!row.children.length) row.remove();
-        });
-    }
-
-    /** Stories-/Reels-Strip oben im Feed entfernen. */
-    function stripHeaderBlocks(root) {
-        if (!root) return;
-        const headerSelectors = 'div[aria-label="Stories"], div[aria-label="Reels"]';
-        const matches = root.matches?.(headerSelectors)
-            ? [root]
-            : root.querySelectorAll?.(headerSelectors) ?? [];
-        matches.forEach(n => n.remove());
     }
 
     // ----- DEBOUNCED MAIN LOOP -----
@@ -113,8 +99,7 @@
         requestAnimationFrame(() => {
             scheduled = false;
             hideVideos(document);
-            rebalanceGrid();
-            stripHeaderBlocks(document);
+            hideGridReels();
             cleanupPosts();
         });
     }

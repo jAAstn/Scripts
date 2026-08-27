@@ -23,6 +23,11 @@ Das Script war bis v2.0 eine einzelne Datei (569 Zeilen, 12 klar abgegrenzte IIF
 |---|---|
 | v1 („[4.9 Basis]“) | Einzeldatei mit 12 Sektionen; Download-Code auskommentiert; Scroll-Wall minifiziert |
 | v2.0 | Modularer Umbau auf `src/` + esbuild; toter Code entfernt; Scroll-Wall lesbar; Smoke-Test; Doku |
+| v2.0 | React-Kompatibilitäts-Fix: Memory Saver & Overlay-Removal entfernen/verschieben keine React-Knoten mehr („Something went wrong“ beim Profil-Scrollen behoben) |
+
+## Bugfix FIX 1 v2.0 – „Something went wrong“ beim Scrollen
+
+Beim Runterscrollen auf einem Profil und Zurückscrollen crashte die Seite (React: `removeChild`-Fehler aus `CometPlaceholder.react`). Ursache: `rebalanceGrid()` (Memory Saver) hat React-verwaltete Grid-Zellen entfernt und zwischen Reihen verschoben (5 Spalten erzwingen), `cleanupPosts()` hat Feed-Artikel entfernt, `overlay-removal.js` Overlay-Divs. Alle drei sind jetzt auf „ausblenden statt entfernen“ umgestellt – Details in `docs/architecture.md` („React-Kompatibilitäts-Prinzip“). Der Fehler existierte bereits in v1 (Logik 1:1 in v2.0 übernommen), er ist kein Umbau-Regression.
 
 ## Nutzung
 

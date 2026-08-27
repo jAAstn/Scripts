@@ -10,9 +10,9 @@ src/init.js  (Entry – Import-Reihenfolge = Ausführungsreihenfolge)
 │                          └─ src/reel-skip.js  (nutzt navPost)
 ├─ src/rightclick-save.js  (CSS-Werbe-Blendung + Kontextmenü unterbinden)
 ├─ src/original-res.js     (srcset-Entfernung, eigener MutationObserver)
-├─ src/overlay-removal.js  (leere Overlay-Divs entfernen, eigener MutationObserver)
+├─ src/overlay-removal.js  (leere Overlay-Divs ausblenden, eigener MutationObserver)
 ├─ src/like-next.js        (1-Klick Like + Weiter)
-├─ src/memory-saver.js     (Videos pausieren, Feed-Cleanup, Grid-Rebalance)
+├─ src/memory-saver.js     (Videos pausieren, Feed-/Grid-Cleanup – nur Ausblenden, kein Entfernen)
 ├─ src/double-tap.js       (Double-Tap-Like aus)
 └─ src/scroll-wall.js      (Vollbild-Scroll-Wand, eigenständiger Block)
 ```
@@ -22,6 +22,17 @@ src/init.js  (Entry – Import-Reihenfolge = Ausführungsreihenfolge)
 ## Ausführungsreihenfolge & Seiteneffekte
 
 Alle Module registrieren ihre Effekte direkt beim Import (Event-Listener, MutationObserver, CSS). Die Reihenfolge in `init.js` entspricht der alten Einzeldatei: Navigation zuerst, Bild-/Feed-Verbesserungen, Scroll-Wall zuletzt. Die Reihenfolge der beiden `contextmenu`-Listener ist relevant für die Dokumentation, nicht fürs Verhalten (beide rufen nur `preventDefault` auf).
+
+## React-Kompatibilitäts-Prinzip (seit FIX 1 v2.0)
+
+Instagram baut die Seite mit React (Comet). React hält eine interne Abbildung seiner Fiber-Knoten auf die echten DOM-Knoten. **Wer solche Knoten hinter Reacts Rücken entfernt oder verschiebt, crasht React beim nächsten Reconciliation** mit `Failed to execute 'removeChild' on 'Node': The node to be removed is not a child of this node` – Instagram zeigt dann „Something went wrong“ (v2.0-Verhalten von `rebalanceGrid`, Ursache des v2.1-Fixes).
+
+Deshalb gilt für alle Module:
+- **React-verwaltete Knoten nie per `remove()` entfernen oder per `appendChild()` verschieben.**
+- Ausblenden per `display:none`/`visibility:hidden` ist sicher: Flex-/Grid-Layout ignoriert `display:none`-Items (kein sichtbarer Platz), der Knoten bleibt React erhalten.
+- Attribut-/Style-Änderungen (z. B. `srcset` entfernen in `original-res.js`) sind unkritisch.
+
+Betroffen umgestellt in v2.1: `memory-saver.js` (Reel-Zellen ausblenden statt entfernen/verschieben, alte Artikel ausblenden statt `remove()`, `stripHeaderBlocks` gestrichen – das CSS blendet Stories-/Reels-Strips schon aus) und `overlay-removal.js` (Overlay-Divs ausblenden statt entfernen).
 
 ## Duplicate-Guard
 

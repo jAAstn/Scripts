@@ -10,9 +10,9 @@ Userscript für **https://www.instagram.com/*** – privat genutzt, wird gelegen
 | `reel-skip.js` | Reels werden in der Post-Sequenz automatisch übersprungen (max. 15 Skips, Timer-Überwachung gegen Endlosschleifen). |
 | `like-next.js` | 1-Linksklick auf ein Bild in einem Post: Like + automatisch weiterblättern. Videos/Reels werden NICHT angetastet. |
 | `original-res.js` | Entfernt `srcset`/`sizes` von Instagram-CDN-Bildern → immer Original-Auflösung. |
-| `memory-saver.js` | Pausiert Videos, blendet Stories-/Reels-Strips aus, entfernt alte Feed-Artikel (ab 70 → max. 50), räumt Profil-Grid auf 5 Spalten. |
+| `memory-saver.js` | Pausiert Videos, blendet Stories-/Reels-Strips aus, blendet alte Feed-Artikel aus (ab 70 → max. 50) und blendet Reel-Zellen im Profil-Grid aus – alles React-sicher (ausblenden statt entfernen). |
 | `rightclick-save.js` | Blendet Werbe-/Overlay-Klassen aus (CSS) und verhindert das Standard-Kontextmenü → Rechtsklick-Speichern funktioniert. |
-| `overlay-removal.js` | Entfernt leere Overlay-Divs über Bildern (Klick/Drag aufs Bild möglich). |
+| `overlay-removal.js` | Blendet leere Overlay-Divs über Bildern aus (Klick/Drag aufs Bild möglich). |
 | `double-tap.js` | Deaktiviert „Double Tap to Like“. |
 | `scroll-wall.js` | „Load Images“-Button: lädt Profil-/Tagged-/Home-Feeds als Vollbild-Scroll-Wand über Instagrams interne REST-Endpunkte (inkl. Endlos-Scroll). |
 

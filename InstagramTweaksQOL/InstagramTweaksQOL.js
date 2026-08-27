@@ -186,17 +186,17 @@
   (function() {
     "use strict";
     const TARGET_CLASSES = ["x1ey2m1c", "xtijo5x", "x1o0tod", "x10l6tqk", "x13vifvy"];
-    function removeOverlayDivs() {
+    function hideOverlayDivs() {
       const selector = TARGET_CLASSES.map((c) => `.${c}`).join("");
       const divs = document.querySelectorAll(`div${selector}`);
       divs.forEach((div) => {
         if (!div.children.length && !div.textContent.trim()) {
-          div.remove();
+          div.style.display = "none";
         }
       });
     }
-    removeOverlayDivs();
-    const observer = new MutationObserver(() => removeOverlayDivs());
+    hideOverlayDivs();
+    const observer = new MutationObserver(() => hideOverlayDivs());
     observer.observe(document.body, { childList: true, subtree: true });
   })();
 
@@ -248,7 +248,6 @@
     "use strict";
     const MAX_POSTS = 50;
     const CLEANUP_THRESHOLD = 70;
-    const PER_ROW = 5;
     const style = document.createElement("style");
     style.textContent = `
         div[role="presentation"] > div[aria-label="Stories"],
@@ -264,11 +263,7 @@
         const article = video.closest("article");
         if (!article || article.dataset.scriptHidden) continue;
         article.dataset.scriptHidden = "1";
-        if (article.closest('div[role="dialog"]')) {
-          article.style.visibility = "hidden";
-        } else {
-          article.style.visibility = "hidden";
-        }
+        article.style.visibility = "hidden";
       }
     }
     function cleanupPosts() {
@@ -284,46 +279,22 @@
           img.src = "";
           img.removeAttribute("src");
         });
-        post.remove();
+        post.style.display = "none";
       }
     }
-    function rebalanceGrid() {
+    function hideGridReels() {
       const allRows = [...document.querySelectorAll("main div._ac7v")].filter(
         (r) => r.querySelector('a[href*="/p/"], a[href*="/reel/"]')
       );
       const rows = allRows.filter((r) => !allRows.some((o) => o !== r && o.contains(r)));
-      if (!rows.length) return;
       rows.forEach((row) => {
         [...row.children].forEach((cell) => {
-          if (cell.querySelector('a[href*="/reel/"]')) cell.remove();
+          if (cell.querySelector('a[href*="/reel/"]') && !cell.dataset.reelHidden) {
+            cell.dataset.reelHidden = "1";
+            cell.style.display = "none";
+          }
         });
       });
-      const cells = [];
-      rows.forEach((row) => {
-        [...row.children].forEach((cell) => {
-          if (cell.querySelector('a[href*="/p/"]')) cells.push(cell);
-        });
-      });
-      cells.forEach((cell) => {
-        cell.style.flexBasis = "20%";
-        cell.style.maxWidth = "20%";
-        cell.style.minWidth = "20%";
-      });
-      cells.forEach((cell, i) => {
-        const target = rows[Math.floor(i / PER_ROW)];
-        if (target && cell.parentElement !== target) {
-          target.appendChild(cell);
-        }
-      });
-      rows.forEach((row) => {
-        if (!row.children.length) row.remove();
-      });
-    }
-    function stripHeaderBlocks(root) {
-      if (!root) return;
-      const headerSelectors = 'div[aria-label="Stories"], div[aria-label="Reels"]';
-      const matches = root.matches?.(headerSelectors) ? [root] : root.querySelectorAll?.(headerSelectors) ?? [];
-      matches.forEach((n) => n.remove());
     }
     let scheduled = false;
     function scheduleScrub() {
@@ -332,8 +303,7 @@
       requestAnimationFrame(() => {
         scheduled = false;
         hideVideos(document);
-        rebalanceGrid();
-        stripHeaderBlocks(document);
+        hideGridReels();
         cleanupPosts();
       });
     }
