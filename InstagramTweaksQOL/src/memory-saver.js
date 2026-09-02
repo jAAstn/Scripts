@@ -1,15 +1,25 @@
-// ========== MEMORY SAVER v6 ==========
+// ========== MEMORY SAVER v9 ==========
 //
-// v6: React-Kompatibilität (Bugfix). Instagrams UI ist React (Comet) – entfernt
-// oder verschiebt ein Script Knoten, die React verwaltet, crasht React beim
-// nächsten Reconciliation mit
-//   "Failed to execute 'removeChild' on 'Node': The node to be removed is
-//    not a child of this node"
-// und Instagram zeigt "Something went wrong". Das passierte beim Scrollen auf
-// Profilen: rebalanceGrid v5 hat Reel-Zellen entfernt und Bild-Zellen zwischen
-// Reihen verschoben. Deshalb gilt hier ab v6:
-//   → React-verwaltete Knoten werden NIE entfernt oder verschoben, sondern
-//     nur per display/visibility ausgeblendet (Knoten bleibt React erhalten).
+// Grundprinzip seit v6: Instagrams UI ist React (Comet) – entfernt oder
+// verschiebt ein Script React-verwaltete Knoten, crasht React beim nächsten
+// Reconciliation mit "removeChild … not a child of this node" („Something went
+// wrong“). Deshalb gilt: React-verwaltete Knoten werden NIE entfernt oder
+// verschoben, sondern nur per display/visibility ausgeblendet.
+//
+// 5-Spalten-Zwang: PRIMÄR übernimmt reel-blocker.js das Entfernen der Reels
+// auf der Datenschicht (bevor React sie rendert). Bekommt React keine Reels,
+// rendert es von selbst ein sauberes 5er-Grid ohne Löcher – kein DOM-Eingriff
+// nötig. Der Flow-Through-Ansatz (display:contents auf den Reihen + 20 %-Breiten
+// + aspect-ratio) wurde nach mehreren kaputten Varianten (gestapelt/leer/
+// gestapelt) VERWORFEN – der Restore-Test hat erneut dasselbe kaputte Layout
+// gezeigt. Hier bleibt nur ein minimaler React-sicherer Fallback: durchgerutschte
+// Reel-Zellen per display:none ausblenden.
+//
+// Was HIER bleibt (echter Memory Saver, React-sicher):
+//   • Fallback: Reel-Zellen ausblenden (hideProfileReelCells)
+//   • Videos pausieren (hideVideos)
+//   • alte Feed-Artikel ausblenden, wenn der Feed zu lang wird (cleanupPosts)
+//   • Stories-/Reels-Strip am Seitenanfang per CSS ausblenden
 (function () {
     'use strict';
 
@@ -17,18 +27,48 @@
     const MAX_POSTS = 50;
     const CLEANUP_THRESHOLD = 70;
 
-    // ----- CSS (Stories-/Reels-Strip ausblenden – ersetzt die alte
-    //      stripHeaderBlocks-Funktion, die Knoten per remove() entfernt hat) -----
-    const style = document.createElement('style');
-    style.textContent = `
+    // ----- CSS (Stories-/Reels-Strip am Seitenanfang ausblenden) -----
+    // Hinweis: Dies blendet den horizontalen Highlights-Bereich aus, NICHT die
+    // Reel-Kacheln im Profil-Grid (die übernimmt reel-blocker auf Datenschicht).
+    // @run-at document-start: document.head kann beim Laden noch null sein –
+    // deshalb GM_addStyle (vom Tampermonkey-Handler) bzw. ein Head-Fallback,
+    // der dokument-start-sicher ist (genau wie in rightclick-save.js).
+    const stripCss = `
         div[role="presentation"] > div[aria-label="Stories"],
         div[role="presentation"] > div[aria-label="Reels"] {
             display: none !important;
         }
     `;
-    document.head.appendChild(style);
+    if (typeof GM_addStyle !== "undefined") {
+        GM_addStyle(stripCss);
+    } else {
+        const styleNode = document.createElement("style");
+        styleNode.appendChild(document.createTextNode(stripCss));
+        (document.querySelector("head") || document.documentElement).appendChild(styleNode);
+    }
 
     // ----- HELPERS -----
+
+    /**
+     * Fallback: Reel-Kacheln im Profil-Grid ausblenden (React-sicher:
+     * display:none auf der ZELLE, kein Entfernen). Primär entfernt reel-blocker.js
+     * die Reels auf der Datenschicht (bevor React sie rendert) – dann existieren
+     * gar keine Reel-Zellen und dieser Fallback findet nichts. Falls doch ein
+     * Reel durchrutscht, wird hier die ganze Zelle (nicht nur der Link)
+     * ausgeblendet, damit keine leere Fläche stehen bleibt.
+     */
+    function hideProfileReelCells() {
+        const path1 = (location.pathname || '').split('/')[1] || '';
+        const isReserved = /^(reels|direct|accounts|explore|p|stories|s|tags|search|your_activity|session|api|about|legal|privacy|help|m)$/i.test(path1);
+        if (!path1 || isReserved) return;
+        document.querySelectorAll('a[href*="/reel/"]').forEach(link => {
+            // Die ZELLE ausblenden (Eltern-Kachel), nicht nur den Link.
+            const cell = link.closest('div');
+            if (cell && cell.style.display !== 'none') {
+                cell.style.setProperty('display', 'none', 'important');
+            }
+        });
+    }
 
     /** Videos pausieren. Artikel ausblenden statt entfernen (React). */
     function hideVideos(root) {
@@ -67,30 +107,6 @@
         }
     }
 
-    /**
-     * Profil-Grid: Reel-Zellen ausblenden (React-sicher).
-     * v5 hat Reel-Zellen per remove() entfernt und Bild-Zellen per
-     * appendChild() zwischen Reihen verschoben (5 pro Reihe erzwungen) – genau
-     * das hat Reacts DOM-Annahmen zerstört und den "Something went wrong"-
-     * Crash beim Zurückscrollen ausgelöst. display:none entfernt Flex-Items
-     * aus dem Layout, ohne den Knoten anzufassen: Reels sind weg, React bleibt
-     * konsistent.
-     */
-    function hideGridReels() {
-        const allRows = [...document.querySelectorAll('main div._ac7v')].filter(r =>
-            r.querySelector('a[href*="/p/"], a[href*="/reel/"]')
-        );
-        const rows = allRows.filter(r => !allRows.some(o => o !== r && o.contains(r)));
-        rows.forEach(row => {
-            [...row.children].forEach(cell => {
-                if (cell.querySelector('a[href*="/reel/"]') && !cell.dataset.reelHidden) {
-                    cell.dataset.reelHidden = '1';
-                    cell.style.display = 'none';
-                }
-            });
-        });
-    }
-
     // ----- DEBOUNCED MAIN LOOP -----
     let scheduled = false;
     function scheduleScrub() {
@@ -98,8 +114,8 @@
         scheduled = true;
         requestAnimationFrame(() => {
             scheduled = false;
+            hideProfileReelCells();
             hideVideos(document);
-            hideGridReels();
             cleanupPosts();
         });
     }

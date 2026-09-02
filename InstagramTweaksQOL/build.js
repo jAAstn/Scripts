@@ -63,8 +63,10 @@ const banner = `// ==UserScript==
 // @version      ${VERSION}
 // @description  ←/→ + A/D + Mausrad für Bilder und Posts. Shift springt direkt zwischen Posts. ESC schließt Posts. Entfernt Werbung. Rechtsklick erlaubt. 1-Linksklick auf IMG: Like + Weiter – KEINE VIDEOS/REELS (Memory Saver).
 // @match        https://www.instagram.com/*
+// @run-at       document-start
 // @icon         https://www.instagram.com/favicon.ico
 // @grant        GM_addStyle
+// @grant        unsafeWindow
 // @tag          Eigene Scripts
 // @noframes
 // ==/UserScript==

@@ -14,8 +14,11 @@
 
     enforceOriginalRes();
 
+    // @run-at document-start: document.body kann beim Laden noch null sein.
+    // document.documentElement existiert immer und ist Vorfahre von body – mit
+    // subtree: true werden body-Änderungen genauso erfasst.
     const observer = new MutationObserver(enforceOriginalRes);
-    observer.observe(document.body, {
+    observer.observe(document.documentElement, {
         childList: true,
         subtree: true,
         attributes: true,

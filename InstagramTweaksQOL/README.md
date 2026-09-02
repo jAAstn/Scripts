@@ -10,7 +10,8 @@ Userscript für **https://www.instagram.com/*** – privat genutzt, wird gelegen
 | `reel-skip.js` | Reels werden in der Post-Sequenz automatisch übersprungen (max. 15 Skips, Timer-Überwachung gegen Endlosschleifen). |
 | `like-next.js` | 1-Linksklick auf ein Bild in einem Post: Like + automatisch weiterblättern. Videos/Reels werden NICHT angetastet. |
 | `original-res.js` | Entfernt `srcset`/`sizes` von Instagram-CDN-Bildern → immer Original-Auflösung. |
-| `memory-saver.js` | Pausiert Videos, blendet Stories-/Reels-Strips aus, blendet alte Feed-Artikel aus (ab 70 → max. 50) und blendet Reel-Zellen im Profil-Grid aus – alles React-sicher (ausblenden statt entfernen). |
+| `reel-blocker.js` | Entfernt Reels aus der Profil-Grid-Antwort auf der **Datenschicht**, bevor React sie rendert (Page-World-`fetch`-Patch): Reels verschwinden komplett und die Fotos füllen lückenlos 5 Spalten – ohne einen einzigen DOM-Eingriff und damit ohne React-`removeChild`-Crash. Nur Profil-Grid; Home-/Tagged-/Explore-Feeds bleiben unberührt. |
+| `memory-saver.js` | Pausiert Videos, blendet Stories-/Reels-Strips aus und blendet alte Feed-Artikel aus (ab 70 → max. 50) – alles React-sicher (ausblenden statt entfernen). (Ehemaliger DOM-5-Spalten-Zwang ist seit v2.1 weg – das übernimmt `reel-blocker.js`.) |
 | `rightclick-save.js` | Blendet Werbe-/Overlay-Klassen aus (CSS) und verhindert das Standard-Kontextmenü → Rechtsklick-Speichern funktioniert. |
 | `overlay-removal.js` | Blendet leere Overlay-Divs über Bildern aus (Klick/Drag aufs Bild möglich). |
 | `double-tap.js` | Deaktiviert „Double Tap to Like“. |
@@ -40,6 +41,14 @@ node build.js --watch      # Auto-Rebuild bei src/-Änderungen (Entwicklung)
 ## Storage
 
 Keine persistente Konfiguration – das Script nutzt weder `GM_*`-Storage noch `localStorage`. Alle Zustände (Reel-Skip-Timer, Scroll-Wall-Cursor, Memory-Saver-Flags) sind In-Memory pro Seitenladung.
+
+## Technische Hinweise
+
+- **`@run-at document-start`:** Das Script läuft früh im Seitenaufbau, damit `reel-blocker.js` seinen `fetch`-Patch installiert, *bevor* React die ersten Profil-Grid-Fetches auslöst. Alle Module sind document-start-sicher.
+- **`@grant unsafeWindow` + Page-World-Injektion:** `reel-blocker.js` injiziert ein `<script>`-Element in den Seiten-Hauptkontext (der `fetch`-Patch lebt dort, wo React ihn wirklich sieht).
+- Die Daten-Interception fasst nur das Profil-Grid an; ein evtl. kleines Timing-Fenster auf Chrome MV3 könnte bei der allerersten Screenful noch Reels zeigen – alle späteren (Scroll-Pagination) sind sauber gefiltert. Der Interceptor wirft nie.
+- **`tools/smoke-test.js`** prüft nur, dass das Bundle fehlerfrei startet und die Kern-Listener registriert sind – kein Live-Instagram-Test.
+
 
 ## Doku
 

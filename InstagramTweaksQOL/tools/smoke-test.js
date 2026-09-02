@@ -29,6 +29,7 @@ function makeElement(tagName) {
             if (!this.firstElementChild && child?.nodeType === 1) this.firstElementChild = child;
             return child;
         },
+        setAttribute() {},
         removeAttribute() {},
         click() {},
     };

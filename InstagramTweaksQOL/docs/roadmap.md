@@ -4,7 +4,8 @@ Offene Punkte und mögliche nächste Schritte – nach Priorität/Wahrscheinlich
 
 ## Kurzfristig
 
-- **Scroll-Wall sanieren (optional):** Der Block funktioniert, ist aber architektonisch riskant (`document.body`-Ersatz, XHR-Kill, 50-ms-Polling). Eine echte Überarbeitung würde die Wand in einen Overlay-Container umbauen, ohne `body` zu ersetzen – **Verhaltensänderung, bewusst NICHT im v2.0-Umbau enthalten**.
+- **Reel-Blocker live verifizieren:** `reel-blocker.js` (v2.1, Daten-Interception) wurde gegen die bekannten GraphQL-/REST-Shapes gebaut, aber nicht live gegen einen echten Instagram-Payload getestet. Empfehlung: auf einem Profil prüfen, ob Reels im Grid entfallen und die Fotos lückenlos auffüllen; nur falls nötig, die Marker/Endpunkte in `INTERCEPTOR` nachziehen. (MV3-Timing: erste Screenful könnte vereinzelt noch ein Reel enthalten – gewollt dokumentierte Grenze.)
+- **Scroll-Wall sanieren (optional):** Der Block funktioniert, ist aber architektonisch riskant (`document.body`-Ersatz, XHR-Kill, 50-ms-Polling). Eine echte Überarbeitung würde die Wand in einen Overlay-Container umbauen, ohne `body` zu ersetzen – **Verhaltensänderung, bewusst NICHT in v2.0 enthalten** (in v2.1 unverändert).
 - **Selektoren-Konsistenz:** `selectors.js` exportiert `likePost()`, das aktuell nirgends genutzt wird (like-next.js sucht direkt). Entweder like-next.js auf den Export umstellen oder den Export entfernen.
 - **Doppel-`nextImg()`-Abfragen:** In navigation.js (Tastatur/Mausrad) wird `nextImg()` in Bedingung UND Körper aufgerufen – funktioniert, könnte aber in eine lokale Variable. Rein kosmetisch.
 

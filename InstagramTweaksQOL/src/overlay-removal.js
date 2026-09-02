@@ -22,6 +22,8 @@
 
     hideOverlayDivs();
 
+    // @run-at document-start: document.body kann beim Laden noch null sein.
+    // document.documentElement existiert immer und ist Vorfahre von body.
     const observer = new MutationObserver(() => hideOverlayDivs());
-    observer.observe(document.body, { childList: true, subtree: true });
+    observer.observe(document.documentElement, { childList: true, subtree: true });
 })();

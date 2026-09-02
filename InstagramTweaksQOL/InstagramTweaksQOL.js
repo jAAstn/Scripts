@@ -2,11 +2,13 @@
 // @name         Instagram Tweaks QOL+ mit Like
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      2.0
+// @version      2.1
 // @description  ←/→ + A/D + Mausrad für Bilder und Posts. Shift springt direkt zwischen Posts. ESC schließt Posts. Entfernt Werbung. Rechtsklick erlaubt. 1-Linksklick auf IMG: Like + Weiter – KEINE VIDEOS/REELS (Memory Saver).
 // @match        https://www.instagram.com/*
+// @run-at       document-start
 // @icon         https://www.instagram.com/favicon.ico
 // @grant        GM_addStyle
+// @grant        unsafeWindow
 // @tag          Eigene Scripts
 // @noframes
 // ==/UserScript==
@@ -160,6 +162,299 @@
     document.addEventListener("contextmenu", (e) => e.preventDefault());
   })();
 
+  // src/reel-blocker.js
+  (function() {
+    "use strict";
+    const INTERCEPTOR = `(function () {
+    'use strict';
+    if (window.__igReelBlockerInstalled) return;
+    window.__igReelBlockerInstalled = true;
+    // DIAGNOSTIK: Wenn diese Zeile NICHT im Page-Kontext (top) der Konsole
+    // erscheint, wurde das injizierte <script> von Instagrams CSP blockiert
+    // \u2192 der fetch-Patch l\xE4uft dann gar nicht (Reels bleiben sichtbar).
+    try { console.log('[reel-blocker] installed in page world', location.href); } catch (e) {}
+    var __loggedUrls = (window.__igReelBlockerUrls = window.__igReelBlockerUrls || {});
+
+    // ----- Erkennung: Ist ein Item ein Reel? -----
+    function isReel(node) {
+        if (!node || typeof node !== 'object') return false;
+        if (node.__typename === 'GraphReel') return true;   // alte GraphQL-Node
+        if (node.is_reel_media === true) return true;       // REST /feed/user/
+        if (node.product_type === 'clips') return true;     // REST + XDTMediaDict
+        // XDTFeedItem-Union: das eigentliche Media-Objekt liegt in node.media
+        // (media_dict kam in neueren Builds auch vor \u2013 beide abdecken).
+        var wrapped = node.media || node.media_dict;
+        if (wrapped) {
+            if (Array.isArray(wrapped)) wrapped = wrapped[0];
+            if (wrapped && typeof wrapped === 'object') return isReel(wrapped);
+        }
+        return false;
+    }
+
+    // ----- Reels aus einem geparsten JSON-Body entfernen (defensiv) -----
+    // \xC4ndert NUR die Edge-/Item-Arrays in-place; page_info / next_max_id /
+    // more_available bleiben erhalten, damit die Pagination weiterl\xE4uft.
+    // viaProfileFeedUrl entscheidet, ob eine reine items[]-Antwort ein
+    // PROFIL-Feed ist (die items[]-Form gibt es auch in Home-/Tagged-Feeds \u2013
+    // die werden nicht angefasst). Liefert null, wenn nichts entfernt wurde
+    // (sein Aufrufer gibt dann die ORIGINAL-Antwort unver\xE4ndert weiter,
+    // um den Rebuild-Vorgang bei unver\xE4nderten Antworten ganz zu vermeiden).
+    //
+    // Findet die Profil-Grid-Connection in den bekannten Shapes.
+    //   a) XDT: data.xdt_api__v1__feed__user_timeline_graphql_connection
+    //      (edges[].node.__typename = XDTMediaDict; Reels nur noch \xFCber
+    //      product_type === 'clips' / media_dict erkennbar)
+    //   b) neuere XDT-Variante: data.xdt_api__v1__feed__timeline__connection
+    //      (edges[].node.__typename = XDTFeedItem) \u2013 NUR auf Profilseiten
+    //      (viaProfilePage bzw. data.data.user-Kontext), denn dieselbe
+    //      Connection liefert auch den Home-Feed, der NICHT angefasst wird
+    //   c) alte Form: data.user.edge_owner_to_timeline_media
+    function findProfileGrid(data, viaProfilePage) {
+        if (!data || typeof data !== 'object') return null;
+        var d = data.data;
+        if (!d || typeof d !== 'object') d = null;
+        if (d) {
+            var conn = d.xdt_api__v1__feed__user_timeline_graphql_connection;
+            if (conn && Array.isArray(conn.edges)) return conn;
+            var old = d.user && d.user.edge_owner_to_timeline_media;
+            if (old && Array.isArray(old.edges)) return old;
+            var tl = d.xdt_api__v1__feed__timeline__connection;
+            var profileCtx = viaProfilePage === true || (d.user && typeof d.user === 'object');
+            if (profileCtx && tl && Array.isArray(tl.edges)) return tl;
+        }
+        // Eingebettete Server-Daten (__additionalDataLoaded):
+        // entry_data.ProfilePage[0].graphql.user bzw. .user
+        var ep = data.entry_data && data.entry_data.ProfilePage;
+        if (Array.isArray(ep) && ep[0] && typeof ep[0] === 'object') {
+            var u = (ep[0].graphql && ep[0].graphql.user) || ep[0].user;
+            if (u && typeof u === 'object') {
+                var c2 = u.xdt_api__v1__feed__user_timeline_graphql_connection;
+                if (c2 && Array.isArray(c2.edges)) return c2;
+                var tl2 = u.xdt_api__v1__feed__timeline__connection;
+                if (tl2 && Array.isArray(tl2.edges)) return tl2;
+                var o2 = u.edge_owner_to_timeline_media;
+                if (o2 && Array.isArray(o2.edges)) return o2;
+            }
+        }
+        return null;
+    }
+
+    // Reels aus einem geparsten JSON-Body entfernen (defensiv). \xC4ndert NUR die
+    // Edge-/Item-Arrays in-place; page_info / next_max_id / more_available
+    // bleiben erhalten. Liefert null, wenn nichts entfernt wurde (Aufrufer
+    // reicht dann die ORIGINAL-Antwort unver\xE4ndert weiter).
+    function stripProfileGridReels(data, viaProfileFeedUrl, viaProfilePage) {
+        if (!data || typeof data !== 'object') return null;
+        var removed = false;
+
+        var grid = findProfileGrid(data, viaProfilePage);
+        if (grid && Array.isArray(grid.edges)) {
+            var kept = grid.edges.filter(function (e) { return !isReel(e && e.node); });
+            if (kept.length !== grid.edges.length) {
+                grid.edges = kept;
+                if (grid.page_info) {
+                    grid.page_info.has_next_page = kept.length > 0
+                        ? grid.page_info.has_next_page
+                        : false;
+                }
+                removed = true;
+            }
+        } else if (viaProfileFeedUrl && Array.isArray(data.items)) {
+            var keptItems = data.items.filter(function (it) { return !isReel(it); });
+            if (keptItems.length !== data.items.length) {
+                data.items = keptItems;
+                removed = true;
+            }
+        }
+        return removed ? data : null;
+    }
+
+    // ----- XMLHttpRequest patchen (Profil-Grid l\xE4dt nachweislich \xFCber XHR,
+    // NICHT fetch \u2013 kein einziger fetch-Treffer in den Diagnostics) -----
+    var origOpen = XMLHttpRequest.prototype.open;
+    var origSend = XMLHttpRequest.prototype.send;
+    if (typeof origOpen === 'function' && typeof origSend === 'function') {
+        XMLHttpRequest.prototype.open = function (method, url) {
+            var xhr = this;
+            try { xhr.__rbUrl = typeof url === 'string' ? url : ''; } catch (e) {}
+            // Listener HIER registrieren (VOR Instagrams eigenem Listener, der
+            // zwischen open() und send() registriert wird). In send() w\xE4re es
+            // zu sp\xE4t: Instagrams readystatechange-Handler l\xE4uft dann vor
+            // unserem Override und liest die Original-Antwort.
+            if (!xhr.__rbHooked) {
+                xhr.__rbHooked = true;
+                try {
+                    xhr.addEventListener('readystatechange', function rbOnReady() {
+                        try {
+                            if (xhr.readyState !== 4) return;
+                            var ct = '';
+                            var url2 = xhr.__rbUrl || '';
+                            try { ct = (xhr.getResponseHeader && xhr.getResponseHeader('content-type')) || ''; } catch (e) {}
+                            var isJsonLike = ct.indexOf('json') !== -1 || ct.indexOf('javascript') !== -1;
+                            if (!isJsonLike) return;
+                            var body = '';
+                            try { body = xhr.responseText; } catch (e) { return; }
+                            if (!body) return;
+                            var obj;
+                            try { obj = JSON.parse(body); } catch (e) { return; }
+                            var viaUrl = url2.indexOf('/api/v1/feed/user/') !== -1 ||
+                                         url2.indexOf('/api/v1/usertags/') !== -1;
+                            var path1 = (location.pathname || '').split('/')[1] || '';
+                            var isReserved = /^(reels|direct|accounts|explore|p|stories|s|tags|search|your_activity|session|api|about|legal|privacy|help|m)$/i.test(path1);
+                            var viaProfilePage = path1.length > 0 && !isReserved;
+                            var hasGrid = !!findProfileGrid(obj, viaProfilePage);
+                            if (!hasGrid && !viaUrl) return;
+                            var g0 = findProfileGrid(obj, viaProfilePage);
+                            var n0 = g0 ? g0.edges.length : (Array.isArray(obj.items) ? obj.items.length : -1);
+                            // DIAGNOSTIK: product_type-Verteilung ALLER Grid-Knoten,
+                            // damit wir sehen, wie Reels im echten Payload markiert
+                            // sind (nur erste 20 Knoten, um L\xE4rm klein zu halten).
+                            if (g0 && g0.edges) {
+                                var pts = [];
+                                var maxPts = Math.min(g0.edges.length, 20);
+                                for (var pi = 0; pi < maxPts; pi++) {
+                                    var pn = g0.edges[pi] && g0.edges[pi].node;
+                                    var pm = pn && (pn.media || pn.media_dict || pn);
+                                    if (Array.isArray(pm)) pm = pm[0];
+                                    pts.push((pm && pm.product_type) || (pm && pm.media_type) || '?');
+                                }
+                                try { console.log('[reel-blocker] GRID product_types (' + g0.edges.length + '):', pts.join(',')); } catch (e) {}
+                            }
+                            var stripped = stripProfileGridReels(obj, viaUrl, viaProfilePage);
+                            if (stripped === null) return;
+                            var g1 = findProfileGrid(stripped, viaProfilePage);
+                            var n1 = g1 ? g1.edges.length : (Array.isArray(stripped.items) ? stripped.items.length : -1);
+                            var cleaned = JSON.stringify(stripped);
+                            try { console.log('[reel-blocker] XHR REELS entfernt (' + (hasGrid ? 'graphql' : 'rest') + ') ' + url2.substring(0, 120) + ' | edges ' + n0 + ' -> ' + n1); } catch (e) {}
+                            var jsonType = false;
+                            try { jsonType = xhr.responseType === 'json'; } catch (e) {}
+                            try { Object.defineProperty(xhr, 'responseText', { configurable: true, get: function () { return cleaned; } }); } catch (e) {}
+                            try { Object.defineProperty(xhr, 'response', { configurable: true, get: function () { return jsonType ? JSON.parse(cleaned) : cleaned; } }); } catch (e) {}
+                            // DIAGNOSTIK: Selbsttest \u2013 liefert responseText jetzt die
+                            // bereinigte Antwort? (OK = Override aktiv; bleiben Reels
+                            // trotzdem sichtbar, liest React einen anderen Kanal.)
+                            try {
+                                var chk = xhr.responseText;
+                                try { console.log('[reel-blocker] override-check:', chk === cleaned ? 'OK' : 'FAIL (' + String(chk).length + ' vs ' + cleaned.length + ')'); } catch (e) {}
+                            } catch (e4) { try { console.log('[reel-blocker] override-check: THROW'); } catch (e5) {} }
+                        } catch (e2) {}
+                    });
+                } catch (e3) {}
+            }
+            return origOpen.apply(this, arguments);
+        };
+        XMLHttpRequest.prototype.send = function () {
+            return origSend.apply(this, arguments);
+        };
+    }
+
+    // ----- fetch zus\xE4tzlich patchen (Failsafe \u2013 auf einigen Pfaden evtl. doch fetch) -----
+    if (typeof window.fetch === 'function') {
+        var origFetch = window.fetch;
+        window.fetch = function (input, init) {
+            var url = typeof input === 'string' ? input
+                    : input && input.url ? input.url
+                    : '';
+            var isProfileFeedUrl = url.indexOf('/api/v1/feed/user/') !== -1 ||
+                                   url.indexOf('/api/v1/usertags/') !== -1;
+            var path1 = (location.pathname || '').split('/')[1] || '';
+            var isReserved = /^(reels|direct|accounts|explore|p|stories|s|tags|search|your_activity|session|api|about|legal|privacy|help|m)$/i.test(path1);
+            var viaProfilePage = path1.length > 0 && !isReserved;
+            var p;
+            try { p = origFetch.apply(this, arguments); } catch (e) { return origFetch.call(this, input, init); }
+            return p.then(function (res) {
+                try {
+                    if (!res || typeof res.clone !== 'function') return res;
+                    return res.clone().text().then(function (text) {
+                        var obj;
+                        try { obj = JSON.parse(text); } catch (e) { return res; }
+                        var hasGrid = !!findProfileGrid(obj, viaProfilePage);
+                        if (!hasGrid && !isProfileFeedUrl) return res;
+                        var stripped = stripProfileGridReels(obj, isProfileFeedUrl, viaProfilePage);
+                        if (stripped === null) return res;
+                        try { console.log('[reel-blocker] fetch REELS entfernt (' + (hasGrid ? 'graphql' : 'rest') + ')'); } catch (e) {}
+                        var headers = res.headers || undefined;
+                        return new Response(JSON.stringify(stripped), {
+                            status: res.status,
+                            statusText: res.statusText,
+                            headers: headers
+                        });
+                    }).catch(function () { return res; });
+                } catch (e2) { return res; }
+            });
+        };
+    }
+
+    // ----- Server-gerenderte Initialdaten abfangen (erste Screenful) -----
+    // Instagram ruft window.__additionalDataLoaded('extra', payload) bzw.
+    // weist window._sharedData zu. Beide werden von Inline-Scripts gesetzt,
+    // die NACH unserem document-start-Script laufen \u2013 Property-Traps fangen
+    // die Zuweisung ab und bereinigen den Payload, bevor React ihn verarbeitet.
+    function isProfilePath() {
+        var path1 = (location.pathname || '').split('/')[1] || '';
+        var isReserved = /^(reels|direct|accounts|explore|p|stories|s|tags|search|your_activity|session|api|about|legal|privacy|help|m)$/i.test(path1);
+        return path1.length > 0 && !isReserved;
+    }
+    (function () {
+        var storage = null;
+        try { storage = window.__additionalDataLoaded; } catch (e) {}
+        var wrapped = function (key, data) {
+            try {
+                if (data && typeof data === 'object') {
+                    var s = stripProfileGridReels(data, false, isProfilePath());
+                    if (s !== null) {
+                        data = s;
+                        try { console.log('[reel-blocker] __additionalDataLoaded bereinigt (key=' + key + ')'); } catch (e) {}
+                    }
+                }
+            } catch (e) {}
+            if (typeof storage === 'function') return storage(key, data);
+        };
+        try {
+            Object.defineProperty(window, '__additionalDataLoaded', {
+                configurable: true,
+                get: function () { return wrapped; },
+                set: function (fn) { storage = fn; }
+            });
+        } catch (e) {}
+    })();
+    (function () {
+        var value;
+        try { value = window._sharedData; } catch (e) {}
+        var wrapper = {
+            get: function () { return value; },
+            set: function (v) {
+                try {
+                    if (v && typeof v === 'object') {
+                        var s = stripProfileGridReels(v, false, isProfilePath());
+                        if (s !== null) {
+                            v = s;
+                            try { console.log('[reel-blocker] _sharedData bereinigt'); } catch (e) {}
+                        }
+                    }
+                } catch (e) {}
+                value = v;
+            }
+        };
+        try { Object.defineProperty(window, '_sharedData', { configurable: true, get: wrapper.get, set: wrapper.set }); } catch (e) {}
+    })();
+})();`;
+    function inject() {
+      const root = document.documentElement || document.body || document.head;
+      if (!root) return;
+      const el = document.createElement("script");
+      el.textContent = INTERCEPTOR;
+      el.setAttribute("data-ig-reel-blocker", "1");
+      root.appendChild(el);
+      if (el.parentNode) el.parentNode.removeChild(el);
+    }
+    if (document.documentElement) {
+      inject();
+    } else {
+      document.addEventListener("DOMContentLoaded", inject, { once: true });
+    }
+  })();
+
   // src/original-res.js
   (function() {
     "use strict";
@@ -173,7 +468,7 @@
     }
     enforceOriginalRes();
     const observer = new MutationObserver(enforceOriginalRes);
-    observer.observe(document.body, {
+    observer.observe(document.documentElement, {
       childList: true,
       subtree: true,
       attributes: true,
@@ -197,7 +492,7 @@
     }
     hideOverlayDivs();
     const observer = new MutationObserver(() => hideOverlayDivs());
-    observer.observe(document.body, { childList: true, subtree: true });
+    observer.observe(document.documentElement, { childList: true, subtree: true });
   })();
 
   // src/like-next.js
@@ -248,14 +543,30 @@
     "use strict";
     const MAX_POSTS = 50;
     const CLEANUP_THRESHOLD = 70;
-    const style = document.createElement("style");
-    style.textContent = `
+    const stripCss = `
         div[role="presentation"] > div[aria-label="Stories"],
         div[role="presentation"] > div[aria-label="Reels"] {
             display: none !important;
         }
     `;
-    document.head.appendChild(style);
+    if (typeof GM_addStyle !== "undefined") {
+      GM_addStyle(stripCss);
+    } else {
+      const styleNode = document.createElement("style");
+      styleNode.appendChild(document.createTextNode(stripCss));
+      (document.querySelector("head") || document.documentElement).appendChild(styleNode);
+    }
+    function hideProfileReelCells() {
+      const path1 = (location.pathname || "").split("/")[1] || "";
+      const isReserved = /^(reels|direct|accounts|explore|p|stories|s|tags|search|your_activity|session|api|about|legal|privacy|help|m)$/i.test(path1);
+      if (!path1 || isReserved) return;
+      document.querySelectorAll('a[href*="/reel/"]').forEach((link) => {
+        const cell = link.closest("div");
+        if (cell && cell.style.display !== "none") {
+          cell.style.setProperty("display", "none", "important");
+        }
+      });
+    }
     function hideVideos(root) {
       if (!root || !root.querySelectorAll) return;
       for (const video of root.querySelectorAll("video")) {
@@ -282,28 +593,14 @@
         post.style.display = "none";
       }
     }
-    function hideGridReels() {
-      const allRows = [...document.querySelectorAll("main div._ac7v")].filter(
-        (r) => r.querySelector('a[href*="/p/"], a[href*="/reel/"]')
-      );
-      const rows = allRows.filter((r) => !allRows.some((o) => o !== r && o.contains(r)));
-      rows.forEach((row) => {
-        [...row.children].forEach((cell) => {
-          if (cell.querySelector('a[href*="/reel/"]') && !cell.dataset.reelHidden) {
-            cell.dataset.reelHidden = "1";
-            cell.style.display = "none";
-          }
-        });
-      });
-    }
     let scheduled = false;
     function scheduleScrub() {
       if (scheduled) return;
       scheduled = true;
       requestAnimationFrame(() => {
         scheduled = false;
+        hideProfileReelCells();
         hideVideos(document);
-        hideGridReels();
         cleanupPosts();
       });
     }

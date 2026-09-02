@@ -5,6 +5,8 @@
 ```
 src/init.js  (Entry – Import-Reihenfolge = Ausführungsreihenfolge)
 │
+├─ src/reel-blocker.js ▸    (NEW v2.1: Datenschicht – injiziert Page-World-fetch-Patch,
+│                            entfernt Reels aus Profil-Grid-Antworten VOR React)
 ├─ src/reel-skip.js ──────► src/selectors.js   (navPost, Reel-Skip-Timer)
 ├─ src/navigation.js ─────► src/selectors.js    (Tastatur, Mausrad, Rechtsklick-Schließen)
 │                          └─ src/reel-skip.js  (nutzt navPost)
@@ -12,16 +14,18 @@ src/init.js  (Entry – Import-Reihenfolge = Ausführungsreihenfolge)
 ├─ src/original-res.js     (srcset-Entfernung, eigener MutationObserver)
 ├─ src/overlay-removal.js  (leere Overlay-Divs ausblenden, eigener MutationObserver)
 ├─ src/like-next.js        (1-Klick Like + Weiter)
-├─ src/memory-saver.js     (Videos pausieren, Feed-/Grid-Cleanup – nur Ausblenden, kein Entfernen)
+├─ src/memory-saver.js     (Videos pausieren, alte Artikel ausblenden – nur Ausblenden)
 ├─ src/double-tap.js       (Double-Tap-Like aus)
 └─ src/scroll-wall.js      (Vollbild-Scroll-Wand, eigenständiger Block)
 ```
+
+`reel-blocker.js` wird **als erstes** importiert (Datenebene wird installiert, bevor DOM-Module laufen). Die Hinweise „▸ NEW“-Kennzeichnung sind dokumentarisch – `init.js` importiert `reel-blocker.js` vor `reel-skip.js`.
 
 `src/version.js` liefert die Versionsnummer für `build.js` (eine Quelle für `@version`).
 
 ## Ausführungsreihenfolge & Seiteneffekte
 
-Alle Module registrieren ihre Effekte direkt beim Import (Event-Listener, MutationObserver, CSS). Die Reihenfolge in `init.js` entspricht der alten Einzeldatei: Navigation zuerst, Bild-/Feed-Verbesserungen, Scroll-Wall zuletzt. Die Reihenfolge der beiden `contextmenu`-Listener ist relevant für die Dokumentation, nicht fürs Verhalten (beide rufen nur `preventDefault` auf).
+Alle Module registrieren ihre Effekte direkt beim Import (Event-Listener, MutationObserver, CSS). Die Reihenfolge in `init.js`: `reel-blocker.js` **zuerst** (Datenebene muss installiert sein, bevor DOM-Module greifen), dann Navigation/Eingabe, dann Bild-/Feed-Verbesserungen, Scroll-Wall zuletzt – Lehne an die alte Einzeldatei-Struktur an. Die Reihenfolge der beiden `contextmenu`-Listener ist relevant für die Dokumentation, nicht fürs Verhalten (beide rufen nur `preventDefault` auf).
 
 ## React-Kompatibilitäts-Prinzip (seit FIX 1 v2.0)
 
@@ -32,7 +36,40 @@ Deshalb gilt für alle Module:
 - Ausblenden per `display:none`/`visibility:hidden` ist sicher: Flex-/Grid-Layout ignoriert `display:none`-Items (kein sichtbarer Platz), der Knoten bleibt React erhalten.
 - Attribut-/Style-Änderungen (z. B. `srcset` entfernen in `original-res.js`) sind unkritisch.
 
-Betroffen umgestellt in v2.1: `memory-saver.js` (Reel-Zellen ausblenden statt entfernen/verschieben, alte Artikel ausblenden statt `remove()`, `stripHeaderBlocks` gestrichen – das CSS blendet Stories-/Reels-Strips schon aus) und `overlay-removal.js` (Overlay-Divs ausblenden statt entfernen).
+Betroffen umgestellt: `memory-saver.js` (Reel-Zellen ausblenden statt entfernen/verschieben, alte Artikel ausblenden statt `remove()`, `stripHeaderBlocks` gestrichen – das CSS blendet Stories-/Reels-Strips schon aus) und `overlay-removal.js` (Overlay-Divs ausblenden statt entfernen).
+
+**Wie Reels aus dem Profil-Grid verschwinden (seit v2.1):** Die ehrliche Erkenntnis aus v2.0 war, dass der 5-Spalten-Zwang auf DOM-/CSS-Ebene mit React kollisionsfrei **nicht** lösbar ist:
+- **Zellen verschieben** (v1 `rebalanceGrid`) crasht React (`removeChild`-Fehler).
+- **Ausblenden per `display:none`** hinterlässt Löcher, weil die Zeilen feste Kapazität haben und nichts nachrückt.
+- **`display:contents`-Experiment** (Reihen auflösen + Container-Wrap) machte je nach Layout das Grid leer oder stapelte Beiträge.
+
+Deshalb setzt v2.1 auf **Dateninterception** (statt DOM-/CSS-Manipulation) – siehe eigenes Kapitel unten: Reels werden aus der Profil-Grid-Antwort entfernt, **bevor React sie rendert**. `memory-saver.js` enthält keinen Grid-Umbau mehr. Grundregel bleibt: **Styles ja, Knoten-Umbau nie** – idealerweise gar kein DOM-Eingriff (datengetrieben).
+
+## Dateninterception statt DOM-Mutation (seit v2.1)
+
+**Problem:** Reels im Profil-Grid lassen sich im DOM nicht kollisionsfrei entfernen (s. o.). Die robuste Lösung ist, sie **auf der Datenschicht** zu blocken, bevor React sie überhaupt rendert.
+
+**Umsetzung (`src/reel-blocker.js`):**
+
+1. Ein in sich geschlossenes Page-World-IIFE (`INTERCEPTOR`) wird per dynamischem `<script>`-Tag **in den Seiten-Hauptkontext injiziert**. Dort läuft es als normales Seitenskript, nicht in Tampermonkeys Sandbox.
+2. Das IIFE patcht `window.fetch` im Seiten-Hauptkontext – **genau dort, wo React sie aufruft**. Ein Patch in der Sandbox würde React nicht treffen.
+3. Bei jeder `fetch`-Antwort prüft der Patch: Ist es ein Profil-Grid-Payload? Dann werden die Reels entfernt und die Antwort neu aufgebaut. **Der `fetch`-Aufrufer bekommt nie ein Reel** → React rendert keine Reel-Zelle.
+4. **Timing für die erste Screenful:** `@run-at document-start` im Header → der Patch sitzt, bevor React seinen ersten Profil-Grid-Fetch auslöst.
+
+**Erkannte Profil-Grid-Shapes (nur Profil-Grid, bewusst eng):**
+
+| Form | Pfad | Reel-Erkennung |
+|---|---|---|
+| **GraphQL** | `data.user.edge_owner_to_timeline_media.edges[].node` | `node.__typename === 'GraphReel'` |
+| **REST** | `/api/v1/feed/user/{id}/` `items[]` | `item.is_reel_media === true` bzw. `item.product_type === 'clips'` |
+
+Diese zwei Formen liefern bei Instagram Web die Profil-Grid-Daten (Quelle: `scroll-wall.js` nutzt dieselben Endpunkte). Für die REST-`items[]`-Form wird zusätzlich die URL geprüft (nur Profil-Feed) – die `items[]`-Form existiert auch in Home-/Tagged-Feeds, die **nicht** angefasst werden. Der GraphQL-`edge_owner_to_timeline_media`-Shape ist eindeutig dem Profil-Grid zugeordnet, daher reicht dort die Formerkennung ohne URL-Guard.
+
+**Defensiv-Design (wirft nie):** Nicht-JSON, lesbare Fehler, unbekannte Form → Antwort unverändert. `page_info`/`next_max_id`/`more_available` werden erhalten, damit die Pagination weiterläuft; nach dem Entfernen von Reels wird `page_info.has_next_page` angepasst, falls nichts übrig bliebe.
+
+**Konsequenzen für andere Module:** `original-res.js` und `overlay-removal.js` beobachten jetzt `document.documentElement` statt `document.body` – nötig für `@run-at document-start` (body ist beim Laden noch `null`). `memory-saver.js` tut nur noch Memory-Saver (Videos pausieren, Artikel ausblenden, Stories-/Reels-Strip per CSS ausblenden) – kein Grid-Umbau mehr.
+
+**Grenze (ehrlich):** Auf Chrome MV3 könnte die Page-World-Injektion theoretisch einen allerersten synchronen Grid-Fetch verpassen – dann enthält nur die erste Screenful noch Reels; sämtliche Scroll-Pagination ist sauber gefiltert. Der Patch wirft nie, selbst wenn Instagram sein Payload ändert.
 
 ## Duplicate-Guard
 
