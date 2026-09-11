@@ -1,6 +1,7 @@
 // @ts-check
 import  { gsBackup }              from './gsBackup.js';
 import  { gsChrome }              from './gsChrome.js';
+import  { gsIndexedDb }           from './gsIndexedDb.js';
 import  { gsNewsFeed }            from './gsNewsFeed.js';
 import  { gsSession }             from './gsSession.js';
 import  { gsStorage }             from './gsStorage.js';
@@ -133,6 +134,30 @@ import  { tgs }                   from './tgs.js';
     }
   });
 
+  // Favicon-repair backstop (#474). The startup favicon pass (gsSession.runStartupChecks
+  // -> performTabChecks) can be skipped or cut short on Chromium forks whose onStartup is
+  // unreliable, or lost to a service-worker recycle mid-run — and gsStartupOnceRun above
+  // only records that startup was *attempted*, not that the favicon pass finished. This
+  // independent session flag (set by gsSession only once the pass confirms every
+  // repairable suspended-tab favicon is good) tracks the favicon pass specifically. While
+  // it is unset, each service-worker spawn ensures a one-shot alarm exists to retry the
+  // pass; once set, nothing re-arms, so installs where onStartup already works see at most
+  // one extra wake. Only create the alarm when none is pending — an unconditional
+  // create() replaces the pending one and restarts its ~30s delay, so rapid worker
+  // recycling (exactly the environment this targets) could otherwise postpone it forever.
+  // Skipped in the split-incognito worker: it shares chrome.storage.session with the
+  // regular profile but chrome.tabs.query() sees only incognito tabs, so the regular
+  // worker owns this backstop (see gsSession).
+  if (!chrome.extension.inIncognitoContext) {
+    gsStorage.getStorage('session', 'gsFaviconRepairDone').then(async (done) => {
+      if (done) return;
+      const existing = await chrome.alarms.get(gsSession.FAVICON_REPAIR_ALARM_NAME);
+      if (!existing) {
+        chrome.alarms.create(gsSession.FAVICON_REPAIR_ALARM_NAME, { delayInMinutes: 0.5 });
+      }
+    });
+  }
+
   chrome.runtime.onSuspend.addListener(() => {
     gsUtils.log('5 runtime.onSuspend');
     gsBackup.performEmergencyBackup(); // fire-and-forget: the service worker may be killed before this resolves
@@ -167,27 +192,6 @@ import  { tgs }                   from './tgs.js';
 
 
   function messageRequestListener(request, sender, sendResponse) {
-    // gsAppendLogEntries is handled by gsUtils.js's own dedicated listener (registered
-    // separately, since it's the sole writer of the log-buffer storage keys), not by
-    // the switch below — it still reaches this listener too, since Chrome delivers a
-    // broadcast message to every registered listener independently. Logging it here
-    // (even at the top-level log() call below, let alone as "unknown action" in the
-    // default case) would add a new entry needing its own flush on every flush cycle,
-    // forever. Only this one action is skipped here, unlike the equivalent guard in
-    // options.js/suspended.js/updated.js, since this switch is where 'clearLogs' (the
-    // other entry in INTERNAL_MESSAGE_ACTIONS) is actually meant to be handled.
-    //
-    // This check has to run before this function does anything async — declaring the
-    // whole function `async` (as it used to be) meant even this early `return false`
-    // was wrapped in a Promise rather than being the literal `false` Chrome needs to
-    // decline the message synchronously. On Chrome versions that treat a returned
-    // Promise as an async response, that Promise could resolve (as `false`) before
-    // gsUtils.js's own dedicated listener finished its real, slower `{ success: true }`
-    // response, and the sender only keeps whichever response arrives first — so
-    // _flushNow() would see `false`, requeue an already-persisted batch, and resend
-    // (and re-persist) it every 1.5s indefinitely.
-    if (request.action === 'gsAppendLogEntries') return false;
-
     gsUtils.log('background', 'messageRequestListener', request.action, request, sender);
 
     // The rest of this listener still needs to run async work before responding, so it
@@ -306,7 +310,10 @@ import  { tgs }                   from './tgs.js';
             break;
           }
           case 'repairFavicons' : {
-            responseData = await gsSession.performTabChecks();
+            // Through repairFaviconsNow(), not performTabChecks() directly, so a manual
+            // repair can't run concurrently with an in-flight favicon-repair backstop
+            // cycle (gsTabQueue would double-run a tab).
+            responseData = await gsSession.repairFaviconsNow();
             break;
           }
           case 'checkTabResponsiveness' : {
@@ -325,10 +332,10 @@ import  { tgs }                   from './tgs.js';
           }
           case 'clearLogs' : {
         // The debug page runs in its own context with its own copy of the gsUtils
-        // module — clearing chrome.storage from there doesn't touch this service
-        // worker's in-memory _logBuffer/_logBufferFull, so the next log entry (or an
-        // already-pending debounced flush) would silently write the old buffers back
-        // over the just-cleared storage. Route the clear through here instead.
+        // module — clearing gsIndexedDb's log-entries store from there wouldn't drop
+        // this service worker's own not-yet-flushed _pendingEntries, which would
+        // otherwise land straight back into the just-cleared store on its next
+        // scheduled flush. Route the clear through here instead.
             responseData = { success: await gsUtils.clearLogBuffer() };
             break;
           }
@@ -441,6 +448,14 @@ import  { tgs }                   from './tgs.js';
       case 'tab_unsuspend_group':
         tgs.unsuspendTabGroup(tab);
         break;
+      case 'suspend_ungrouped_tabs':
+      case 'tab_suspend_ungrouped':
+        tgs.suspendUngroupedTabs(tab);
+        break;
+      case 'unsuspend_ungrouped_tabs':
+      case 'tab_unsuspend_ungrouped':
+        tgs.unsuspendUngroupedTabs(tab);
+        break;
       case 'soft_suspend_other_tabs_in_window':
         tgs.suspendAllTabs(false);
         break;
@@ -521,6 +536,20 @@ import  { tgs }                   from './tgs.js';
         tgs.unsuspendTabGroup(tab);
         break;
       }
+      case '2e-suspend-ungrouped-tabs': {
+        const tab = await new Promise((r) => {
+          tgs.getCurrentlyActiveTab(r);
+        });
+        tgs.suspendUngroupedTabs(tab);
+        break;
+      }
+      case '2f-unsuspend-ungrouped-tabs': {
+        const tab = await new Promise((r) => {
+          tgs.getCurrentlyActiveTab(r);
+        });
+        tgs.unsuspendUngroupedTabs(tab);
+        break;
+      }
       case '3-suspend-active-window':
         tgs.suspendAllTabs(false);
         break;
@@ -561,6 +590,14 @@ import  { tgs }                   from './tgs.js';
       await gsNewsFeed.fetchAndCache();
       return;
     }
+    if (alarm.name === gsIndexedDb.LOG_TRIM_ALARM_NAME) {
+      await gsIndexedDb.trimLogEntries(gsIndexedDb.LOG_ENTRIES_MAX);
+      return;
+    }
+    if (alarm.name === gsSession.FAVICON_REPAIR_ALARM_NAME) {
+      await gsSession.ensureFaviconRepairForSession('alarm');
+      return;
+    }
 
     const tabId = parseInt(alarm.name);
     const tab = await gsChrome.tabsGet(tabId);
@@ -580,6 +617,18 @@ import  { tgs }                   from './tgs.js';
     chrome.tabs.onActivated.addListener(async (activeInfo) => {
       gsUtils.log(activeInfo.tabId, 'tab onActivated');
       await tgs.handleTabFocusChanged(activeInfo.tabId, activeInfo.windowId); // async. unhandled promise
+
+      // Opportunistic favicon-repair backstop (#474): if the session flag shows the
+      // startup favicon pass never confirmed success, repair now that the user is
+      // actually looking at a suspended tab — no waiting for the alarm above.
+      // ensureFaviconRepairForSession() is a no-op once the flag is set, so this costs
+      // one chrome.storage.session read per activation until then and nothing afterwards.
+      if (!(await gsStorage.getStorage('session', 'gsFaviconRepairDone'))) {
+        const activatedTab = await gsChrome.tabsGet(activeInfo.tabId);
+        if (activatedTab && gsUtils.isSuspendedTab(activatedTab)) {
+          await gsSession.ensureFaviconRepairForSession('tabActivated');
+        }
+      }
     });
     chrome.tabs.onReplaced.addListener(async (addedTabId, removedTabId) => {
       gsUtils.log(removedTabId, 'tab onReplaced', addedTabId, removedTabId);
@@ -705,6 +754,23 @@ import  { tgs }                   from './tgs.js';
     return new Promise(async (resolve) => {
       gsUtils.log('background', 'PERFORMING BACKGROUND INIT...');
 
+      // Deliberately NOT cleaning up the old chrome.storage.local-backed log buffer's keys
+      // (gsLogBuffer, gsLogBufferFull, gsLogBufferVersion, gsLogBufferClearedAt) here or
+      // anywhere else. An earlier version of this code did exactly that from this same
+      // service-worker init, on the theory that bounding *who* calls remove() (at most the
+      // two service worker instances "incognito": "split" creates, rather than every open
+      // context) was enough to avoid the broadcast-fanout problem this whole migration
+      // exists to eliminate. It wasn't: chrome.storage.local.remove() broadcasts the
+      // removed key's full oldValue to *every* context with an onChanged listener
+      // regardless of which context called remove() — a profile that had already
+      // accumulated a multi-MB gsLogBufferFull under the old design would still deliver
+      // that same multi-MB payload to every suspended tab on the one call that actually
+      // succeeds, no matter how few contexts attempt it. These keys are genuinely orphaned
+      // (nothing reads them any more) and harmless left in place — a few MB of dead data
+      // sitting in chrome.storage.local forever is a far better trade than risking that
+      // broadcast during exactly the many-suspended-tabs scenario that caused the original
+      // crash.
+
       //initialise currentStationary and currentFocused vars
       const activeTabs = await gsChrome.tabsQuery({ active: true });
       const currentWindow = await gsChrome.windowsGetLastFocused();
@@ -760,6 +826,18 @@ import  { tgs }                   from './tgs.js';
     .then(() => gsNewsFeed.fetchAndCacheIfStale())
     .catch((error) => {
       gsUtils.error('background news feed init error: ', error);
+    })
+    .then(() => gsIndexedDb.syncLogTrimAlarm())
+    // The alarm itself only fires every 5 minutes at the soonest — fine for keeping the
+    // store bounded during a long session, but a profile that grew past the cap before
+    // this alarm mechanism even existed (or during whatever gap it takes this fix to
+    // reach a given install) would otherwise sit oversized for up to that same 5 minutes
+    // after every single service worker restart in the meantime. One immediate trim here,
+    // from the same single place (service worker init) the alarm itself already runs
+    // from, catches it up right away instead of waiting on the first periodic tick.
+    .then(() => gsIndexedDb.trimLogEntries(gsIndexedDb.LOG_ENTRIES_MAX))
+    .catch((error) => {
+      gsUtils.error('background log-trim alarm sync error: ', error);
     });
 
 

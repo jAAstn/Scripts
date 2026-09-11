@@ -26,6 +26,12 @@
   "ext_cmd_unsuspend_tab_group_description": {
     "message": "Riattiva tutte le schede del gruppo della scheda attiva"
   },
+  "ext_cmd_suspend_ungrouped_tabs_description": {
+    "message": "Sospendi tutte le schede non in un gruppo nella finestra attiva"
+  },
+  "ext_cmd_unsuspend_ungrouped_tabs_description": {
+    "message": "Riattiva tutte le schede non in un gruppo nella finestra attiva"
+  },
   "ext_cmd_soft_suspend_active_window_description": {
     "message": "Sospendi tutte le altre schede nella finestra attiva"
   },
@@ -70,6 +76,12 @@
   },
   "js_context_unsuspend_tab_group": {
     "message": "Riattiva tutte le schede di questo gruppo"
+  },
+  "js_context_suspend_ungrouped_tabs": {
+    "message": "Sospendi tutte le schede non in un gruppo"
+  },
+  "js_context_unsuspend_ungrouped_tabs": {
+    "message": "Riattiva tutte le schede non in un gruppo"
   },
   "js_context_soft_suspend_other_tabs_in_window": {
     "message": "Sospendi tutte le altre schede in questa finestra"
@@ -364,6 +376,9 @@
   },
   "html_options_suspend_no_pinned": {
     "message": "Non sospendere mai le schede fissate"
+  },
+  "html_options_suspend_no_app_windows": {
+    "message": "Non sospendere mai le schede aperte in finestre app"
   },
   "html_options_suspend_no_forms": {
     "message": "Non sospendere mai le schede che contengono moduli compilati non salvati"
@@ -867,6 +882,9 @@
   },
   "js_popup_pinned": {
     "message": "La scheda è stata fissata"
+  },
+  "js_popup_app_window": {
+    "message": "La scheda è aperta in una finestra app"
   },
   "js_popup_temp_whitelist": {
     "message": "Sospensione della scheda disattivata."
