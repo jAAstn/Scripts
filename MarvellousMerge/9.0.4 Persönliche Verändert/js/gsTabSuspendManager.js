@@ -320,8 +320,7 @@ export const gsTabSuspendManager = (function() {
         if (
           (await gsUtils.checkWhiteList(tab.url)) ||
           (await gsUtils.isProtectedPinnedTab(tab)) ||
-          (await gsUtils.isProtectedAudibleTab(tab)) ||
-          (await gsUtils.isProtectedAppWindowTab(tab))
+          (await gsUtils.isProtectedAudibleTab(tab))
         ) {
           return false;
         }

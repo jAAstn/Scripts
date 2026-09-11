@@ -12,10 +12,8 @@
 /CLAUDE.md
 /memory
 /test
-build
 node_modules
 src/js/gsOauthSecrets.local.js
-Thumbs.db
-tmp
 /TMS Latest SRC v9.0.4.zip
 /TMS Latest SRC v9.0.4
+!build/zip/*.zip

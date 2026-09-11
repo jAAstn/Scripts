@@ -422,13 +422,13 @@ export const tgs = (function() {
   }
 
   function unsuspendSelectedTabs() {
-    chrome.tabs.query({ highlighted: true, lastFocusedWindow: true }, (selectedTabs) => {
-      selectedTabs.forEach((tab) => {
+    chrome.tabs.query({ highlighted: true, lastFocusedWindow: true }, async (selectedTabs) => {
+      for (const tab of selectedTabs) {
         gsTabSuspendManager.unqueueTabForSuspension(tab);
         if (gsUtils.isSuspendedTab(tab)) {
-          unsuspendTab(tab);
+          await unsuspendTab(tab);
         }
-      });
+      }
     });
   }
 
@@ -462,44 +462,6 @@ export const tgs = (function() {
         }
       });
     });
-  }
-
-  // The counterpart to suspendTabGroup()/unsuspendTabGroup() above, for the ungrouped tabs of
-  // the window the action was triggered from (#133). TAB_GROUP_ID_NONE is the selection here
-  // rather than an early-exit guard, so unlike the group actions these stay meaningful when
-  // triggered from a grouped tab. The windowId guard is load-bearing: chrome.tabs.query()
-  // treats an undefined windowId as "not specified" and would widen the sweep to every window.
-  function suspendUngroupedTabs(tab) {
-    if (!tab || typeof tab.windowId !== 'number') {
-      return;
-    }
-    chrome.tabs.query(
-      { windowId: tab.windowId, groupId: chrome.tabGroups.TAB_GROUP_ID_NONE },
-      (ungroupedTabs) => {
-        for (const ungroupedTab of ungroupedTabs) {
-          // Mixed forceLevel for the same reasons as suspendTabGroup() above: level 2 for the
-          // tabs swept up by the bulk action, level 1 only for the tab the user acted on.
-          gsTabSuspendManager.queueTabForSuspension(ungroupedTab, ungroupedTab.id === tab.id ? 1 : 2);
-        }
-      },
-    );
-  }
-
-  function unsuspendUngroupedTabs(tab) {
-    if (!tab || typeof tab.windowId !== 'number') {
-      return;
-    }
-    chrome.tabs.query(
-      { windowId: tab.windowId, groupId: chrome.tabGroups.TAB_GROUP_ID_NONE },
-      (ungroupedTabs) => {
-        ungroupedTabs.forEach((ungroupedTab) => {
-          gsTabSuspendManager.unqueueTabForSuspension(ungroupedTab);
-          if (gsUtils.isSuspendedTab(ungroupedTab)) {
-            unsuspendTab(ungroupedTab);
-          }
-        });
-      },
-    );
   }
 
   function queueSessionTimer() {
@@ -1121,26 +1083,17 @@ export const tgs = (function() {
       if (!freshTab || !gsUtils.isSuspendedTab(freshTab) || freshTab.url !== tab.url || freshTab.discarded) return;
       const quickInit = discardAfterSuspend && !freshTab.active;
       const payload = { action: 'initTab', tab: freshTab, quickInit, sessionId };
-      let sendFailed = false;
       await sendInitTabMessageWithRetry(freshTab.id, payload, token)
         .catch((error) => {
-          sendFailed = true;
           gsUtils.warning(freshTab.id, 'tgs', 'initialiseSuspendedTab', error);
         });
-      // token.cancelled means sendInitTabMessageWithRetry() above stopped early (e.g. the
-      // tab got discarded mid-retry) rather than actually delivering 'initTab' —
+      // token.cancelled here means sendInitTabMessageWithRetry() above stopped early
+      // (e.g. the tab got discarded mid-retry) rather than actually delivering 'initTab' —
       // queueTabCheck() below is a *responsiveness* check for a page that was expected to
-      // already be running by now, and reaching it anyway for a discarded tab resolves it
-      // as unresponsive after its own delay and reloads (wakes) it, undoing the discard
-      // this job just deferred to. sendFailed covers the other terminal case: a message
-      // timeout (now treated as terminal, not retried, above) is caught here and only
-      // logged, not surfaced any other way — the real send may still genuinely be
-      // in-flight in the receiving page (its own execution isn't cancelled just because
-      // this side gave up waiting). Reaching queueTabCheck() regardless would have
-      // checkSuspendedTab() see an incomplete tab a few seconds later and dispatch a
-      // second, fully duplicate 'initTab', exactly the concurrent-work multiplication
-      // treating the timeout as terminal was meant to prevent in the first place.
-      if (token.cancelled || sendFailed) return;
+      // already be running by now. Reaching it anyway resolves the still-discarded tab as
+      // unresponsive after its own delay and reloads (wakes) it via resuspendSuspendedTab(),
+      // undoing the very discard this job just deferred to.
+      if (token.cancelled) return;
       gsTabCheckManager.queueTabCheck(freshTab, { refetchTab: true }, 3000);
     });
   }
@@ -1165,39 +1118,6 @@ export const tgs = (function() {
   // at the same short interval, without slowing down anything that only needed 1-2 tries.
   const INIT_TAB_RETRY_DELAYS_MS = [100, 200, 400, 800, 1500, 3000]; // ~6s total budget
 
-  // suspended.js's own message listener is responsible for always calling sendResponse()
-  // eventually, including on failure (see messageRequestListener() there) — but that only
-  // covers a JS exception; it can't help if the receiving page's own thread is genuinely
-  // hung/frozen and never gets to run that code at all. chrome.tabs.sendMessage() has no
-  // timeout of its own in that case: the returned promise simply never settles. Left
-  // unbounded, that single stuck attempt would hold one of tgs.js's five
-  // initSuspendedTab concurrency slots forever — enough hung tabs and every future
-  // suspended tab stays queued indefinitely. Generous enough not to false-positive on a
-  // legitimately slow (but working) initTab() — favicon build, IndexedDB reads — well
-  // above what even a loaded page needs.
-  const INIT_TAB_MESSAGE_TIMEOUT_MS = 10000;
-
-  // _withTimeout() below can only ever reject its own wrapper promise early — it has no
-  // way to actually cancel the underlying chrome.tabs.sendMessage() call or, more to the
-  // point, whatever real work the receiving page's initTab() is already doing by the time
-  // the timeout fires. Tagging the timeout's own Error lets the retry logic below tell
-  // "this specific attempt's wrapper gave up waiting" apart from "the send itself failed
-  // quickly" (no receiver yet, page still loading its own script) — the two need very
-  // different handling just below.
-  function _withTimeout(promise, ms) {
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        const error = new Error(`Timed out after ${ms}ms`);
-        error.isInitTabTimeout = true;
-        reject(error);
-      }, ms);
-      promise.then(
-        (value) => { clearTimeout(timer); resolve(value); },
-        (error) => { clearTimeout(timer); reject(error); }
-      );
-    });
-  }
-
   // token (optional, see _runInitSuspendedTabLimited() above) is re-checked before every
   // attempt, including the very first: a tab navigating away during one of this function's
   // own retry delays previously had nothing able to stop the recursion short of the full
@@ -1205,17 +1125,8 @@ export const tgs = (function() {
   // this loop itself.
   function sendInitTabMessageWithRetry(tabId, payload, token, attempt = 0) {
     if (token?.cancelled) return Promise.resolve();
-    return _withTimeout(chrome.tabs.sendMessage(tabId, payload), INIT_TAB_MESSAGE_TIMEOUT_MS).catch((error) => {
-      // A timeout here doesn't mean the send failed — it means this wrapper gave up
-      // waiting on it. The real chrome.tabs.sendMessage() call, and whatever real work
-      // (favicon decode, canvas, preview setup) the receiving page's initTab() started
-      // doing in response, are both still running regardless, uncancelled. Retrying here
-      // would fire a second 'initTab' at the same page, which starts a second, fully
-      // duplicate run of that same real work racing the first — multiplied across every
-      // concurrency slot doing the same thing, that's the exact kind of burst this
-      // whole limiter exists to prevent. Terminal instead of retried, unlike a normal
-      // quick send failure, which legitimately benefits from a short retry.
-      if (error?.isInitTabTimeout || attempt >= INIT_TAB_RETRY_DELAYS_MS.length || token?.cancelled) throw error;
+    return chrome.tabs.sendMessage(tabId, payload).catch((error) => {
+      if (attempt >= INIT_TAB_RETRY_DELAYS_MS.length || token?.cancelled) throw error;
       const delayMs = INIT_TAB_RETRY_DELAYS_MS[attempt];
       return new Promise((resolve) => setTimeout(resolve, delayMs))
         .then(() => sendInitTabMessageWithRetry(tabId, payload, token, attempt + 1));
@@ -1621,11 +1532,6 @@ export const tgs = (function() {
           callback(gsUtils.STATUS_AUDIBLE);
           return;
         }
-        //check app-mode window tab (#154)
-        if (await gsUtils.isProtectedAppWindowTab(tab)) {
-          callback(gsUtils.STATUS_APP_WINDOW);
-          return;
-        }
         //check active
         if (await gsUtils.isProtectedActiveTab(tab)) {
           callback(gsUtils.STATUS_ACTIVE);
@@ -1807,16 +1713,6 @@ export const tgs = (function() {
         title: gsUtils.getMessage('js_context_unsuspend_tab_group'),
         contexts: allContexts,
       });
-      chrome.contextMenus.create({
-        id: 'suspend_ungrouped_tabs',
-        title: gsUtils.getMessage('js_context_suspend_ungrouped_tabs'),
-        contexts: allContexts,
-      });
-      chrome.contextMenus.create({
-        id: 'unsuspend_ungrouped_tabs',
-        title: gsUtils.getMessage('js_context_unsuspend_ungrouped_tabs'),
-        contexts: allContexts,
-      });
 
       chrome.contextMenus.create({
         id: 'separator2',
@@ -1906,16 +1802,6 @@ export const tgs = (function() {
       chrome.contextMenus.create({
         id: 'tab_unsuspend_group',
         title: gsUtils.getMessage('js_context_unsuspend_tab_group'),
-        contexts: ['tab'],
-      });
-      chrome.contextMenus.create({
-        id: 'tab_suspend_ungrouped',
-        title: gsUtils.getMessage('js_context_suspend_ungrouped_tabs'),
-        contexts: ['tab'],
-      });
-      chrome.contextMenus.create({
-        id: 'tab_unsuspend_ungrouped',
-        title: gsUtils.getMessage('js_context_unsuspend_ungrouped_tabs'),
         contexts: ['tab'],
       });
       chrome.contextMenus.create({
@@ -2018,8 +1904,6 @@ export const tgs = (function() {
     unsuspendSelectedTabs,
     suspendTabGroup,
     unsuspendTabGroup,
-    suspendUngroupedTabs,
-    unsuspendUngroupedTabs,
     whitelistHighlightedTab,
     unsuspendAllTabsInAllWindows,
     unsuspendWhitelistedTabs,

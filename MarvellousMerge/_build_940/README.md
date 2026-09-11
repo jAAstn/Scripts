@@ -27,10 +27,8 @@ If you have suggestions or problems using the extension, please [submit a bug or
 ## Persönliche Erweiterungen (private Verzweigung `9.0.4-persoenlich`)
 
 Dieser Stand ist eine **persönliche Weiterentwicklung** auf Basis der aktuellsten
-Upstream-Version: kompletter `origin/master`-Stand nach 9.0.3 (inklusive des
-Fix-Branches `fix/tab-reinit-focus-burst`, der inzwischen upstream als #473
-gemerged wurde). Über den offiziellen Stand hinaus enthält die Extension
-folgende eigene Funktionen:
+Upstream-Version plus des Fix-Branches `fix/tab-reinit-focus-burst`. Über den
+offiziellen Stand hinaus enthält die Extension folgende eigene Funktionen:
 
 - **Custom Auto-Suspend Times** – pro-URL-Override des globalen
   Suspend-Timeouts über eine Textliste (`PATTERN : MINUTES`, Regex/Wildcard/
@@ -45,9 +43,6 @@ folgende eigene Funktionen:
 - **ZeroRAM-Migration** – Tabs von ZeroRAM Suspender können in der History
   übernommen werden.
 - **Eigene Icons** und **eigene Tastenkürzel** (`Alt+Q/A/S/D`).
-- **Drive-Anmeldung als Implicit-Flow** – bewusst *nicht* Upstreams PKCE-Proxy
-  (#476), sondern der in Brave/Vivaldi funktionierende `launchWebAuthFlow`-Flow
-  aus 9.0.3 (`response_type=token`).
 
 Dokumentation, der Katalog aller eigenen Änderungen und der Merge-Leitfaden
 liegen in dieser Verzweigung in der [`CHANGELOG.md`](CHANGELOG.md) und im
