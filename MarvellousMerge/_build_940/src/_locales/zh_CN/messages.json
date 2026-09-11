@@ -26,12 +26,6 @@
   "ext_cmd_unsuspend_tab_group_description": {
     "message": "恢复当前标签页所在组中所有的标签页"
   },
-  "ext_cmd_suspend_ungrouped_tabs_description": {
-    "message": "冻结当前窗口中所有不在组中的标签页"
-  },
-  "ext_cmd_unsuspend_ungrouped_tabs_description": {
-    "message": "恢复当前窗口中所有不在组中的标签页"
-  },
   "ext_cmd_soft_suspend_active_window_description": {
     "message": "冻结当前窗口中所有的标签页"
   },
@@ -76,12 +70,6 @@
   },
   "js_context_unsuspend_tab_group": {
     "message": "恢复此组中所有的标签页"
-  },
-  "js_context_suspend_ungrouped_tabs": {
-    "message": "冻结所有不在组中的标签页"
-  },
-  "js_context_unsuspend_ungrouped_tabs": {
-    "message": "恢复所有不在组中的标签页"
   },
   "js_context_soft_suspend_other_tabs_in_window": {
     "message": "冻结当前窗口中所有的标签页"
@@ -376,9 +364,6 @@
   },
   "html_options_suspend_no_pinned": {
     "message": "不要冻结已固定的标签页"
-  },
-  "html_options_suspend_no_app_windows": {
-    "message": "不要冻结应用窗口中打开的标签页"
   },
   "html_options_suspend_no_forms": {
     "message": "不要冻结输入框有文字且尚未储存的标签页"
@@ -882,9 +867,6 @@
   },
   "js_popup_pinned": {
     "message": "标签页已经被固定"
-  },
-  "js_popup_app_window": {
-    "message": "标签页已在应用窗口中打开"
   },
   "js_popup_temp_whitelist": {
     "message": "页面冻结暂停。"

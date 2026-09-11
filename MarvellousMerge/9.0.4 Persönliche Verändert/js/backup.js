@@ -473,7 +473,7 @@ import  { gsUtils }    from './gsUtils.js';
       if (authMethodEl) {
         const method = await gsBackup.getDriveAuthMethod();
         authMethodEl.textContent = method === 'webauthflow'
-          ? 'PKCE via tms-oauth-proxy (Brave/Vivaldi fallback)'
+          ? 'OAuth fallback (launchWebAuthFlow, Brave/Vivaldi)'
           : 'Chrome Identity API (getAuthToken)';
       }
 

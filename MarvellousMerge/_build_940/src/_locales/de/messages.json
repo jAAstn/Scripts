@@ -26,12 +26,6 @@
   "ext_cmd_unsuspend_tab_group_description": {
     "message": "Alle Tabs in der Gruppe des aktiven Tabs aufwachen"
   },
-  "ext_cmd_suspend_ungrouped_tabs_description": {
-    "message": "Alle Tabs außerhalb von Gruppen im aktiven Fenster aussetzen"
-  },
-  "ext_cmd_unsuspend_ungrouped_tabs_description": {
-    "message": "Alle Tabs außerhalb von Gruppen im aktiven Fenster aufwachen"
-  },
   "ext_cmd_soft_suspend_active_window_description": {
     "message": "Alle anderen Tabs im aktiven Fenster aussetzen"
   },
@@ -76,12 +70,6 @@
   },
   "js_context_unsuspend_tab_group": {
     "message": "Alle Tabs in dieser Gruppe aufwachen"
-  },
-  "js_context_suspend_ungrouped_tabs": {
-    "message": "Alle Tabs außerhalb von Gruppen aussetzen"
-  },
-  "js_context_unsuspend_ungrouped_tabs": {
-    "message": "Alle Tabs außerhalb von Gruppen aufwachen"
   },
   "js_context_soft_suspend_other_tabs_in_window": {
     "message": "Alle anderen Tabs in diesem Fenster aussetzen"
@@ -376,9 +364,6 @@
   },
   "html_options_suspend_no_pinned": {
     "message": "Gepinnte Tabs nicht aussetzen"
-  },
-  "html_options_suspend_no_app_windows": {
-    "message": "In App-Fenstern geöffnete Tabs nicht aussetzen"
   },
   "html_options_suspend_no_forms": {
     "message": "Tabs mit ungespeicherten Formularen nicht aussetzen"
@@ -882,9 +867,6 @@
   },
   "js_popup_pinned": {
     "message": "Tab wurde gepinnt"
-  },
-  "js_popup_app_window": {
-    "message": "Tab ist in einem App-Fenster geöffnet"
   },
   "js_popup_temp_whitelist": {
     "message": "Aussetzen pausiert."
