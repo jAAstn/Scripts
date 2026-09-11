@@ -15,11 +15,13 @@
 
 | | |
 |---|---|
-| Persönlicher Stand | `9.0.1 Persönliche Verändert/` (Basis: Upstream-Tag `v9.0.1`) |
-| **Aktueller persönlicher Stand** | `9.0.3 Persönliche Verändert/` (Upstream 9.0.3 + alle persönlichen Änderungen) |
-| Upstream-Ziel | `9.0.3/` (entspricht Upstream-`master`, Stand 2026-08-19) |
-| Merge-Strategie | 9.0.3 als **Basis** nehmen, persönliche Änderungen **einarbeiten** |
-| Upstream-Referenz | Tags `v9.0.1`, `v9.0.2`; `master` für 9.0.3 |
+| Persönlicher Stand (alt) | `9.0.1 Persönliche Verändert/` (Basis: Upstream-Tag `v9.0.1`) |
+| Persönlicher Stand (alt) | `9.0.3 Persönliche Verändert/` (Upstream 9.0.3 + alle persönlichen Änderungen) |
+| **Aktueller persönlicher Stand** | Branch `9.0.4-persoenlich` im Extension-Repo, Worktree `_build_940/`; Arbeitskopie `9.0.4 Persönliche Verändert/` (Inhalt == `build/zip/tms-9.0.4.zip`) |
+| Upstream-Basis | `origin/master` bei Merge-Commit `b34ab99` — kompletter Stand **nach 9.0.3** (26 Commits seit `d230714`), inkl. des eigenen Fix-Branches `fix/tab-reinit-focus-burst`, den Upstream als #473 gesquasht und weitergeführt hat |
+| Merge-Strategie | Upstream-Stand als **Basis**, persönliche Änderungen darauf **neu anwenden** — seit 9.0.4 per `git merge origin/master` plus Wiederherstellen der eigenen Hunks |
+| Upstream-Referenz | Tags `v9.0.1`, `v9.0.2`, `v9.0.3`; `origin/master` für den Stand nach 9.0.3 |
+| Branch im Scripts-Repo | `9.0.4-persoenlich` (enthält zusätzlich einen Snapshot von `_build_940/`) |
 
 **Wichtig:** Der Ordner `9.0.1 Persönliche Verändert/` ist **kein** reines
 9.0.1 mehr – er enthält Reste eines fehlgeschlagenen 9.0.2/9.0.3-Merge-Versuchs
@@ -29,6 +31,29 @@ Bestimmen „was gehört mir?" immer gegen den sauberen Tag `v9.0.1` diffen.
 ---
 
 ## Changelog der persönlichen Änderungen
+
+### 9.0.4 (persönlich) — 2026-09-11
+- Upstream-`master` nach 9.0.3 vollständig gemerged (`b34ab99`, 26 Commits seit
+  `d230714`): #473 (Tab-Reinit/OOM — enthält den Squash des eigenen
+  `fix/tab-reinit-focus-burst`), #133/#438 (Tabs je Gruppe bzw. alle nicht
+  gruppierten Tabs), #481 (kein Auto-Suspend in App-Fenstern), #474
+  (Favicon-Repair-Backstop), Frozen-Tab-Handling, Debug-Log-Umstellung auf
+  IndexedDB, Drive-Backup-Retry bei transientem Fehler.
+- **Wichtig für künftige Merges:** Upstream hat die eigene Fix-Branch-Arbeit
+  übernommen und weiterentwickelt. Bei `tgs.js`, `gsUtils.js` und `gsTabQueue.js`
+  gilt daher der Upstream-Stand; die persönlichen Hunks wurden darauf neu
+  eingesetzt (nicht die alten eigenen Versionen übernommen).
+- Drive-Anmeldung bewusst wieder als **Implicit-Flow** (`response_type=token`,
+  `launchWebAuthFlow`) wie in 9.0.3 — Upstreams PKCE-Proxy (#476) ist *nicht*
+  übernommen, Upstreams übrige `gsBackup.js`-Änderungen schon.
+- `checkOauthSecrets` / `string-replace:oauthSecret` sind entfallen; Upstream hat
+  das Client-Secret server-seitig verlagert, sodass der Guard keinen Zweck mehr hat.
+- `src/CHANGELOG_USER.md` um einen 9.0.4-Abschnitt ergänzt, damit das
+  „What's new“-Modal die persönlichen Funktionen zeigt.
+- Arbeitskopie `9.0.4 Persönliche Verändert/` aus dem gemergten Stand neu gebaut
+  (Inhalt byte-identisch mit dem ZIP); alle persönlichen Änderungen im Bundle
+  nachgewiesen (Custom Times, Popup-Zeitanzeige, Favicon-Durchreichung,
+  History-Cleanup, ZeroRAM-Migration, eigene Icons, `Alt+Q/A/S/D`).
 
 ### 9.0.3 (persönlich) — 2026-08-19
 - Alle Änderungen aus 9.0.1 (persönlich) in Upstream-9.0.3 gemerged.
@@ -303,8 +328,9 @@ Der Grunt-Build liegt **nicht** im persönlichen Ordner, sondern im
 Upstream-Repo. Ablauf für einen sauberen Build des persönlichen Standes:
 
 1. Upstream klonen: `git clone https://github.com/gioxx/MarvellousSuspender.git`
-2. Persönliche Dateien über `src/` kopieren – **außer** `CHANGELOG.md` (dort
-   ist es ein Symlink auf die Root-`CHANGELOG.md`, den der Gruntfile selbst auflöst)
+2. Persönliche Dateien über `src/` kopieren – seit 9.0.4 gibt es keinen
+   `CHANGELOG.md`-Symlink mehr: die Nutzer-Changelog ist `src/CHANGELOG_USER.md`
+   und wird normal mitkopiert
 3. `npm install`
 4. `npm run generate-key` (erzeugt `key.pem`, wird für die .crx-Signatur gebraucht)
 5. `npm run build` → `build/zip/tms-<version>.zip` + `build/crx/tms-<version>.crx`
@@ -317,7 +343,20 @@ kopieren → Debug-Flags ausschalten → ZIP + signiertes CRX bauen → Temp lö
 
 Beim nächsten Merge also: Upstream neu klonen (oder `_build_upstream/`
 wiederverwenden), Schritt 2 wiederholen, bauen, Artefakte nach
-`9.0.3 Persönliche Verändert/build/` kopieren.
+`9.0.4 Persönliche Verändert/build/` kopieren. Sauberer als das Kopieren der
+persönlichen Dateien ist seit 9.0.4 der Weg über Git: im Worktree `_build_940/`
+`git merge origin/master` ausführen (bzw. den Branch `9.0.4-persoenlich`
+weiterführen) und die eigenen Hunks konfliktweise wieder einsetzen.
+
+**Achtung `key.pem` und CRX-Extension-ID:** `key.pem` ist gitignoriert und wurde
+in der Vergangenheit mehrfach neu erzeugt. Wird der Schlüssel zwischen zwei
+Builds ersetzt, bekommt die `.crx` eine **andere Extension-ID** und wird damit als
+*separate* Extension installiert — die registrierte OAuth-Redirect-URI
+(`https://<id>.chromiumapp.org/`) passt dann nicht mehr und Drive-Backup bricht.
+Für stabile Builds den Schlüssel sichern und wiederverwenden. Das `key`-Feld in
+`src/manifest.json` pinnt nur „Load unpacked“ auf die Store-ID
+`noogafoofpebimajpfpamcfhoaifemoa`; für CRX-Installationen zählt der
+Signaturschlüssel.
 
 ---
 

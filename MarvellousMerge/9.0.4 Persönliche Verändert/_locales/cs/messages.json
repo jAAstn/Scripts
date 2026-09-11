@@ -26,6 +26,12 @@
   "ext_cmd_unsuspend_tab_group_description": {
     "message": "Obnovit všechny karty ve skupině aktivní karty"
   },
+  "ext_cmd_suspend_ungrouped_tabs_description": {
+    "message": "Pozastavit všechny karty mimo skupiny v aktivním okně"
+  },
+  "ext_cmd_unsuspend_ungrouped_tabs_description": {
+    "message": "Obnovit všechny karty mimo skupiny v aktivním okně"
+  },
   "ext_cmd_soft_suspend_active_window_description": {
     "message": "Pozastavit všechny ostatní karty v aktivním okně"
   },
@@ -70,6 +76,12 @@
   },
   "js_context_unsuspend_tab_group": {
     "message": "Obnovit všechny karty v této skupině"
+  },
+  "js_context_suspend_ungrouped_tabs": {
+    "message": "Pozastavit všechny karty mimo skupiny"
+  },
+  "js_context_unsuspend_ungrouped_tabs": {
+    "message": "Obnovit všechny karty mimo skupiny"
   },
   "js_context_soft_suspend_other_tabs_in_window": {
     "message": "Pozastavit všechny ostatní karty v tomto okně"
@@ -364,6 +376,9 @@
   },
   "html_options_suspend_no_pinned": {
     "message": "Nikdy nepozastavovat připnuté karty"
+  },
+  "html_options_suspend_no_app_windows": {
+    "message": "Nikdy nepozastavovat karty otevřené v oknech aplikací"
   },
   "html_options_suspend_no_forms": {
     "message": "Nikdy nepozastavovat karty s neuloženými údaji ve formulářích"
@@ -867,6 +882,9 @@
   },
   "js_popup_pinned": {
     "message": "Karta byla připnuta"
+  },
+  "js_popup_app_window": {
+    "message": "Karta je otevřena v okně aplikace"
   },
   "js_popup_temp_whitelist": {
     "message": "Pozastavování karty pozastaveno."

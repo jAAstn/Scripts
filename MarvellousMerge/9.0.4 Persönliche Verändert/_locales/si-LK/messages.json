@@ -26,6 +26,12 @@
   "ext_cmd_unsuspend_tab_group_description": {
     "message": "සක්‍රිය ටැබයේ සමූහයේ ඇති සියලුම ටැබ් අත්හිටුවීම ඉවත් කරන්න"
   },
+  "ext_cmd_suspend_ungrouped_tabs_description": {
+    "message": "සක්‍රිය කවුළුවේ සමූහයකට අයත් නොවන සියලුම ටැබ් අත්හිටුවන්න"
+  },
+  "ext_cmd_unsuspend_ungrouped_tabs_description": {
+    "message": "සක්‍රිය කවුළුවේ සමූහයකට අයත් නොවන සියලුම ටැබ් අත්හිටුවීම ඉවත් කරන්න"
+  },
   "ext_cmd_soft_suspend_active_window_description": {
     "message": "සක්‍රිය කවුළුවේ අනෙකුත් සියලුම ටැබ් අත්හිටුවන්න"
   },
@@ -70,6 +76,12 @@
   },
   "js_context_unsuspend_tab_group": {
     "message": "මෙම සමූහයේ ඇති සියලුම ටැබ් අත්හිටුවීම ඉවත් කරන්න"
+  },
+  "js_context_suspend_ungrouped_tabs": {
+    "message": "සමූහයකට අයත් නොවන සියලුම ටැබ් අත්හිටුවන්න"
+  },
+  "js_context_unsuspend_ungrouped_tabs": {
+    "message": "සමූහයකට අයත් නොවන සියලුම ටැබ් අත්හිටුවීම ඉවත් කරන්න"
   },
   "js_context_soft_suspend_other_tabs_in_window": {
     "message": "මෙම කවුළුවේ අනෙකුත් සියලුම ටැබ් අත්හිටුවන්න"
@@ -364,6 +376,9 @@
   },
   "html_options_suspend_no_pinned": {
     "message": "ඇමුණූ පටිතින්න එපා"
+  },
+  "html_options_suspend_no_app_windows": {
+    "message": "යෙදුම් කවුළුවල විවෘත ටැබ් නවත්වන්න එපා"
   },
   "html_options_suspend_no_forms": {
     "message": "නොසුරකින ලද ආකෘති ආදාන අඩංගු ටැබ් කිසිවිටෙක අත්හිටුවන්න එපා"
@@ -867,6 +882,9 @@
   },
   "js_popup_pinned": {
     "message": "පටිත්ත අමුණා ඇත"
+  },
+  "js_popup_app_window": {
+    "message": "ටැබය යෙදුම් කවුළුවක විවෘතව ඇත"
   },
   "js_popup_temp_whitelist": {
     "message": "ටැබ් අත්හිටුවීම විරාම කරන ලදී."
