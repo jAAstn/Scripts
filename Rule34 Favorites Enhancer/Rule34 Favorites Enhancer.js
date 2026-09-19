@@ -2,7 +2,7 @@
 // @name         Rule34 Favorites Enhancer
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      4.19
+// @version      4.29
 // @description  Favoriten hervorheben, alle laden & sortieren (Score/Random) – direkt in der rule34.xxx-Galerie
 // @match        https://rule34.xxx/index.php?page=post&s=list*
 // @match        https://rule34.xxx/index.php?page=post&s=view&id=*
@@ -71,7 +71,21 @@
     undoButton: null,
     lastRemoved: null,
     favCountOnLastUpdate: void 0,
-    indexedDbImagesPromise: null
+    indexedDbImagesPromise: null,
+    // ── Feature-State (v4.29) ─────────────────────────────────────────────────
+    // newSinceLastScan wird von scan.js bei jedem abgeschlossenen Scan aus dem
+    // Cache-Vergleich befüllt (Diff-Modus in ui.js).
+    showOnlyNew: false,
+    newSinceLastScan: /* @__PURE__ */ new Set(),
+    // IDs, die beim letzten Scan neu hinzukamen
+    baseResults: null,
+    // unsortierte Basisliste für "Original"-Sortierung
+    autoScanInterval: "off",
+    // 'off' | '5min' | '15min' (localStorage: autoScan)
+    autoScanTimer: null,
+    // setInterval-Handle des Auto-Scans
+    newButton: null
+    // Diff-Modus-Toggle (4a)
   };
   function getIdFromUrl() {
     const url = window.location.href;
@@ -130,8 +144,10 @@
   }
 
   // src/storage.js
+  var dbPromise = null;
   function openDB() {
-    return new Promise((resolve, reject) => {
+    if (dbPromise) return dbPromise;
+    const current = new Promise((resolve, reject) => {
       const request = indexedDB.open(DB_NAME, 1);
       request.onupgradeneeded = (e) => {
         const db = e.target.result;
@@ -139,9 +155,21 @@
           db.createObjectStore(STORE_NAME);
         }
       };
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onversionchange = () => db.close();
+        db.onclose = () => {
+          if (dbPromise === current) dbPromise = null;
+        };
+        resolve(db);
+      };
+      request.onerror = () => {
+        if (dbPromise === current) dbPromise = null;
+        reject(request.error);
+      };
     });
+    dbPromise = current;
+    return current;
   }
   async function idbSet(key, val) {
     const db = await openDB();
@@ -162,6 +190,17 @@
       const request = store.get(key);
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
+    });
+  }
+  async function idbDelete(key) {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, "readwrite");
+      const store = tx.objectStore(STORE_NAME);
+      store.delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error || new Error("IndexedDB transaction failed"));
+      tx.onabort = () => reject(tx.error || new Error("IndexedDB transaction aborted"));
     });
   }
   async function loadAllImagesFromIndexedDB(callback) {
@@ -339,18 +378,33 @@
     this.lastRunAt = Date.now();
   };
   var pageRequestLimiter = new RateLimiter({ concurrency: 5, ratePerSecond: 1 });
-  async function getFavoritesCount(uid) {
-    try {
-      const resp = await fetch(`https://rule34.xxx/index.php?page=account&s=profile&id=${uid}`);
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const doc = new DOMParser().parseFromString(await resp.text(), "text/html");
-      const favLink = Array.from(doc.querySelectorAll("a")).find((a) => a.href.includes("page=favorites&s=view"));
-      if (!favLink || favLink.textContent === null) throw new Error("Favorites link not found");
-      return parseFavoriteCount(favLink.textContent);
-    } catch (e) {
-      console.error("Error fetching favorites count:", e);
-      return null;
+  var FAV_COUNT_TTL_MS = 5e3;
+  var favCountCache = { uid: null, value: null, at: 0 };
+  var favCountInFlight = null;
+  function getFavoritesCount(uid) {
+    const now = Date.now();
+    if (favCountCache.uid === uid && now - favCountCache.at < FAV_COUNT_TTL_MS) {
+      return Promise.resolve(favCountCache.value);
     }
+    if (favCountInFlight) return favCountInFlight;
+    favCountInFlight = (async () => {
+      try {
+        const resp = await fetch(`https://rule34.xxx/index.php?page=account&s=profile&id=${uid}`);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const doc = new DOMParser().parseFromString(await resp.text(), "text/html");
+        const favLink = Array.from(doc.querySelectorAll("a")).find((a) => a.href.includes("page=favorites&s=view"));
+        if (!favLink || favLink.textContent === null) throw new Error("Favorites link not found");
+        const count = parseFavoriteCount(favLink.textContent);
+        favCountCache = { uid, value: count, at: Date.now() };
+        return count;
+      } catch (e) {
+        console.error("Error fetching favorites count:", e);
+        return null;
+      } finally {
+        favCountInFlight = null;
+      }
+    })();
+    return favCountInFlight;
   }
   async function addFavorite(id) {
     try {
@@ -401,129 +455,50 @@
     const el = document.getElementById("progress");
     if (el) el.textContent = text;
   }
-  function createHeaderUI() {
-    const header = document.getElementById("header");
-    const navbar = document.getElementById("navbar");
-    if (!header || !navbar) return;
-    const inputContainer = document.createElement("div");
-    inputContainer.style.marginTop = "-50px";
-    inputContainer.style.marginLeft = "0px";
-    inputContainer.style.marginBottom = "-5px";
-    const sortContainer = document.createElement("div");
-    sortContainer.style.display = "inline-block";
-    sortContainer.style.marginRight = "10px";
-    sortContainer.style.marginLeft = "37%";
-    sortContainer.style.position = "sticky";
-    [{ label: "Score", value: "score" }, { label: "Random", value: "random" }].forEach((sort) => {
-      const btn = document.createElement("button");
-      btn.textContent = sort.label;
-      btn.style.marginLeft = "5px";
-      btn.style.padding = "5px 10px";
-      btn.style.backgroundColor = "#808080";
-      btn.style.color = "#fff";
-      btn.style.border = "1px solid rgb(204, 204, 204)";
-      btn.style.borderRadius = "3px";
-      btn.style.cursor = "pointer";
-      btn.style.fontSize = "30px";
-      btn.addEventListener("click", async () => {
-        if (!state.results || state.results.length === 0) {
-          const payload = await idbGet("allImagesPayload");
-          if (payload && payload.images) {
-            state.results = payload.images;
-            state.resultIds = new Set(state.results.map((result) => result.id));
-          }
-          if (!state.results || state.results.length === 0) {
-            alert("Keine Ergebnisse. Bitte zuerst \xFCber Search-Button laden.");
-            return;
-          }
-        }
-        if (sort.value === "score") {
-          state.results.sort((a, b) => (parseInt(b.score, 10) || 0) - (parseInt(a.score, 10) || 0));
-        } else {
-          state.results.sort(() => 0.5 - Math.random());
-        }
-        renderResultsToGalleryChunked(state.results);
-      });
-      sortContainer.appendChild(btn);
-    });
-    const searchBtn = document.createElement("button");
-    searchBtn.textContent = "Search";
-    searchBtn.style.color = "white";
-    searchBtn.style.backgroundColor = "#e26c5e";
-    searchBtn.style.marginRight = "10px";
-    searchBtn.style.padding = "5px 10px";
-    searchBtn.style.border = "1px solid #ccc";
-    searchBtn.style.borderRadius = "3px";
-    searchBtn.style.cursor = "pointer";
-    searchBtn.style.fontSize = "30px";
-    searchBtn.style.marginLeft = "-5px";
-    searchBtn.style.position = "sticky";
-    searchBtn.onmouseover = () => {
-      searchBtn.style.backgroundColor = "#c45a4b";
-    };
-    searchBtn.onmouseout = () => {
-      searchBtn.style.backgroundColor = "#e26c5e";
-    };
-    state.searchButton = searchBtn;
-    searchBtn.onclick = () => {
-      scan();
-    };
-    const retryBtn = document.createElement("button");
-    retryBtn.textContent = "Retry";
-    retryBtn.style.color = "white";
-    retryBtn.style.backgroundColor = "#d08a2c";
-    retryBtn.style.marginRight = "10px";
-    retryBtn.style.padding = "5px 10px";
-    retryBtn.style.border = "1px solid #ccc";
-    retryBtn.style.borderRadius = "3px";
-    retryBtn.style.cursor = "pointer";
-    retryBtn.style.fontSize = "30px";
-    retryBtn.style.display = "none";
-    retryBtn.onmouseover = () => {
-      retryBtn.style.backgroundColor = "#b5741f";
-    };
-    retryBtn.onmouseout = () => {
-      retryBtn.style.backgroundColor = "#d08a2c";
-    };
-    state.retryButton = retryBtn;
-    retryBtn.onclick = () => {
-      retryFailedPages();
-    };
-    const undoBtn = document.createElement("button");
-    undoBtn.textContent = "Undo";
-    undoBtn.style.color = "white";
-    undoBtn.style.backgroundColor = "#2e7d32";
-    undoBtn.style.marginRight = "10px";
-    undoBtn.style.padding = "5px 10px";
-    undoBtn.style.border = "1px solid #ccc";
-    undoBtn.style.borderRadius = "3px";
-    undoBtn.style.cursor = "pointer";
-    undoBtn.style.fontSize = "30px";
-    undoBtn.style.display = "none";
-    undoBtn.onmouseover = () => {
-      undoBtn.style.backgroundColor = "#1b5e20";
-    };
-    undoBtn.onmouseout = () => {
-      undoBtn.style.backgroundColor = "#2e7d32";
-    };
-    state.undoButton = undoBtn;
-    undoBtn.onclick = () => {
-      undoLastRemoved();
-    };
-    const progress = document.createElement("span");
-    progress.id = "progress";
-    progress.style.marginLeft = "0px";
-    progress.style.fontSize = "25px";
-    inputContainer.appendChild(sortContainer);
-    inputContainer.appendChild(searchBtn);
-    inputContainer.appendChild(retryBtn);
-    inputContainer.appendChild(undoBtn);
-    inputContainer.appendChild(progress);
-    header.insertBefore(inputContainer, navbar.nextSibling);
+  function getFilteredResults() {
+    let items = state.results || [];
+    if (state.showOnlyNew && state.newSinceLastScan.size > 0) {
+      items = items.filter((post) => state.newSinceLastScan.has(String(post.id)));
+    }
+    return items;
   }
+  function applyCurrentFiltersAndRender() {
+    renderResultsToGalleryChunked(getFilteredResults());
+  }
+  function createActionButton({ label, color = "#808080", hoverColor = null, marginRight = "10px", marginLeft = null, display = "inline-block" }) {
+    const btn = document.createElement("button");
+    btn.textContent = label;
+    btn.style.color = "white";
+    btn.style.backgroundColor = color;
+    if (marginRight !== null) btn.style.marginRight = marginRight;
+    if (marginLeft !== null) btn.style.marginLeft = marginLeft;
+    btn.style.padding = "5px 10px";
+    btn.style.border = "1px solid #ccc";
+    btn.style.borderRadius = "3px";
+    btn.style.cursor = "pointer";
+    btn.style.fontSize = "30px";
+    btn.style.display = display;
+    if (hoverColor) {
+      btn.onmouseover = () => {
+        btn.style.backgroundColor = hoverColor;
+      };
+      btn.onmouseout = () => {
+        btn.style.backgroundColor = color;
+      };
+    }
+    return btn;
+  }
+  function shuffleInPlace(arr) {
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+  }
+  var galleryObserver = null;
   function renderResultsToGalleryChunked(items = state.results, batchSize = 50) {
     const imageList = document.querySelector("#content > div.image-list");
     if (!imageList) return;
+    if (galleryObserver) galleryObserver.disconnect();
     imageList.innerHTML = "";
     let index = 0;
     let isRendering = false;
@@ -542,6 +517,8 @@
         outerSpan.style.alignSelf = "flex-start";
         outerSpan.style.display = "grid";
         outerSpan.style.gridTemplateRows = "auto 10px";
+        outerSpan.style.contentVisibility = "auto";
+        outerSpan.style.containIntrinsicSize = "auto 240px";
         const thumb = document.createElement("span");
         thumb.className = "thumb";
         const a = document.createElement("a");
@@ -569,6 +546,9 @@
             if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
             removeFromAdditionalQueue(post.id);
             addToRemovalQueue(post.id);
+            const idx = state.results.indexOf(post);
+            if (idx !== -1) state.results.splice(idx, 1);
+            state.resultIds.delete(post.id);
             outerSpan.remove();
             state.lastRemoved = post;
             if (state.undoButton) state.undoButton.style.display = "inline-block";
@@ -588,15 +568,182 @@
       imageList.insertBefore(fragment, sentinel);
       isRendering = false;
       if (index >= items.length) {
-        observer.disconnect();
+        galleryObserver.disconnect();
         sentinel.remove();
       }
     }
-    const observer = new IntersectionObserver((entries) => {
+    galleryObserver = new IntersectionObserver((entries) => {
       if (entries[0].isIntersecting && !isRendering) renderChunk();
     });
-    observer.observe(sentinel);
+    galleryObserver.observe(sentinel);
     renderChunk();
+  }
+  function createHeaderUI() {
+    const header = document.getElementById("header");
+    const navbar = document.getElementById("navbar");
+    if (!header || !navbar) return;
+    const inputContainer = document.createElement("div");
+    inputContainer.style.marginTop = "-50px";
+    inputContainer.style.marginLeft = "0px";
+    inputContainer.style.marginBottom = "-5px";
+    const sortContainer = document.createElement("div");
+    sortContainer.style.display = "inline-block";
+    sortContainer.style.marginRight = "10px";
+    sortContainer.style.marginLeft = "37%";
+    sortContainer.style.position = "sticky";
+    [{ label: "Original", value: "original" }, { label: "Score", value: "score" }, { label: "Random", value: "random" }].forEach((sort) => {
+      const btn = createActionButton({ label: sort.label, marginRight: null, marginLeft: "5px" });
+      btn.addEventListener("click", async () => {
+        if (!state.results || state.results.length === 0) {
+          const payload = await idbGet("allImagesPayload");
+          if (payload && payload.images) {
+            const removed = new Set(getRemovalQueue());
+            state.results = payload.images.filter((img) => img?.id && !removed.has(String(img.id)));
+            state.resultIds = new Set(state.results.map((result) => String(result.id)));
+            state.baseResults = [...state.results];
+          }
+          if (!state.results || state.results.length === 0) {
+            alert("Keine Ergebnisse. Bitte zuerst \xFCber Search-Button laden.");
+            return;
+          }
+        }
+        if (sort.value === "score") {
+          state.results.sort((a, b) => (parseInt(b.score, 10) || 0) - (parseInt(a.score, 10) || 0));
+        } else if (sort.value === "random") {
+          shuffleInPlace(state.results);
+        } else if (state.baseResults) {
+          state.results = [...state.baseResults];
+        }
+        applyCurrentFiltersAndRender();
+      });
+      sortContainer.appendChild(btn);
+    });
+    const searchBtn = createActionButton({ label: "Search", color: "#e26c5e", hoverColor: "#c45a4b", marginLeft: "-5px" });
+    state.searchButton = searchBtn;
+    searchBtn.onclick = () => {
+      scan();
+    };
+    const retryBtn = createActionButton({ label: "Retry", color: "#d08a2c", hoverColor: "#b5741f", display: "none" });
+    state.retryButton = retryBtn;
+    retryBtn.onclick = () => {
+      retryFailedPages();
+    };
+    const undoBtn = createActionButton({ label: "Undo", color: "#2e7d32", hoverColor: "#1b5e20", display: "none" });
+    state.undoButton = undoBtn;
+    undoBtn.onclick = () => {
+      undoLastRemoved();
+    };
+    const progress = document.createElement("span");
+    progress.id = "progress";
+    progress.style.marginLeft = "0px";
+    progress.style.fontSize = "25px";
+    const newBtn = createActionButton({ label: "New", color: "#6b5a8a", hoverColor: "#584873", marginRight: null, marginLeft: "8px", display: "none" });
+    state.newButton = newBtn;
+    newBtn.title = "Nur Favoriten anzeigen, die beim letzten Scan neu hinzukamen (Ein/Aus)";
+    newBtn.style.fontSize = "14px";
+    newBtn.style.padding = "2px 6px";
+    newBtn.style.verticalAlign = "middle";
+    newBtn.onclick = () => {
+      state.showOnlyNew = !state.showOnlyNew;
+      updateNewButtonState();
+      applyCurrentFiltersAndRender();
+    };
+    inputContainer.appendChild(sortContainer);
+    inputContainer.appendChild(searchBtn);
+    inputContainer.appendChild(retryBtn);
+    inputContainer.appendChild(undoBtn);
+    inputContainer.appendChild(progress);
+    inputContainer.appendChild(newBtn);
+    const secondRow = document.createElement("div");
+    secondRow.style.marginTop = "4px";
+    const exportBtn = createActionButton({ label: "Export", color: "#3f8a54", hoverColor: "#336e44", marginRight: null, marginLeft: "0", display: "inline-block" });
+    exportBtn.title = "Favoriten-Cache als JSON exportieren";
+    exportBtn.style.fontSize = "14px";
+    exportBtn.style.padding = "2px 6px";
+    exportBtn.onclick = async () => {
+      const payload = await idbGet("allImagesPayload");
+      if (!payload || !payload.images || !payload.images.length) {
+        alert("Cache ist leer \u2013 nichts zu exportieren.");
+        return;
+      }
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `r34-favorites-${payload.userId || "export"}-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5e3);
+    };
+    const importBtn = createActionButton({ label: "Import", color: "#3f8a54", hoverColor: "#336e44", marginRight: null, marginLeft: "6px", display: "inline-block" });
+    importBtn.title = "Favoriten-Cache aus einer Export-Datei importieren (ersetzt den Cache)";
+    importBtn.style.fontSize = "14px";
+    importBtn.style.padding = "2px 6px";
+    importBtn.onclick = () => {
+      const input = document.createElement("input");
+      input.type = "file";
+      input.accept = "application/json,.json";
+      input.onchange = async () => {
+        const file = input.files && input.files[0];
+        if (!file) return;
+        try {
+          const data = JSON.parse(await file.text());
+          const images = Array.isArray(data) ? data : data.images;
+          if (!Array.isArray(images) || !images.length || !images.every((img) => img && img.id)) {
+            alert("Ung\xFCltige Datei: erwartet wird ein Export mit einem nicht-leeren images-Array.");
+            return;
+          }
+          if (!confirm(`${images.length} Favoriten importieren? Der bestehende Cache wird ersetzt.`)) return;
+          const payload = {
+            version: CACHE_VERSION,
+            userId: data.userId || state.userId,
+            updatedAt: Date.now(),
+            images
+          };
+          await idbSet("allImagesPayload", payload);
+          state.indexedDbImagesPromise = null;
+          const normalized = images.filter((img) => img && img.id);
+          state.loadedImages = normalized;
+          state.allImages = normalized;
+          state.allImageIds = new Set(normalized.map((img) => String(img.id)));
+          state.results = normalized.map((img) => ({ ...img, id: String(img.id) }));
+          state.resultIds = new Set(state.results.map((p) => p.id));
+          state.baseResults = [...state.results];
+          const removalSet2 = new Set(getRemovalQueue());
+          const stored = parseStoredJson(localStorage.getItem("prevFavCount"), null);
+          state.actualFavCount = Number.isFinite(stored) ? stored : normalized.length;
+          state.needScan = false;
+          state.fullScan = false;
+          localStorage.setItem("prevFavCount", JSON.stringify(state.actualFavCount));
+          if (state.userId) localStorage.setItem("userId", JSON.stringify(state.userId));
+          state.results = state.results.filter((p) => !removalSet2.has(p.id));
+          state.baseResults = state.baseResults.filter((p) => !removalSet2.has(p.id));
+          state.resultIds = new Set(state.results.map((p) => p.id));
+          displayScanStatus(`imported ${normalized.length} favorites`);
+          updateNewButtonState();
+          refreshCacheInfo();
+          applyCurrentFiltersAndRender();
+        } catch (e) {
+          alert("Import fehlgeschlagen: " + (e?.message || e));
+        }
+      };
+      input.click();
+    };
+    const cacheInfoBtn = createActionButton({ label: "\u24D8 Cache", color: "#666", hoverColor: "#555", marginRight: null, marginLeft: "12px", display: "inline-block" });
+    cacheInfoBtn.title = "Cache-Status anzeigen";
+    cacheInfoBtn.style.fontSize = "14px";
+    cacheInfoBtn.style.padding = "2px 6px";
+    cacheInfoBtn.onclick = () => {
+      toggleCachePanel();
+    };
+    secondRow.appendChild(exportBtn);
+    secondRow.appendChild(importBtn);
+    secondRow.appendChild(cacheInfoBtn);
+    inputContainer.appendChild(secondRow);
+    const cachePanel = document.createElement("div");
+    cachePanel.id = "r34-cache-panel";
+    cachePanel.style.cssText = "display:none;margin-top:4px;padding:6px 10px;border:1px solid #888;border-radius:4px;font-size:14px;background:rgba(128,128,128,.12);max-width:640px";
+    inputContainer.appendChild(cachePanel);
+    header.insertBefore(inputContainer, navbar.nextSibling);
   }
   async function undoLastRemoved() {
     const post = state.lastRemoved;
@@ -612,8 +759,96 @@
     if (!state.resultIds.has(post.id)) {
       state.resultIds.add(post.id);
       state.results.unshift(post);
+      if (state.baseResults) state.baseResults.unshift(post);
     }
-    renderResultsToGalleryChunked(state.results);
+    applyCurrentFiltersAndRender();
+  }
+  function toggleCachePanel() {
+    const panel = document.getElementById("r34-cache-panel");
+    if (!panel) return;
+    const visible = panel.style.display !== "none";
+    panel.style.display = visible ? "none" : "block";
+    if (!visible) buildCachePanelContent(panel);
+  }
+  async function buildCachePanelContent(panel) {
+    panel.textContent = "Lade Cache-Info\u2026";
+    let payload = null;
+    try {
+      payload = await idbGet("allImagesPayload");
+    } catch {
+    }
+    panel.textContent = "";
+    const lines = document.createElement("div");
+    const count = payload?.images?.length ?? 0;
+    const updated = payload?.updatedAt ? new Date(payload.updatedAt).toLocaleString() : "nie";
+    const line1 = document.createElement("div");
+    line1.textContent = `Cache: ${count} Bilder \xB7 letzter Scan: ${updated}`;
+    lines.appendChild(line1);
+    const line2 = document.createElement("div");
+    line2.style.marginTop = "4px";
+    const label = document.createElement("span");
+    label.textContent = "Auto-Scan: ";
+    line2.appendChild(label);
+    const sel = document.createElement("select");
+    sel.style.cssText = "font-size:14px;vertical-align:middle";
+    [["off", "Aus"], ["5min", "Alle 5 Minuten"], ["15min", "Alle 15 Minuten"]].forEach(([v, text]) => {
+      const opt = document.createElement("option");
+      opt.value = v;
+      opt.textContent = text;
+      sel.appendChild(opt);
+    });
+    sel.value = state.autoScanInterval || "off";
+    sel.onchange = () => {
+      state.autoScanInterval = sel.value;
+      localStorage.setItem("autoScan", sel.value);
+      applyAutoScanSetting();
+    };
+    line2.appendChild(sel);
+    lines.appendChild(line2);
+    const line3 = document.createElement("div");
+    line3.style.marginTop = "6px";
+    const mkSmall = (labelText, title, onClick) => {
+      const b = document.createElement("button");
+      b.textContent = labelText;
+      b.title = title;
+      b.style.cssText = "font-size:13px;padding:2px 8px;margin-right:6px;cursor:pointer";
+      b.onclick = onClick;
+      return b;
+    };
+    line3.appendChild(mkSmall("Cache neu scannen", "Erzwingt einen Voll-Scan (Search)", () => {
+      state.needScan = true;
+      state.fullScan = true;
+      scan();
+    }));
+    line3.appendChild(mkSmall("Cache l\xF6schen", "Leert den Favoriten-Cache und l\xE4dt die Seite neu", async () => {
+      if (!confirm("Cache wirklich l\xF6schen? Alle gespeicherten Favoriten-Daten gehen verloren.")) return;
+      try {
+        await idbDelete("allImagesPayload");
+      } catch (e) {
+        console.error("Cache l\xF6schen fehlgeschlagen:", e);
+      }
+      ["prevFavCount", "userId", "fromBack", "removalQueue", "additionalQueue"].forEach((k) => localStorage.removeItem(k));
+      state.indexedDbImagesPromise = null;
+      location.reload();
+    }));
+    lines.appendChild(line3);
+    panel.appendChild(lines);
+  }
+  function refreshCacheInfo() {
+    const panel = document.getElementById("r34-cache-panel");
+    if (panel && panel.style.display !== "none") buildCachePanelContent(panel);
+  }
+  function updateNewButtonState() {
+    const btn = state.newButton;
+    if (!btn) return;
+    const count = state.newSinceLastScan.size;
+    if (count === 0 && !state.showOnlyNew) {
+      btn.style.display = "none";
+      return;
+    }
+    btn.style.display = "inline-block";
+    btn.textContent = state.showOnlyNew ? `New (${count}) \u2715` : `New (${count})`;
+    btn.style.backgroundColor = state.showOnlyNew ? "#4a3d63" : "#6b5a8a";
   }
 
   // src/highlight.js
@@ -629,6 +864,11 @@
     img.style.boxShadow = STYLE_BOXSHADOW;
     img.style.opacity = "0.3";
     processedImgs.add(img);
+  }
+  function unmarkImage(img) {
+    img.style.boxShadow = "";
+    img.style.opacity = "";
+    processedImgs.delete(img);
   }
   function shouldHighlight(imgId) {
     return additionalSet.has(imgId) || idSet.has(imgId) && !removalSet.has(imgId);
@@ -648,13 +888,25 @@
     const img = el?.querySelector("img");
     if (img) markImage(img);
   }
+  function removeImageHighlightById(id) {
+    const el = document.getElementById(`s${id}`) || document.getElementById(`p${id}`);
+    const img = el?.querySelector("img");
+    if (img) unmarkImage(img);
+  }
   function syncAdditionalSet() {
     additionalSet = new Set(getAdditionalQueue());
   }
   function handleUserReturn() {
     if (!cachesReady) return;
+    const prevRemovalSet = removalSet;
     syncAdditionalSet();
+    removalSet = new Set(getRemovalQueue());
     additionalSet.forEach((id) => addImageBorderById(id));
+    if (prevRemovalSet) {
+      removalSet.forEach((id) => {
+        if (!prevRemovalSet.has(id)) removeImageHighlightById(id);
+      });
+    }
   }
   function observeNewThumbs() {
     const container = document.querySelector("#content > div.image-list") || document.body;
@@ -674,8 +926,15 @@
     mo.observe(container, { childList: true, subtree: true });
     return mo;
   }
-  function highlightFavs() {
-    if (typeof unsafeWindow.addFav !== "function") return;
+  var ADD_FAV_HOOK_MAX_RETRIES = 20;
+  var ADD_FAV_HOOK_RETRY_MS = 500;
+  function hookAddFav(attempt = 0) {
+    if (typeof unsafeWindow.addFav !== "function") {
+      if (attempt < ADD_FAV_HOOK_MAX_RETRIES) {
+        setTimeout(() => hookAddFav(attempt + 1), ADD_FAV_HOOK_RETRY_MS);
+      }
+      return;
+    }
     const orig = unsafeWindow.addFav;
     unsafeWindow.addFav = function(postId) {
       const cleanId = String(postId).replace(/[^0-9]/g, "");
@@ -686,6 +945,9 @@
       orig.apply(this, arguments);
       if (state.borderFavs && cleanId) addImageBorderById(cleanId);
     };
+  }
+  function highlightFavs() {
+    hookAddFav();
     const saved = localStorage.getItem("borderFavs");
     state.borderFavs = parseStoredJson(saved, true) === true;
     if (!state.borderFavs) return;
@@ -710,49 +972,33 @@
     } else {
       doc.querySelectorAll("script").forEach((script) => {
         if (!script.textContent.includes("score:")) return;
-        const re = /posts\[(\d+)\]\s*=\s*{[\s\S]*?score:\s*['"](\d+)['"]/g;
+        const re = /posts\[(\d+)\]\s*=\s*{[\s\S]*?score:\s*['"](-?\d+)['"]/g;
         let m;
         while ((m = re.exec(script.textContent)) !== null) postScores.set(m[1], m[2]);
       });
       state.images = doc.querySelectorAll(".thumb img[src]");
     }
     state.images.forEach((image) => {
+      const imageId = getImageId(image);
+      if (!imageId) return;
       if (!loadedImgs) {
         if (pageNumber !== null) image.__r34Page = pageNumber;
-        const imgId = getImageId(image);
-        if (!imgId) return;
-        image.score = postScores.get(imgId) || null;
-        if (!state.allImageIds.has(imgId)) {
-          state.allImageIds.add(imgId);
+        image.score = postScores.get(imageId) || null;
+        if (!state.allImageIds.has(imageId)) {
+          state.allImageIds.add(imageId);
           state.allImages.push(image);
         }
       }
-      const imageId = getImageId(image);
-      if (!imageId) return;
-      if (loadedImgs) {
-        const post = {
-          link: image.link || `index.php?page=post&s=view&id=${imageId}`,
-          src: image.src,
-          id: imageId,
-          score: image.score,
-          page: pageNumber
-        };
-        if (!state.resultIds.has(post.id)) {
-          state.resultIds.add(post.id);
-          state.results.push(post);
-        }
-      } else {
-        const post = {
-          link: `index.php?page=post&s=view&id=${imageId}`,
-          src: image.src,
-          id: imageId,
-          score: image.score,
-          page: pageNumber
-        };
-        if (!state.resultIds.has(post.id)) {
-          state.resultIds.add(post.id);
-          state.results.push(post);
-        }
+      const post = {
+        link: loadedImgs && image.link || `index.php?page=post&s=view&id=${imageId}`,
+        src: image.src,
+        id: imageId,
+        score: image.score,
+        page: pageNumber
+      };
+      if (!state.resultIds.has(post.id)) {
+        state.resultIds.add(post.id);
+        state.results.push(post);
       }
     });
     if (!loadedImgs && state.images.length) {
@@ -794,27 +1040,29 @@
     const failedPages = [...state.failedScanPages];
     if (failedPages.length === 0) return;
     setScanInProgress(true);
-    displayScanStatus(`retrying ${failedPages.length} page(s)...`);
-    let done = 0;
-    for (const page of failedPages) {
-      try {
-        const doc = await fetchFavoritesPage(page);
-        if (!doc) {
-          markScanIncomplete(page);
-        } else {
-          extractImagesAndTags(doc, void 0, page);
-          state.failedScanPages.delete(page);
+    try {
+      let done = 0;
+      for (const page of failedPages) {
+        try {
+          const doc = await fetchFavoritesPage(page);
+          if (!doc) {
+            markScanIncomplete(page);
+          } else {
+            extractImagesAndTags(doc, void 0, page);
+            state.failedScanPages.delete(page);
+          }
+        } catch (err) {
+          markScanIncomplete(page, err);
         }
-      } catch (err) {
-        markScanIncomplete(page, err);
+        done++;
+        displayScanStatus(`retrying: ${done} / ${failedPages.length}`);
       }
-      done++;
-      displayScanStatus(`retrying: ${done} / ${failedPages.length}`);
+      state.scanIncomplete = state.failedScanPages.size > 0;
+      sortScanResultsByPage();
+      await finishScanAndDisplay();
+    } finally {
+      setScanInProgress(false);
     }
-    state.scanIncomplete = state.failedScanPages.size > 0;
-    sortScanResultsByPage();
-    await finishScanAndDisplay();
-    setScanInProgress(false);
   }
   async function scan() {
     if (state.scanInProgress) return;
@@ -910,6 +1158,12 @@
   async function finishScanAndDisplay() {
     if (state.needScan && !state.scanIncomplete) {
       try {
+        if (state.appendLoadedSave) {
+          state.newSinceLastScan = new Set(state.allImages.map((img) => String(getImageId(img))).filter(Boolean));
+        } else {
+          const oldIds = new Set((state.loadedImages || []).map((img) => String(img.id)));
+          state.newSinceLastScan = new Set(state.results.map((p) => String(p.id)).filter((id) => !oldIds.has(id)));
+        }
         await saveAllImagesToIndexedDB();
         localStorage.setItem("prevFavCount", JSON.stringify(state.actualFavCount));
         localStorage.setItem("userId", JSON.stringify(state.userId));
@@ -922,34 +1176,74 @@
       displayScanStatus(`scan incomplete (${state.failedScanPages.size} page(s) failed)`);
     }
     updateRetryButtonVisibility();
-    renderResultsToGalleryChunked(state.results);
+    state.baseResults = [...state.results];
+    updateNewButtonState();
+    refreshCacheInfo();
+    applyCurrentFiltersAndRender();
   }
   async function fastCheckForScanIsNeeded() {
     const savedUserId = loadSavedUserId();
     if (!savedUserId) return false;
-    if (getIdFromUrl() !== savedUserId) {
+    if (String(getIdFromUrl()) !== String(savedUserId)) {
       return document.getElementById("progress")?.textContent !== "new user";
     }
-    return getFavoritesCount(state.userId).then((favCount) => {
-      if (!Number.isFinite(favCount)) return false;
-      const haveNew = favCount !== state.favCountOnLastUpdate;
-      if (haveNew && Number.isFinite(state.favCountOnLastUpdate)) {
-        state.favCountOnLastUpdate = favCount;
-        return true;
-      }
-      return false;
-    });
+    const favCount = await getFavoritesCount(state.userId);
+    if (!Number.isFinite(favCount)) return false;
+    const haveNew = favCount !== state.favCountOnLastUpdate;
+    if (haveNew && Number.isFinite(state.favCountOnLastUpdate)) {
+      state.favCountOnLastUpdate = favCount;
+      return true;
+    }
+    return false;
   }
+  var VISIBILITY_CHECK_MIN_INTERVAL_MS = 12e3;
+  var lastVisibilityCheckAt = 0;
+  var visibilityCheckInFlight = null;
   function switchedToFavPage() {
-    fastCheckForScanIsNeeded().then((result) => {
+    const now = Date.now();
+    if (visibilityCheckInFlight) return;
+    if (now - lastVisibilityCheckAt < VISIBILITY_CHECK_MIN_INTERVAL_MS) return;
+    lastVisibilityCheckAt = now;
+    visibilityCheckInFlight = fastCheckForScanIsNeeded().then((result) => {
       if (result) location.reload();
+    }).catch((err) => console.error("Visibility-Check fehlgeschlagen:", err)).finally(() => {
+      visibilityCheckInFlight = null;
     });
   }
   function visibilityChangeHandler() {
     if (document.visibilityState === "visible") switchedToFavPage();
   }
+  var AUTO_SCAN_INTERVALS = { "5min": 5 * 60 * 1e3, "15min": 15 * 60 * 1e3 };
+  async function autoScanCheck() {
+    if (document.visibilityState !== "visible") return;
+    if (state.scanInProgress) return;
+    try {
+      const hasNew = await fastCheckForScanIsNeeded();
+      if (hasNew && !state.scanInProgress) {
+        state.needScan = true;
+        state.fullScan = false;
+        await searchNewPages();
+      }
+    } catch (err) {
+      console.error("Auto-Scan fehlgeschlagen:", err);
+    }
+  }
+  function applyAutoScanSetting() {
+    if (state.autoScanTimer) {
+      clearInterval(state.autoScanTimer);
+      state.autoScanTimer = null;
+    }
+    const ms = AUTO_SCAN_INTERVALS[state.autoScanInterval];
+    if (ms) state.autoScanTimer = setInterval(autoScanCheck, ms);
+  }
+  function initAutoScan() {
+    const saved = localStorage.getItem("autoScan");
+    state.autoScanInterval = saved && AUTO_SCAN_INTERVALS[saved.replace(/"/g, "")] ? saved.replace(/"/g, "") : "off";
+    applyAutoScanSetting();
+  }
   async function init() {
     createHeaderUI();
+    initAutoScan();
     document.addEventListener("click", function(e) {
       const target = e.target.closest("a");
       if (target?.getAttribute("onclick")?.includes("favorites&s=delete")) {
@@ -995,11 +1289,13 @@
             }
             if (loadedFirstId !== actualFirstId && !state.fromBack || favoritesCount !== state.prevFavCount) {
               displayScanStatus("scanned (new)");
+              refreshCacheInfo();
             } else {
               state.needScan = false;
               state.allImages = state.loadedImages;
               state.allImageIds = new Set(state.loadedImages.map((img) => img.id));
               displayScanStatus("scanned");
+              refreshCacheInfo();
             }
           } else {
             displayScanStatus("need scan");

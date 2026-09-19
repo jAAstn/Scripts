@@ -5,8 +5,15 @@ import {
 } from './core.js';
 
 // ── IndexedDB Wrapper ───────────────────────────────────────────────────────
+// Eine offene Connection wird gecacht statt bei jedem idbGet/idbSet neu
+// geöffnet (vorher: new Connection pro Transaction). Bei Fehler/Close wird
+// der Cache verworfen – der Identity-Check verhindert, dass eine alte,
+// sterbende Connection eine frisch gecachte wegwirft.
+let dbPromise = null;
+
 export function openDB() {
-  return new Promise((resolve, reject) => {
+  if (dbPromise) return dbPromise;
+  const current = new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, 1);
     request.onupgradeneeded = (e) => {
       const db = e.target.result;
@@ -14,10 +21,21 @@ export function openDB() {
         db.createObjectStore(STORE_NAME);
       }
     };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => db.close(); // löst onclose → Cache-Reset aus
+      db.onclose = () => { if (dbPromise === current) dbPromise = null; };
+      resolve(db);
+    };
+    request.onerror = () => {
+      if (dbPromise === current) dbPromise = null;
+      reject(request.error);
+    };
   });
+  dbPromise = current;
+  return current;
 }
+
 export async function idbSet(key, val) {
   const db = await openDB();
   return new Promise((resolve, reject) => {
@@ -37,6 +55,17 @@ export async function idbGet(key) {
     const request = store.get(key);
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
+  });
+}
+export async function idbDelete(key) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    const store = tx.objectStore(STORE_NAME);
+    store.delete(key);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error || new Error('IndexedDB transaction failed'));
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
   });
 }
 export async function loadAllImagesFromIndexedDB(callback) {

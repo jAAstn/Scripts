@@ -53,6 +53,15 @@ export const state = {
   lastRemoved: null,
   favCountOnLastUpdate: undefined,
   indexedDbImagesPromise: null,
+  // ── Feature-State (v4.29) ─────────────────────────────────────────────────
+  // newSinceLastScan wird von scan.js bei jedem abgeschlossenen Scan aus dem
+  // Cache-Vergleich befüllt (Diff-Modus in ui.js).
+  showOnlyNew: false,
+  newSinceLastScan: new Set(), // IDs, die beim letzten Scan neu hinzukamen
+  baseResults: null,           // unsortierte Basisliste für "Original"-Sortierung
+  autoScanInterval: 'off',     // 'off' | '5min' | '15min' (localStorage: autoScan)
+  autoScanTimer: null,         // setInterval-Handle des Auto-Scans
+  newButton: null,             // Diff-Modus-Toggle (4a)
 };
 
 // ── Pure Helfer ─────────────────────────────────────────────────────────────

@@ -28,7 +28,184 @@
 
 ---
 
-## v4.19 – ESLint eingeführt + Lint-Fixes
+## v4.29 – Tag-Filter komplett entfernt
+
+**Entscheidung (Feedback):** Das Tag-Filter-Feature (Suchleiste + Autocomplete)
+verursachte wiederholt Probleme (Awesomplete-Crash, Performance, inkorrekte
+Erkennung) und wird deshalb komplett zurückgenommen.
+
+**Entfernt:**
+- **Suchleiste** – das Tag-Filter-Eingabefeld ist komplett aus dem Header raus
+  (inkl. Awesomplete-Integration, Enter/Esc-Logik, Vorschlagslisten-Aufbau).
+- **Tags im Cache** – `saveAllImagesToIndexedDB` speichert wieder nur
+  `id, link, score, src` (wie vor v4.22). Vorhandene `tags`-Felder im bestehenden
+  Cache sind harmlos und verschwinden beim nächsten Scan automatisch.
+- **Tag-Extraktion** – `scan.js` liest keine Thumbnails-Titel mehr aus.
+- State aufgeräumt (`tagFilter` raus), `refreshTagSuggestions`/`collectKnownTags`/
+  `initTagCompleter` gelöscht (– 4 KB Bundle).
+
+**Geblieben (unverändert):**
+- Sortierung (Original/Score/Random), Scan + Retry, Undo, Diff-Modus („New“),
+  **Export/Import** (lädt direkt, ohne Neu-Scan), **Cache-Panel** mit
+  Cache-Info/Auto-Scan/neu scannen/löschen, Tab-Wechsel-Check.
+
+---
+
+## v4.27 – Page-Load-Hang behoben (lazy Tag-Suggest-Liste)
+
+**Problem (Feedback):** Kurz nach dem Laden der Favoriten-Seite hing die Seite
+kurz – neu seit v4.23/4.25, auffällig bei großen Caches.
+
+**Ursache:** `refreshTagSuggestions()` baute die komplette Tag-Vorschlagsliste
+synchron beim Seitenladen auf: Aggregation über den gesamten Cache (jeden Post,
+jeden Tag in eine Map) plus Sortierung mit `localeCompare` (ICU-Kollation –
+sehr teuer bei tausenden Tags). Bei großen Favoriten-Listen blockierte das
+den Main-Thread für spürbare Zeit direkt nach dem Laden.
+
+**Fixes:**
+- **Lazy-Aufbau:** Die Tag-Liste wird erst beim **Fokus** aufs Filter-Feld
+  gebaut (`tagListDirty`-Flag + focus-Listener) – der Seitenladen selbst baut
+  nichts mehr. Nach Scan/Import wird nur das Dirty-Flag gesetzt; tippt der
+  Nutzer gerade im Feld, wird sofort aktualisiert.
+- **Günstigere Aggregation:** nur `state.results` (vorher results + loadedImages
+  = doppelte Arbeit) und Sortierung ohne `localeCompare` (einfacher String-
+  Vergleich), Häufigkeit vor Alphabet bleibt.
+- **Awesomplete `sort: false` → No-op-Comparator `(a, b) => 0`** – robuster
+  gegen interne `Array.sort(this.sort)`-Aufrufe, unsere Reihenfolge bleibt
+  (stabile Sortierung) erhalten.
+- Awesomplete startet mit leerer Liste; `refreshTagSuggestions` ist jetzt O(1).
+
+---
+
+## v4.26 – Tag-Filter filtert erst auf Enter
+
+**Änderung (Feedback):** Das Tag-Filter-Feld startete bei jeder Schreibpause
+(300ms-Debounce) automatisch eine Filterung – mitten im Tipken eines Tags
+wurde also schon gesucht und die Galerie neu gerendert.
+
+- Filter wird jetzt **nur bei Enter** ausgelöst (nicht mehr beim Tippen).
+- Ist ein **Awesomplete-Vorschlag markiert** (Pfeiltasten-Navigation), übernimmt
+  Enter zuerst den Vorschlag ins Feld – erst das nächste Enter filtert
+  (`tagCompleter.selected`-Check).
+- **Escape** leert das Feld und zeigt wieder alle Favoriten.
+- Platzhalter/Hinweistext angepasst: „Tags filtern… (Enter)“.
+- Kein Debounce-Timer mehr – weniger Render-Vorgänge bei großen Listen.
+
+---
+
+## v4.25 – Awesomplete-Crash behoben + Tags im Renderer erhalten
+
+**Fix 1 – Awesomplete-Init crashte (`insertBefore` auf null):**
+- `initTagCompleter()` lief im `createHeaderUI`, **bevor** das Filter-Input ins
+  DOM eingehängt war – Awesompletes `create(around: input)` braucht aber
+  `input.parentNode` und crashte mit `Cannot read properties of null`.
+- Jetzt wird der Init **nach** `header.insertBefore(inputContainer, …)` ausgeführt.
+- Zusätzlich: begrenzter Retry (20 × 500ms), falls rule34 die Bibliothek erst
+  nach unserem Userscript lädt (gleiche Strategie wie beim addFav-Hook), und
+  `sort: false`, damit die Häufigkeits-Sortierung der Vorschläge erhalten bleibt.
+
+**Fix 2 – Tags gingen bei jedem Re-Render verloren (title="Score: 92"):**
+- Unser Chunked-Renderer setzte beim Re-Render (Original/Score/Random/Search)
+  `img.title = "Score: X"` statt der Tags.
+- Jetzt werden `img.title` **und** `img.alt` auf die gecachten Tags des Posts
+  gesetzt (`tags.join(' ')`, Fallback `image_thumb`). Damit bleiben die Tags im
+  Tooltip/Filter auch nach Sortieren und Neu-Scannen erhalten.
+
+---
+
+## v4.23 – Import-Fix, Awesomplete-Tag-Filter, Batch-Remove & Progress-Bar entfernt
+
+**Ziel:** Drei Rückmeldungen aus der Praxis umsetzen – Import soll ohne erneuten
+Scan funktionieren, Tag-Filter soll die rule34-eigene Autocomplete-Lib nutzen,
+Batch-Remove und Progress-Bar werden nicht gebraucht und fliegen raus.
+
+**Fix 1 – Import lädt direkt (kein Search mehr nötig):**
+- Nach erfolgreichem Import werden die Bilder **direkt in den State geladen und
+  gerendert** (`state.allImages`/`results`/`loadedImages`), `needScan=false` und
+  `prevFavCount`/`userId` werden gesetzt. Der Cache ist damit sofort benutzbar –
+  kein „bitte Search drücken“, kein erneutes Laden.
+- Entfernte Posts (aus der removalQueue) werden dabei nicht angezeigt.
+
+**Fix 2 – Tag-Filter mit Awesomplete-Autocomplete:**
+- Das Filter-Input nutzt jetzt **awesomplete.min.js** (die Autocomplete-Bibliothek,
+  die rule34 selbst für die Tag-Suche lädt) via `unsafeWindow.Awesomplete`.
+- Vorschläge kommen aus allen bekannten Tags (Cache + Ergebnisse), **nach
+  Häufigkeit sortiert**, und werden nach jedem Scan/Cache-Load aktualisiert.
+- Multi-Tag-fähig: nur das letzte Token wird vervollständigt, der Vorschlag wird
+  angehängt statt das Feld zu ersetzen. Läuft ohne die Lib als normales Textfeld.
+- Tag-Extraktion nutzt jetzt `title` **oder** `alt` (je nach Theme) – erkennt
+  deutlich mehr Tags als vorher.
+
+**Entfernt:**
+- **Batch-Remove** (Select-Modus, Checkboxen, `removeSelectedPosts()`) – komplett raus.
+- **Progress-Bar** (Balken + Umschalter) – der Text-Status bleibt wie in v4.21.
+
+**Betroffen:** `ui.js` (Awesomplete, Import-Fix, -Batch-Remove, -Progress-Bar),
+`scan.js` (alt-Fallback bei Tag-Extraktion, `refreshTagSuggestions()` nach Scan),
+`core.js` (State aufgeräumt), `tools/check-imports.mjs`, `tools/smoke-test.js`.
+
+---
+
+## v4.22 – Tag-Filter, Batch-Remove, Export/Import, Diff-Modus, Progress-Bar, Auto-Scan, Cache-Panel
+
+**Ziel:** Sechs neue Features (1a–5a) + zwei eigene (1b/2b), alle opt-in bzw.
+nicht-invasiv in die bestehende Header-UI integriert.
+
+**1a – Tag-basierte Filterung:**
+- `scan.js` extrahiert beim Favoriten-Scan die Tags aus dem `title`-Attribut
+  der Thumbnails (`getTagsFromImg`, Leerzeichen-separiert, `image_thumb` wird
+  gefiltert) und hängt sie als `tags`-Array an Post + Cache-Eintrag.
+- Neues `<input>` im Header filtert `state.results` live (300ms Debounce),
+  UND-Logik über Leerzeichen/Komma, Substring-Match (`girl` matcht `1girl`).
+- Filter läuft über `getFilteredResults()` (ui.js) – kombinierbar mit Diff-Modus.
+- Alte Caches ohne `tags` funktionieren weiter (Fallback `[]`).
+
+**2a – Batch-Remove:**
+- „Select“-Button togglet Checkboxen an allen Posts; Bildklick togglet dann
+  die Auswahl statt zur Post-Seite zu navigieren.
+- „Remove (n)“ entfernt alle Ausgewählten sequentiell per fetch (Server-schonend),
+  mit Fortschritt über die Progress-Anzeige und Fehlerzählung.
+- Entfernte Posts verschwinden aus `results`/`baseResults`/Cache-Queues.
+
+**3a – Export / Import:**
+- „Export“ lädt den IndexedDB-Cache als JSON-Datei herunter
+  (`r34-favorites-{userId}-{datum}.json`).
+- „Import“ liest eine solche Datei, validiert sie (nicht-leeres `images`-Array
+  mit `id`), ersetzt den Cache und erzwingt einen Neu-Scan.
+
+**4a – Diff-Modus („Nur neue Favoriten“):**
+- `finishScanAndDisplay()` berechnet vor dem Cache-Update das Set
+  `newSinceLastScan` (Voll-Scan: Diff zum alten Cache; Incremental: frische Seiten).
+- „New (n)“-Button (nur sichtbar wenn n > 0) togglet die Anzeige.
+
+**5a – Progress-Bar / Text-Umschalter:**
+- Scan-Fortschritt standardmäßig als Balken (180px, neben dem Status-Text);
+  „Text“-Button wechselt zur alten Textanzeige. Einstellung in
+  `localStorage: progressStyle` persistiert.
+
+**1b – Auto-Scan (zeitgesteuert):**
+- Cache-Panel-Dropdown: Aus / alle 5 Min / alle 15 Min
+  (`localStorage: autoScan`). Nutzt `fastCheckForScanIsNeeded()` und startet
+  bei neuen Favoriten `searchNewPages()` (Incremental, kein Reload).
+
+**2b – Cache-Info-Panel:**
+- „ⓘ Cache“-Button klappt ein Panel auf: Bildanzahl, `updatedAt`,
+  Auto-Scan-Einstellung, „Cache neu scannen“ (Voll-Scan) und „Cache löschen“
+  (`idbDelete` + localStorage-Cleanup + Reload).
+
+**Tests (10a):**
+- Neu: `test/features.test.mjs` (14 Tests: Tag-Extraktion, Filter-Pipeline,
+  Diff-Modus, Cache-Tags). `npm run test:features`; `test:unit` umfasst jetzt
+  alle drei Testdateien (79 Tests gesamt).
+- Smoke-Test läuft im Text-Modus (`progressStyle: 'text'` gemockt), damit die
+  `/scanning/`-Assertion weiter greift.
+
+**Betroffen:** `core.js` (neuer State), `scan.js` (Tags, Progress, Diff, Auto-Scan),
+`ui.js` (Filter, Batch-Remove, Export/Import, Cache-Panel, Progress-Bar),
+`storage.js` (`idbDelete`, Tags im Payload), `tools/check-imports.mjs`,
+`tools/smoke-test.js`, `package.json`.
+
+---
 
 **Ziel:** Statische Code-Analyse (eslint:recommended + `eqeqeq`) einführen und
 alle 9 gemeldeten Funde beheben – keine Verhaltensänderung.

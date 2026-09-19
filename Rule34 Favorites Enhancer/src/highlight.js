@@ -3,7 +3,7 @@
 // Performance-Optimiert:
 // - Cached Sets statt wiederholtem localStorage/IndexedDB-Parsing
 // - MutationObserver markiert NUR neu von pagetual eingefügte Bilder
-// - Markierte Elemente werden per WeakSet getrackt, damit nichts doppelt verarbeitet wird
+// - WeakSet verhindert doppelte Verarbeitung
 import { state, getThumbImgId, parseStoredJson } from './core.js';
 import { getAdditionalQueue, getRemovalQueue, addToAdditionalQueue, loadAllImagesFromIndexedDB } from './storage.js';
 
@@ -33,6 +33,13 @@ function markImage(img) {
   img.style.opacity   = '0.3';
   processedImgs.add(img);
 }
+// Nimmt die Markierung zurück (nur die Styles, die dieses Script gesetzt hat)
+// und vergisst das Element, damit ein späteres Re-Add es erneut markieren darf.
+function unmarkImage(img) {
+  img.style.boxShadow = '';
+  img.style.opacity   = '';
+  processedImgs.delete(img);
+}
 function shouldHighlight(imgId) {
   return additionalSet.has(imgId) || (idSet.has(imgId) && !removalSet.has(imgId));
 }
@@ -55,23 +62,35 @@ function addImageBorderById(id) {
   const img = el?.querySelector('img');
   if (img) markImage(img);
 }
+function removeImageHighlightById(id) {
+  const el = document.getElementById(`s${id}`) || document.getElementById(`p${id}`);
+  const img = el?.querySelector('img');
+  if (img) unmarkImage(img);
+}
 
-// Live-Update bei Tab-Wechsel: additionalQueue ist normalerweise winzig
-// (wenige IDs), daher ist ein Re-Read aus localStorage hier vernachlässigbar
-// billig - im Gegensatz zum vollen Bilder-Rescan, den wir damit vermeiden.
-// Das holt auch Favoriten ab, die in einem ANDEREN Tab hinzugefügt wurden.
+// Live-Update bei Tab-Wechsel: Queues sind normalerweise winzig (wenige IDs),
+// daher ist ein Re-Read aus localStorage hier vernachlässigbar billig -
+// im Gegensatz zum vollen Bilder-Rescan, den wir damit vermeiden.
 function syncAdditionalSet() {
   additionalSet = new Set(getAdditionalQueue());
 }
 
-// Statt die GESAMTE (potenziell riesige) Liste erneut zu durchsuchen,
-// greifen wir gezielt per ID auf die betroffenen Posts zu (genau wie
-// addImageBorderById es beim Klick selbst tut).
-// Das bleibt O(Anzahl neuer Favoriten) statt O(Anzahl aller geladenen Bilder).
+// Erst BEIDE Sets re-syncen, dann gezielt die betroffenen Posts im DOM anfassen.
+// O(Anzahl geänderter IDs) statt O(Anzahl aller geladenen Bilder):
+// - additionalQueue → in anderen Tabs neu favorisiert → markieren
+// - removalQueue-Diff → in anderen Tabs entfernt → Markierung zurücknehmen
 function handleUserReturn() {
   if (!cachesReady) return;
+  const prevRemovalSet = removalSet;
   syncAdditionalSet();
+  removalSet = new Set(getRemovalQueue());
+
   additionalSet.forEach(id => addImageBorderById(id));
+  if (prevRemovalSet) {
+    removalSet.forEach(id => {
+      if (!prevRemovalSet.has(id)) removeImageHighlightById(id);
+    });
+  }
 }
 
 // Beobachtet den Image-List-Container und markiert neu eingefügte Bilder
@@ -95,9 +114,18 @@ function observeNewThumbs() {
   return mo;
 }
 
-export function highlightFavs() {
-  if (typeof unsafeWindow.addFav !== 'function') return;
+// addFav-Hook: Die Seite definiert addFav u.U. erst NACH unserem Userscript
+// (Script-Order/async) – daher begrenzt nachladen statt einmal abzubrechen.
+const ADD_FAV_HOOK_MAX_RETRIES = 20; // 20 × 500ms = 10s
+const ADD_FAV_HOOK_RETRY_MS    = 500;
 
+function hookAddFav(attempt = 0) {
+  if (typeof unsafeWindow.addFav !== 'function') {
+    if (attempt < ADD_FAV_HOOK_MAX_RETRIES) {
+      setTimeout(() => hookAddFav(attempt + 1), ADD_FAV_HOOK_RETRY_MS);
+    }
+    return;
+  }
   const orig = unsafeWindow.addFav;
   unsafeWindow.addFav = function (postId) {
     const cleanId = String(postId).replace(/[^0-9]/g, '');
@@ -108,6 +136,10 @@ export function highlightFavs() {
     orig.apply(this, arguments);
     if (state.borderFavs && cleanId) addImageBorderById(cleanId);
   };
+}
+
+export function highlightFavs() {
+  hookAddFav();
 
   const saved = localStorage.getItem('borderFavs');
   state.borderFavs = parseStoredJson(saved, true) === true;
@@ -118,7 +150,9 @@ export function highlightFavs() {
     if (document.visibilityState === 'visible') handleUserReturn();
   });
 
-  // Caches einmalig befüllen, danach läuft alles inkrementell über den Observer
+  // Caches einmalig befüllen, danach läuft alles inkrementell über den Observer.
+  // Bewusst UNABHÄNGIG vom addFav-Hook: Highlighting funktioniert auch, wenn
+  // der Hook (noch) nicht installiert werden konnte.
   loadAllImagesFromIndexedDB(loadedImgs => {
     idSet         = new Set(loadedImgs.map(img => String(img.id)));
     additionalSet = new Set(getAdditionalQueue());

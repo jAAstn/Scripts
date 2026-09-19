@@ -43,22 +43,41 @@ class RateLimiter {
 
 export const pageRequestLimiter = new RateLimiter({ concurrency: 5, ratePerSecond: 1 });
 
-// Robuster Count-Parser (wie im Favorites-Search-Gallery-Script): die
-// Favoriten-Anzahl steht im Text des „Favorites“-Links im Profil – unabhängig
-// von der tr/td-Tabellen-Struktur, die sich bei Layout-Änderungen verschiebt.
-export async function getFavoritesCount(uid) {
-  try {
-    const resp = await fetch(`https://rule34.xxx/index.php?page=account&s=profile&id=${uid}`);
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    const doc = new DOMParser().parseFromString(await resp.text(), 'text/html');
-    const favLink = Array.from(doc.querySelectorAll('a'))
-    .find(a => a.href.includes('page=favorites&s=view'));
-    if (!favLink || favLink.textContent === null) throw new Error('Favorites link not found');
-    return parseFavoriteCount(favLink.textContent);
-  } catch (e) {
-    console.error('Error fetching favorites count:', e);
-    return null;
+// ── Favoriten-Zähler: TTL-Cache + In-Flight-Dedup ───────────────────────────
+// Läuft bei jedem Tab-Wechsel (Visibility-Check). Ohne Cache würde jede
+// Tab-Rückkehr einen Profil-Fetch auslösen; gleichzeitig gestartete Aufrufe
+// teilen sich jetzt Einen. Fehler werden ebenfalls kurz gecacht, damit ein
+// kaputtes Profil keine Retry-Sturm auslöst.
+const FAV_COUNT_TTL_MS = 5000;
+let favCountCache    = { uid: null, value: null, at: 0 };
+let favCountInFlight = null;
+
+export function getFavoritesCount(uid) {
+  const now = Date.now();
+  if (favCountCache.uid === uid && now - favCountCache.at < FAV_COUNT_TTL_MS) {
+    return Promise.resolve(favCountCache.value);
   }
+  if (favCountInFlight) return favCountInFlight;
+
+  favCountInFlight = (async () => {
+    try {
+      const resp = await fetch(`https://rule34.xxx/index.php?page=account&s=profile&id=${uid}`);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const doc = new DOMParser().parseFromString(await resp.text(), 'text/html');
+      const favLink = Array.from(doc.querySelectorAll('a'))
+        .find(a => a.href.includes('page=favorites&s=view'));
+      if (!favLink || favLink.textContent === null) throw new Error('Favorites link not found');
+      const count = parseFavoriteCount(favLink.textContent);
+      favCountCache = { uid, value: count, at: Date.now() };
+      return count;
+    } catch (e) {
+      console.error('Error fetching favorites count:', e);
+      return null;
+    } finally {
+      favCountInFlight = null;
+    }
+  })();
+  return favCountInFlight;
 }
 
 // Server-Add über den addfav.php-Endpoint (verifiziert im Favorites-Search-

@@ -6,7 +6,7 @@ import {
   getRemovalQueue, clearRemovalQueue, clearAdditionalQueue, addToRemovalQueue, removeFromAdditionalQueue,
 } from './storage.js';
 import { getFavoritesCount, fetchFavoritesPage } from './api.js';
-import { createHeaderUI, displayScanStatus, renderResultsToGalleryChunked } from './ui.js';
+import { createHeaderUI, displayScanStatus, applyCurrentFiltersAndRender, updateNewButtonState, refreshCacheInfo } from './ui.js';
 import { highlightFavs } from './highlight.js';
 
 // ── Extraction ──────────────────────────────────────────────────────────────
@@ -18,7 +18,8 @@ export function extractImagesAndTags(doc, loadedImgs, pageNumber = null) {
   } else {
     doc.querySelectorAll('script').forEach(script => {
       if (!script.textContent.includes('score:')) return;
-      const re = /posts\[(\d+)\]\s*=\s*{[\s\S]*?score:\s*['"](\d+)['"]/g;
+      // Scores können negativ sein (Downvotes) – daher -?\d+ statt \d+.
+      const re = /posts\[(\d+)\]\s*=\s*{[\s\S]*?score:\s*['"](-?\d+)['"]/g;
       let m;
       while ((m = re.exec(script.textContent)) !== null) postScores.set(m[1], m[2]);
     });
@@ -26,44 +27,30 @@ export function extractImagesAndTags(doc, loadedImgs, pageNumber = null) {
   }
 
   state.images.forEach(image => {
+    const imageId = getImageId(image); // nur EINMAL pro Bild berechnen (vorher 2×)
+    if (!imageId) return;
+
     if (!loadedImgs) {
       if (pageNumber !== null) image.__r34Page = pageNumber;
-      const imgId = getImageId(image);
-      if (!imgId) return;
-      image.score  = postScores.get(imgId) || null;
-      if (!state.allImageIds.has(imgId)) {
-        state.allImageIds.add(imgId);
+      image.score = postScores.get(imageId) || null;
+      if (!state.allImageIds.has(imageId)) {
+        state.allImageIds.add(imageId);
         state.allImages.push(image);
       }
     }
 
-    const imageId = getImageId(image);
-    if (!imageId) return;
-
-    if (loadedImgs) {
-      const post = {
-        link:  image.link || `index.php?page=post&s=view&id=${imageId}`,
-        src:   image.src,
-        id:    imageId,
-        score: image.score,
-        page:  pageNumber
-      };
-      if (!state.resultIds.has(post.id)) {
-        state.resultIds.add(post.id);
-        state.results.push(post);
-      }
-    } else {
-      const post = {
-        link:  `index.php?page=post&s=view&id=${imageId}`,
-        src:   image.src,
-        id:    imageId,
-        score: image.score,
-        page:  pageNumber
-      };
-      if (!state.resultIds.has(post.id)) {
-        state.resultIds.add(post.id);
-        state.results.push(post);
-      }
+    // Einheitlicher Post-Aufbau: DOM-<img> haben kein .link-Property → der
+    // Fallback greift; gecachte Objekte (loadedImgs) tragen ihren Link bereits.
+    const post = {
+      link:  (loadedImgs && image.link) || `index.php?page=post&s=view&id=${imageId}`,
+      src:   image.src,
+      id:    imageId,
+      score: image.score,
+      page:  pageNumber
+    };
+    if (!state.resultIds.has(post.id)) {
+      state.resultIds.add(post.id);
+      state.results.push(post);
     }
   });
 
@@ -113,30 +100,33 @@ export async function retryFailedPages() {
   if (failedPages.length === 0) return;
 
   setScanInProgress(true);
-  displayScanStatus(`retrying ${failedPages.length} page(s)...`);
-
-  let done = 0;
-  for (const page of failedPages) {
-    try {
-      const doc = await fetchFavoritesPage(page);
-      if (!doc) {
-        markScanIncomplete(page); // bleibt fehlgeschlagen
-      } else {
-        extractImagesAndTags(doc, undefined, page);
-        state.failedScanPages.delete(page);
+  try {
+    let done = 0;
+    for (const page of failedPages) {
+      try {
+        const doc = await fetchFavoritesPage(page);
+        if (!doc) {
+          markScanIncomplete(page); // bleibt fehlgeschlagen
+        } else {
+          extractImagesAndTags(doc, undefined, page);
+          state.failedScanPages.delete(page);
+        }
+      } catch (err) {
+        markScanIncomplete(page, err);
       }
-    } catch (err) {
-      markScanIncomplete(page, err);
+      done++;
+      displayScanStatus(`retrying: ${done} / ${failedPages.length}`);
     }
-    done++;
-    displayScanStatus(`retrying: ${done} / ${failedPages.length}`);
-  }
 
-  // Nur wenn alle Seiten erfolgreich waren, gilt der Scan als vollständig.
-  state.scanIncomplete = state.failedScanPages.size > 0;
-  sortScanResultsByPage();
-  await finishScanAndDisplay();
-  setScanInProgress(false);
+    // Nur wenn alle Seiten erfolgreich waren, gilt der Scan als vollständig.
+    state.scanIncomplete = state.failedScanPages.size > 0;
+    sortScanResultsByPage();
+    await finishScanAndDisplay();
+  } finally {
+    // try/finally: der Search-Button darf bei einem Render-/Save-Fehler
+    // nicht für immer disabled bleiben.
+    setScanInProgress(false);
+  }
 }
 export async function scan() {
   if (state.scanInProgress) return;
@@ -245,6 +235,15 @@ async function searchNewPages() {
 async function finishScanAndDisplay() {
   if (state.needScan && !state.scanIncomplete) {
     try {
+      // Diff-Modus (4a): VOR dem Überschreiben des Caches bestimmen, welche
+      // IDs neu sind. Bei Incremental-Scans sind das die frisch gefetchten
+      // Seiten, bei Voll-Scans der Unterschied zum alten Cache-Stand.
+      if (state.appendLoadedSave) {
+        state.newSinceLastScan = new Set(state.allImages.map(img => String(getImageId(img))).filter(Boolean));
+      } else {
+        const oldIds = new Set((state.loadedImages || []).map(img => String(img.id)));
+        state.newSinceLastScan = new Set(state.results.map(p => String(p.id)).filter(id => !oldIds.has(id)));
+      }
       await saveAllImagesToIndexedDB();
       localStorage.setItem('prevFavCount', JSON.stringify(state.actualFavCount));
       localStorage.setItem('userId', JSON.stringify(state.userId));
@@ -257,36 +256,92 @@ async function finishScanAndDisplay() {
     displayScanStatus(`scan incomplete (${state.failedScanPages.size} page(s) failed)`);
   }
   updateRetryButtonVisibility();
-  renderResultsToGalleryChunked(state.results);
+  // Basisliste für die "Original"-Sortierung merken (Reihenfolge des Scans).
+  state.baseResults = [...state.results];
+  updateNewButtonState();
+  refreshCacheInfo();
+  applyCurrentFiltersAndRender();
 }
 
 // ── Visibility / Tab-Wechsel ────────────────────────────────────────────────
 async function fastCheckForScanIsNeeded() {
   const savedUserId = loadSavedUserId();
   if (!savedUserId) return false;
-  if (getIdFromUrl() !== savedUserId) {
+  // String-Normalisierung: gespeicherte IDs können Number vs. String sein.
+  if (String(getIdFromUrl()) !== String(savedUserId)) {
     return document.getElementById('progress')?.textContent !== 'new user';
   }
-  return getFavoritesCount(state.userId).then(favCount => {
-    if (!Number.isFinite(favCount)) return false;
-    const haveNew = favCount !== state.favCountOnLastUpdate;
-    if (haveNew && Number.isFinite(state.favCountOnLastUpdate)) {
-      state.favCountOnLastUpdate = favCount;
-      return true;
-    }
-    return false;
-  });
+  const favCount = await getFavoritesCount(state.userId);
+  if (!Number.isFinite(favCount)) return false;
+  const haveNew = favCount !== state.favCountOnLastUpdate;
+  if (haveNew && Number.isFinite(state.favCountOnLastUpdate)) {
+    state.favCountOnLastUpdate = favCount;
+    return true;
+  }
+  return false;
 }
+
+// Throttle + In-Flight-Guard: vorher hat jeder Tab-Wechsel einen Profil-Fetch
+// ausgelöst, auch schnelles Hin-und-Her-Schalten. Jetzt max. 1 Check / 12s
+// und nie zwei gleichzeitig (api.js cachet den Count zusätzlich 5s).
+const VISIBILITY_CHECK_MIN_INTERVAL_MS = 12000;
+let lastVisibilityCheckAt = 0;
+let visibilityCheckInFlight = null;
+
 function switchedToFavPage() {
-  fastCheckForScanIsNeeded().then(result => { if (result) location.reload(); });
+  const now = Date.now();
+  if (visibilityCheckInFlight) return;
+  if (now - lastVisibilityCheckAt < VISIBILITY_CHECK_MIN_INTERVAL_MS) return;
+  lastVisibilityCheckAt = now;
+
+  visibilityCheckInFlight = fastCheckForScanIsNeeded()
+    .then(result => { if (result) location.reload(); })
+    .catch(err => console.error('Visibility-Check fehlgeschlagen:', err))
+    .finally(() => { visibilityCheckInFlight = null; });
 }
 function visibilityChangeHandler() {
   if (document.visibilityState === 'visible') switchedToFavPage();
 }
 
+// ── Auto-Scan (1b): zeitgesteuertes Hintergrund-Polling ─────────────────────
+// Nutzt dieselbe fastCheckForScanIsNeeded()-Routine wie der Tab-Wechsel-Check,
+// macht bei neuen Favoriten aber einen Incremental-Scan (searchNewPages) statt
+// eines Reloads. scanInProgress-Guard verhindert Überlagerung mit einem
+// laufenden manuellen Scan. Intervall in localStorage 'autoScan':
+// 'off' | '5min' | '15min' (wird über das Cache-Panel in ui.js gesetzt).
+const AUTO_SCAN_INTERVALS = { '5min': 5 * 60 * 1000, '15min': 15 * 60 * 1000 };
+
+async function autoScanCheck() {
+  if (document.visibilityState !== 'visible') return;
+  if (state.scanInProgress) return;
+  try {
+    const hasNew = await fastCheckForScanIsNeeded();
+    if (hasNew && !state.scanInProgress) {
+      state.needScan = true;
+      state.fullScan = false;
+      await searchNewPages();
+    }
+  } catch (err) {
+    console.error('Auto-Scan fehlgeschlagen:', err);
+  }
+}
+
+export function applyAutoScanSetting() {
+  if (state.autoScanTimer) { clearInterval(state.autoScanTimer); state.autoScanTimer = null; }
+  const ms = AUTO_SCAN_INTERVALS[state.autoScanInterval];
+  if (ms) state.autoScanTimer = setInterval(autoScanCheck, ms);
+}
+
+export function initAutoScan() {
+  const saved = localStorage.getItem('autoScan');
+  state.autoScanInterval = (saved && AUTO_SCAN_INTERVALS[saved.replace(/"/g, '')]) ? saved.replace(/"/g, '') : 'off';
+  applyAutoScanSetting();
+}
+
 // ── init ────────────────────────────────────────────────────────────────────
 async function init() {
   createHeaderUI();
+  initAutoScan();
   document.addEventListener('click', function (e) {
     const target = e.target.closest('a');
     if (target?.getAttribute('onclick')?.includes('favorites&s=delete')) {
@@ -326,7 +381,7 @@ async function init() {
             const pid = new URLSearchParams(window.location.search).get('pid');
             return (pid === '0' || pid === null)
               ? document
-            : await fetchFavoritesPage(0);
+              : await fetchFavoritesPage(0);
           }
 
           const pageDoc = await getFirstIdCheck();
@@ -338,11 +393,13 @@ async function init() {
           }
           if ((loadedFirstId !== actualFirstId && !state.fromBack) || (favoritesCount !== state.prevFavCount)) {
             displayScanStatus('scanned (new)');
+            refreshCacheInfo();
           } else {
             state.needScan = false;
             state.allImages = state.loadedImages;
             state.allImageIds = new Set(state.loadedImages.map(img => img.id));
             displayScanStatus('scanned');
+            refreshCacheInfo();
           }
         } else {
           displayScanStatus('need scan');

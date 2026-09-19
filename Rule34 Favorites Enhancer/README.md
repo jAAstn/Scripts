@@ -15,7 +15,15 @@
   (parallel, mit Retry/Backoff bei Rate-Limits) und speichert sie in einem
   IndexedDB-Cache. Schlägt eine Seite fehl, erscheint ein **„Retry“-Button**, der
   nur genau diese Seiten nachlädt (kein kompletter Neu-Scan).
-- **Sortierung** – Score (absteigend) und Random direkt über Header-Buttons.
+- **Sortierung** – Original / Score (absteigend) / Random direkt über Header-Buttons.
+- **Diff-Modus** – „New (n)“-Button zeigt nur Favoriten, die beim letzten Scan neu
+  hinzukamen (Ein/Aus schaltbar).
+- **Export / Import** – Favoriten-Cache als JSON-Datei sichern und wiederherstellen.
+  Import lädt die Daten **direkt** (kein erneuter Scan nötig).
+- **Auto-Scan** – optionales Hintergrund-Polling (Aus / 5 Min / 15 Min) über das
+  Cache-Panel; bei neuen Favoriten startet ein Incremental-Scan.
+- **Cache-Info-Panel** – zeigt Bildanzahl + letztes Scan-Datum, mit Buttons
+  „Cache neu scannen“ (Voll-Scan) und „Cache löschen“ (Reset + Reload).
 - **Galerie-Renderer** – Ergebnisse werden chunked/lazy in die bestehende
   rule34-Gallery gerendert; „Remove“-Link entfernt Posts per `fetch` ohne
   Seiten-Reload (inkl. Cache-Bereinigung), danach erscheint ein **„Undo“**-Button,
