@@ -2,21 +2,41 @@
 // Blendet Werbe-/Overlay-Elemente aus (CSS) und verhindert das Standard-
 // Kontextmenü, damit Rechtsklick-Speichern in Browsern funktioniert,
 // die das per CSS unterbinden wollen.
-(function () {
-    let css = `
-    ._ovg3g, ._si7dy, ._9AhH0, ._aagw,
-    .x1qjc9v5.x972fbf.xcfux6l.x1qhh985.xm0m39n.x9f619.x78zum5.xdt5ytf.x2lah0s.xk390pu
-    .xdj266r.x11i5rnm.xat24cr.x1mh8g0r.xexx8yu.x4uap5.x18d9i69.xkhd6sd.xggy1nq
-    .x11njtxf.x5yr21d.x10l6tqk.x17qophe.x13vifvy.xh8yej3 {
-        display: none !important;
-    }
+		(function() {
+			"use strict";
+			const css = `
+        /* 1) Nicht-interaktive Klick-F\xE4nger-Overlays neben dem Bild-Container deaktivieren */
+        ._aagu + div,
+        ._aagv + div {
+            pointer-events: none !important;
+        }
+
+        /* 2) Carousel-Navigation garantiert klickbar */
+        ._aagu + div button,
+        ._aagv + div button,
+        [aria-label="Next"],
+        [aria-label="Previous"] {
+            pointer-events: auto !important;
+        }
+
+        /* 3) Bilder selbst empfangen Klicks/Rechtsklicks */
+        ._aagv img,
+        ._aagu img,
+        article img {
+            pointer-events: auto !important;
+            user-select: auto !important;
+        }
     `;
-    if (typeof GM_addStyle !== "undefined") {
-        GM_addStyle(css);
-    } else {
-        const styleNode = document.createElement("style");
-        styleNode.appendChild(document.createTextNode(css));
-        (document.querySelector("head") || document.documentElement).appendChild(styleNode);
-    }
-    document.addEventListener('contextmenu', e => e.preventDefault());
-})();
+			if (typeof GM_addStyle !== "undefined") {
+				GM_addStyle(css);
+			} else {
+				const style = document.createElement("style");
+				style.type = "text/css";
+				style.appendChild(document.createTextNode(css));
+				(document.head || document.documentElement).appendChild(style);
+			}
+			document.addEventListener('contextmenu', e => {
+				if (e.target.closest('img')) e.preventDefault();
+			}, true);
+			// document.addEventListener("contextmenu", (e) => e.preventDefault());
+		})();

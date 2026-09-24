@@ -2,7 +2,7 @@
 // @name         Instagram Tweaks QOL+ mit Like
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      2.1
+// @version      2.2
 // @description  ←/→ + A/D + Mausrad für Bilder und Posts. Shift springt direkt zwischen Posts. ESC schließt Posts. Entfernt Werbung. Rechtsklick erlaubt. 1-Linksklick auf IMG: Like + Weiter – KEINE VIDEOS/REELS (Memory Saver).
 // @match        https://www.instagram.com/*
 // @run-at       document-start
@@ -144,22 +144,41 @@
 
   // src/rightclick-save.js
   (function() {
-    let css = `
-    ._ovg3g, ._si7dy, ._9AhH0, ._aagw,
-    .x1qjc9v5.x972fbf.xcfux6l.x1qhh985.xm0m39n.x9f619.x78zum5.xdt5ytf.x2lah0s.xk390pu
-    .xdj266r.x11i5rnm.xat24cr.x1mh8g0r.xexx8yu.x4uap5.x18d9i69.xkhd6sd.xggy1nq
-    .x11njtxf.x5yr21d.x10l6tqk.x17qophe.x13vifvy.xh8yej3 {
-        display: none !important;
-    }
+    "use strict";
+    const css = `
+        /* 1) Nicht-interaktive Klick-F\xE4nger-Overlays neben dem Bild-Container deaktivieren */
+        ._aagu + div,
+        ._aagv + div {
+            pointer-events: none !important;
+        }
+
+        /* 2) Carousel-Navigation garantiert klickbar */
+        ._aagu + div button,
+        ._aagv + div button,
+        [aria-label="Next"],
+        [aria-label="Previous"] {
+            pointer-events: auto !important;
+        }
+
+        /* 3) Bilder selbst empfangen Klicks/Rechtsklicks */
+        ._aagv img,
+        ._aagu img,
+        article img {
+            pointer-events: auto !important;
+            user-select: auto !important;
+        }
     `;
     if (typeof GM_addStyle !== "undefined") {
       GM_addStyle(css);
     } else {
-      const styleNode = document.createElement("style");
-      styleNode.appendChild(document.createTextNode(css));
-      (document.querySelector("head") || document.documentElement).appendChild(styleNode);
+      const style = document.createElement("style");
+      style.type = "text/css";
+      style.appendChild(document.createTextNode(css));
+      (document.head || document.documentElement).appendChild(style);
     }
-    document.addEventListener("contextmenu", (e) => e.preventDefault());
+    document.addEventListener("contextmenu", (e) => {
+      if (e.target.closest("img")) e.preventDefault();
+    }, true);
   })();
 
   // src/reel-blocker.js
@@ -566,6 +585,35 @@
           cell.style.setProperty("display", "none", "important");
         }
       });
+    }
+    function hideProfileReelTiles() {
+      const path1 = (location.pathname || "").split("/")[1] || "";
+      const isReserved = /^(reels|direct|accounts|explore|p|stories|s|tags|search|your_activity|session|api|about|legal|privacy|help|m)$/i.test(path1);
+      if (!path1 || isReserved) return;
+      const reels = document.querySelectorAll('a[href*="/reel/"]');
+      reels.forEach((a) => {
+        if (!a.dataset.scriptReelHidden) {
+          a.dataset.scriptReelHidden = "1";
+          a.style.display = "none";
+        }
+      });
+      if (!gridDiagnosed && reels.length > 0) {
+        gridDiagnosed = true;
+        try {
+          const tile = document.querySelector('main a[href*="/p/"], main a[href*="/reel/"]');
+          const box = tile?.parentElement;
+          const cs = box ? getComputedStyle(box) : null;
+          console.log(
+            "[reel-blocker] DOM: reels=" + reels.length,
+            "| posts=" + document.querySelectorAll('main a[href*="/p/"]').length,
+            "| container.display=" + (cs?.display || "-"),
+            "| autoFlow=" + (cs?.gridAutoFlow || "-"),
+            "| flexWrap=" + (cs?.flexWrap || "-"),
+            "| gridCols=" + (cs?.gridTemplateColumns || "-")
+          );
+        } catch {
+        }
+      }
     }
     function hideVideos(root) {
       if (!root || !root.querySelectorAll) return;

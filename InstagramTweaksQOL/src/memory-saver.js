@@ -56,7 +56,8 @@
      * gar keine Reel-Zellen und dieser Fallback findet nichts. Falls doch ein
      * Reel durchrutscht, wird hier die ganze Zelle (nicht nur der Link)
      * ausgeblendet, damit keine leere Fläche stehen bleibt.
-     */
+     * (Rheie wird verkleinert)
+	 */
     function hideProfileReelCells() {
         const path1 = (location.pathname || '').split('/')[1] || '';
         const isReserved = /^(reels|direct|accounts|explore|p|stories|s|tags|search|your_activity|session|api|about|legal|privacy|help|m)$/i.test(path1);
@@ -69,6 +70,45 @@
             }
         });
     }
+	
+	/**
+     * Fallback: Reel-Kacheln im Profil-Grid ausblenden (React-sicher:
+     * display:none auf der ZELLE, kein Entfernen). Primär entfernt reel-blocker.js
+     * die Reels auf der Datenschicht (bevor React sie rendert) – dann existieren
+     * gar keine Reel-Zellen und dieser Fallback findet nichts. Falls doch ein
+     * Reel durchrutscht, wird hier die ganze Zelle (nicht nur der Link)
+     * ausgeblendet, damit keine leere Fläche stehen bleibt.
+     * Entfernt Vollständig 
+	 */
+	function hideProfileReelTiles() {
+		const path1 = (location.pathname || "").split("/")[1] || "";
+		const isReserved = /^(reels|direct|accounts|explore|p|stories|s|tags|search|your_activity|session|api|about|legal|privacy|help|m)$/i.test(path1);
+		if (!path1 || isReserved) return;
+		const reels = document.querySelectorAll('a[href*="/reel/"]');
+		reels.forEach((a) => {
+			if (!a.dataset.scriptReelHidden) {
+				a.dataset.scriptReelHidden = "1";
+				a.style.display = "none";
+			}
+		});
+		if (!gridDiagnosed && reels.length > 0) {
+			gridDiagnosed = true;
+			try {
+				const tile = document.querySelector('main a[href*="/p/"], main a[href*="/reel/"]');
+				const box = tile?.parentElement;
+				const cs = box ? getComputedStyle(box) : null;
+				console.log(
+					"[reel-blocker] DOM: reels=" + reels.length,
+					"| posts=" + document.querySelectorAll('main a[href*="/p/"]').length,
+					"| container.display=" + (cs?.display || "-"),
+					"| autoFlow=" + (cs?.gridAutoFlow || "-"),
+					"| flexWrap=" + (cs?.flexWrap || "-"),
+					"| gridCols=" + (cs?.gridTemplateColumns || "-")
+				);
+			} catch {
+			}
+		}
+	}
 
     /** Videos pausieren. Artikel ausblenden statt entfernen (React). */
     function hideVideos(root) {
@@ -114,6 +154,7 @@
         scheduled = true;
         requestAnimationFrame(() => {
             scheduled = false;
+			hideProfileReelTiles();
             hideProfileReelCells();
             hideVideos(document);
             cleanupPosts();
