@@ -52,6 +52,17 @@ Ein bereits offengelegter API-Key muss im Rule34-Konto widerrufen und neu erzeug
 werden. Zugangsdaten gehören ausschließlich in `.env.local`; private Builds mit
 injizierten Zugangsdaten dürfen nicht veröffentlicht werden.
 
+**Korrektur nach dem Merge:** Der erste Merge von v4.30 hatte Zugangsdaten in drei
+getrackten Dateien – `.env.local` (trotz `.gitignore`, weil bereits getrackt),
+`.env.example` und das gebaute Bundle. Bereinigt: `.env.local` ist nicht mehr
+getrackt (lokal weiterhin vorhanden), `.env.example` enthält nur noch leere
+Platzhalter, und das committete Bundle wird credential-frei gebaut
+(`RULE34_API_USER_ID= RULE34_API_KEY= node build.js --no-bump` bzw. ohne
+`.env.local`). `npm run test:secrets` schlägt jetzt zusätzlich fehl, wenn ein
+Bundle injizierte Zugangsdaten enthält. Der Key muss im Rule34-Konto widerrufen
+und neu erzeugt werden – die Values aus der Git-History sind nicht mehr gültig
+zu halten.
+
 ---
 
 ## v4.29 – Tag-Filter komplett entfernt

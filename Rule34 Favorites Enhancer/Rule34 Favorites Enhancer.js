@@ -354,8 +354,8 @@
   }
 
   // src/config.js
-  var injectedUserId = true ? "5598646" : "";
-  var injectedApiKey = true ? "df635ee14f0702f7ec17ca9cc26c866cdcb1b7cec6a83797abb9b36a75324b1085aea48d4f6dafec920719e053dd856e9e0ad1bb667872146e06d97c36c53e0f" : "";
+  var injectedUserId = true ? "" : "";
+  var injectedApiKey = true ? "" : "";
   var API_CONFIG = Object.freeze({
     origin: "https://api.rule34.xxx",
     userId: injectedUserId.trim(),

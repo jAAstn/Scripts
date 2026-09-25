@@ -52,6 +52,16 @@ if (fs.existsSync(bundle)) {
   if (bundleContent.includes('__RULE34_API_KEY__') || bundleContent.includes('__RULE34_API_USER_ID__')) {
     problems.push('Rule34 Favorites Enhancer.js: Build-Time-Marker wurden nicht ersetzt');
   }
+  // Das committete Bundle muss credential-frei sein. Ein privater Build mit
+  // Zugangsdaten darf nicht in Git landen – daher schlägt der Check hier fehl.
+  // Muster aus dem Build von config.js: var injectedApiKey = true ? "<wert>" : "";
+  const injected = bundleContent.matchAll(/injected(?:UserId|ApiKey)\s*=\s*[^;]*?"([^"]*)"/g);
+  for (const [, value] of injected) {
+    if (value) {
+      problems.push('Rule34 Favorites Enhancer.js: enthält injizierte API-Zugangsdaten – nicht committen/veröffentlichen');
+      break;
+    }
+  }
 }
 
 if (problems.length) {

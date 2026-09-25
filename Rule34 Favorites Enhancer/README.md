@@ -85,6 +85,17 @@ ignoriert; ein Bundle mit Zugangsdaten darf nicht veröffentlicht werden. Ein
 API-Key, der einmal in Chat, Logs oder einem öffentlichen Repository gelandet
 ist, sollte im Rule34-Konto widerrufen und neu erzeugt werden.
 
+> **Regel für den Repo-Stand:** Das committete Bundle ist immer credential-frei.
+> Ein privater Build überschreibt es lokal – danach das Bundle **nicht** committen,
+> sondern vor dem nächsten Build ohne Zugangsdaten neu bauen (PowerShell):
+> ```powershell
+> $env:RULE34_API_USER_ID = ''; $env:RULE34_API_KEY = ''
+> node build.js --no-bump
+> ```
+> Leere Strings verwenden, nicht `$null` – sonst greift `build.js` wieder auf
+> `.env.local` zurück. `npm run test:secrets` weist Bundle mit injizierten
+> Zugangsdaten zurück.
+
 Die API wird nur für fehlende Post-Metadaten verwendet. Das Laden, Entfernen und
 Wiederherstellen von Favoriten bleibt bei den HTML-Endpunkten. Falls der Browser
 den Cross-Origin-Request blockiert, bleibt der HTML-Scan funktionsfähig und die
@@ -124,6 +135,8 @@ Metadatenanreicherung wird für dieses Vorhaben übersprungen.
   ist, alte Installation entfernen.
 - **API-Zugangsdaten:** Niemals `RULE34_API_KEY` in `src/`, `.env.example`,
   Logs, Issues oder ein veröffentlichtes Bundle schreiben. `.env.local` ist
-  ausschließlich für den privaten lokalen Build gedacht.
+  ausschließlich für den privaten lokalen Build gedacht und darf **nicht**
+  getrackt werden (`.gitignore` wirkt nicht rückwirkend auf bereits getrackte
+  Dateien).
 - **`@icon`:** PNG-Daten-URI (`data:image/png;base64,iVBORw0KGgo…`), konsistent mit
   dem Banner in `build.js`.
