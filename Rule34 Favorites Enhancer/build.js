@@ -20,6 +20,14 @@ Beispiele:
 
 Hinweis: npm run build ist ein Wrapper für "node build.js";
 Argumente müssen hinter "--" stehen: npm run build -- --no-bump
+
+Zugangsdaten:
+  Die beiden API-Variablen kommen aus .env.local bzw. aus der Umgebung und
+  werden nur injiziert, wenn BEIDE gesetzt sind. Das committete Bundle enthaelt
+  nie Zugangsdaten - fuer diesen Stand beide Variablen auf leere Strings setzen
+  (leer, nicht null; sonst greift wieder .env.local). Der genaue Ablauf steht
+  in der README im Abschnitt "Zugangsdaten: Repo-Pflicht und privater Build".
+  npm run test:secrets weist ein Artefakt mit injizierten Werten zurueck.
 `;
 
 if (process.argv.includes('--help') || process.argv.includes('-h')) {

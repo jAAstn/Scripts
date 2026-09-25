@@ -80,6 +80,17 @@ und von den gelieferten Feldern zeigte die Galerie genau eines.
 **Verifiziert:** 33/33 Unit-Tests, Import-Check, ESLint, Secret-Check,
 Smoke-Test (Bundle + Git-HEAD-Baseline + Scan-Flow) – alle grün.
 
+### Doku
+- README auf v4.31 gebracht: Feature-Liste (Score-Nachtrag, Cancel-Knopf,
+  Tab-Wechsel ohne Reload), Cache-Payload und Cache-Version.
+- Neuer Abschnitt **„Zugangsdaten: Repo-Pflicht und privater Build“** mit einer
+  Gegenüberstellung: was committet wird (nie Zugangsdaten) und was nur lokal
+  entsteht. Drei Schritte: credential-frei bauen, privat bauen, vor dem Commit
+  zurücksetzen.
+- `.env.example` ist jetzt eine ausdrücklich leere Vorlage mit Ablauf-Kommentar,
+  `build.js --help` verweist auf den Ablauf, und `npm test` bündelt alle
+  Prüfungen inklusive ESLint in einem Durchgang.
+
 ---
 
 ## v4.30 – API-Härtung und optionale Metadaten

@@ -3,6 +3,9 @@
 > Userscript für https://rule34.xxx – hebt gespeicherte Favoriten hervor, lädt alle
 > Favoriten eines Nutzers und sortiert sie direkt in der rule34-Galerie (Score/Random).
 
+**Stand: v4.31** – Quelltext in `src/`, Build-Artefakt `Rule34 Favorites Enhancer.js`.
+Änderungen stehen mit Begründung im [CHANGELOG](CHANGELOG.md).
+
 ## ✨ Features
 
 - **Favoriten-Highlighting** – gespeicherte Favoriten bekommen auf Post-Listen und
@@ -32,13 +35,19 @@
   zentralen Client mit Timeout, exponentiellem Backoff, Jitter, `Retry-After` und
   separaten Rate-Limitern (HTML: 2 parallel/1 Request pro Sekunde; Metadaten:
   1 Request pro Sekunde).
-- **Optionale Metadaten-Anreicherung** – wenn lokale API-Zugangsdaten vorhanden sind,
-  werden bis zu fünf fehlende Scores/Post-Metadaten pro Scan über die offizielle
-  Rule34-API ergänzt. Die Favoriten-Seiten selbst bleiben HTML-Endpunkte, weil die
-  API sie nicht ersetzt.
-- **Abbruch** – jeder Scan besitzt einen `AbortController`; laufende Requests und
-  Retry-Wartezeiten können zentral abgebrochen werden.
-- **Tab-Wechsel-Erkennung** – bei Rückkehr wird geprüft, ob neue Favoriten existieren.
+- **Score-Nachtrag** – wenn lokale API-Zugangsdaten vorhanden sind, werden bis zu
+  fünf Posts, deren Score im HTML nicht gefunden wurde, über die offizielle
+  Rule34-API nachgetragen. Nur der **Score** – er ist der einzige von der API
+  gelieferte Wert, den die Galerie auch anzeigt (Score-Sortierung, Thumb-Tooltip).
+  Die API antwortet unabhängig von einem `fields`-Parameter mit dem vollen Satz,
+  deshalb wird keiner gesendet. Die Favoriten-Seiten selbst bleiben HTML-Endpunkte,
+  weil die API sie nicht ersetzt.
+- **Scan abbrechen** – jeder Scan besitzt einen `AbortController`; während eines
+  laufenden Scans erscheint ein **„Cancel“-Button**, der laufende Requests und
+  Retry-Wartezeiten zentral abbricht. Bereits geladene Seiten bleiben im Cache.
+- **Tab-Wechsel-Erkennung** – bei Rückkehr wird geprüft, ob neue Favoriten
+  existieren. Während und unmittelbar nach einem laufenden Scan wird weder geprüft
+  noch neu geladen, damit ein Scan sein frisch gerendertes Ergebnis nicht wegwirft.
 
 ## 🔨 Build / Entwicklung
 
@@ -53,53 +62,89 @@ npm run build -- --no-bump # baut, ohne die Version zu erhöhen (lokales Testen)
 npm run test:parser   # pure Helfer (core.js)
 npm run test:core     # ID-Extraktion + Queues (core.js/storage.js)
 npm run test:features # Extraktion + Diff-Modus
-npm run test:api      # Timeout, Retry, Rate-Limiter, Abbruch
-npm run test:secrets  # Secret-Leak-Schutz für Quell- und Konfigurationsdateien
-npm run test:smoke    # Mock-Browser-Test: Bundle vs. Git-Stand
+npm run test:api      # Timeout, Retry, Rate-Limiter, Abbruch, Score-Nachtrag
+npm run test:secrets  # Secret-Leak-Schutz für Quell-, Konfig- und Bundle-Dateien
+npm run test:smoke    # Mock-Browser-Test: Bundle vs. Git-Stand, inkl. Scan-Flow
 npm run test:imports  # prüft, ob alle Module-Imports vollständig sind
+npm test              # alles oben inkl. ESLint in einem Durchgang
 npm run lint          # ESLint – eslint:recommended + eqeqeq
 ```
 
 - **Quelle der Wahrheit:** `src/` – `Rule34 Favorites Enhancer.js` ist die gebaute,
-  installierbare Datei und bleibt wie bisher Teil des Repos.
+  installierbare Datei und bleibt wie bisher Teil des Repos. Sie wird **immer
+  credential-frei** committet (siehe unten).
 - **Versionsnummer:** zentral in `src/version.js` – `npm run build` erhöht die
-  Minor-Version nach jedem erfolgreichen Build automatisch.
+  Minor-Version nach jedem erfolgreichen Build automatisch. Für einen bereits
+  vorbereiteten Stand `src/version.js` anpassen und mit `--no-bump` bauen, sonst
+  ist das Artefakt eine Version im Rückstand.
 - **Hinweis zu `npm run`:** Argumente müssen hinter `--` stehen
   (`npm run build -- --no-bump`), sonst interpretiert npm sie als eigene Optionen.
   Direkt mit `node build.js --no-bump` entfällt das.
 
-### Optionale offizielle API-Konfiguration
+### Zugangsdaten: Repo-Pflicht und privater Build
 
-Die API-Metadatenanreicherung ist standardmäßig deaktiviert. Für einen privaten
-lokalen Build:
+Im committeten Stand ist die API-Anreicherung **aus** – das Script läuft ohne
+Zugangsdaten vollständig. Wer sie nutzen will, baut lokal. Die beiden Fälle
+werden leicht verwechselt, deshalb hier getrennt:
 
-1. `.env.example` nach `.env.local` kopieren.
+|  | Repo-Stand (committet) | Privater Build (nur lokal) |
+|---|---|---|
+| Enthält Zugangsdaten | **nie** | einmalig eingebaut |
+| Gehört nach | `origin/main` | in deine lokale Script-Installation |
+| `npm run test:secrets` | grün | schlägt bewusst fehl |
+| Committen / Pushen | ja | **nein** |
+
+**1. Repo-Pflicht – das Bundle credential-frei bauen**
+
+Der sichere Zustand ist die Voreinstellung: `build.js` injiziert nur dann Werte,
+wenn **beide** Variablen gesetzt sind. Für den Repo-Stand also ohne Zugangsdaten
+bauen:
+
+```powershell
+$env:RULE34_API_USER_ID = ''; $env:RULE34_API_KEY = ''
+node build.js --no-bump
+npm run test:secrets
 ```
-Copy-Item .env.example .env.local
+
+Leere Strings verwenden, **nicht** `$null` – sonst greift `build.js` wieder auf
+`.env.local` zurück und der Key landet trotzdem im Bundle. Wer `.env.local`
+ohnehin nicht braucht, benennt sie für diesen einen Build kurz um.
+
+**2. Privater Build – lokal, mit Score-Nachtrag**
+
+```powershell
+Copy-Item .env.example .env.local    # Vorlage ist absichtlich leer
+# RULE34_API_USER_ID und RULE34_API_KEY in .env.local eintragen
+npm run build
 ```
-2. `RULE34_API_USER_ID` und `RULE34_API_KEY` in `.env.local` eintragen.
-3. `npm run build -- --no-bump` ausführen.
 
-`build.js` injiziert die Werte nur in das lokale Bundle. `.env.local` ist
-ignoriert; ein Bundle mit Zugangsdaten darf nicht veröffentlicht werden. Ein
-API-Key, der einmal in Chat, Logs oder einem öffentlichen Repository gelandet
-ist, sollte im Rule34-Konto widerrufen und neu erzeugt werden.
+`build.js` warnt dann ausdrücklich, dass dieser Build Zugangsdaten enthält. Das
+Ergebnis **nicht** committen und nicht weitergeben. Zurück bleibt ein Script,
+das fehlende Scores aus der API nachträgt – der einzige spürbare Unterschied zum
+öffentlichen Build.
 
-> **Regel für den Repo-Stand:** Das committete Bundle ist immer credential-frei.
-> Ein privater Build überschreibt es lokal – danach das Bundle **nicht** committen,
-> sondern vor dem nächsten Build ohne Zugangsdaten neu bauen (PowerShell):
-> ```powershell
-> $env:RULE34_API_USER_ID = ''; $env:RULE34_API_KEY = ''
-> node build.js --no-bump
-> ```
-> Leere Strings verwenden, nicht `$null` – sonst greift `build.js` wieder auf
-> `.env.local` zurück. `npm run test:secrets` weist Bundle mit injizierten
-> Zugangsdaten zurück.
+**3. Vor dem nächsten Commit zurücksetzen**
 
-Die API wird nur für fehlende Post-Metadaten verwendet. Das Laden, Entfernen und
-Wiederherstellen von Favoriten bleibt bei den HTML-Endpunkten. Falls der Browser
-den Cross-Origin-Request blockiert, bleibt der HTML-Scan funktionsfähig und die
-Metadatenanreicherung wird für dieses Vorhaben übersprungen.
+```powershell
+$env:RULE34_API_USER_ID = ''; $env:RULE34_API_KEY = ''
+node build.js --no-bump
+git checkout -- "Rule34 Favorites Enhancer.js"   # credential-freie Fassung
+```
+
+`npm run test:secrets` prüft nicht nur Quell- und Konfigurationsdateien,
+sondern auch das gebaute Artefakt: ein Bundle mit injizierten Zugangsdaten
+wird abgelehnt. Das ist der Grund, warum die Vorlage in `.env.example` leere
+Werte hat.
+
+Ein API-Key, der einmal in Chat, Logs, einem Bundle oder einem gepushten Commit
+gelandet ist, gehört im Rule34-Konto widerrufen und neu erzeugt. Eine bereits
+gepushte Historie lässt sich nur per Rewrite bereinigen (Force-Push); die
+Rotation schützt dich in jedem Fall, der Rewrite nur das Diff.
+
+Die API wird ausschließlich zum Nachtragen fehlender Scores verwendet. Laden,
+Entfernen und Wiederherstellen von Favoriten bleibt bei den HTML-Endpunkten.
+Blockiert der Browser den Cross-Origin-Request, bleibt der HTML-Scan voll
+funktionsfähig und die Anreicherung entfällt.
 
 ## 🧩 Module
 
@@ -107,10 +152,10 @@ Metadatenanreicherung wird für dieses Vorhaben übersprungen.
 |---|---|
 | `core.js` | PageType, gemeinsames `state`-Objekt, pure Helfer (ID-Extraktion) |
 | `storage.js` | IndexedDB-Cache + Removal/Additional-Queues (localStorage) |
-| `api.js` | Zentraler Netzwerk-Client: HTML-/JSON-Requests, Timeout, Retry, Rate-Limit |
+| `api.js` | Zentraler Netzwerk-Client: HTML-/JSON-Requests, Timeout, Retry, Rate-Limit, optionales Score-Nachtragen |
 | `config.js` | Build-Time-Konfiguration und Credential-Funktionen |
 | `scan.js` | Extraktion, Scan-Orchestrierung, `init()`, Entry-Points (**Build-Einstieg**) |
-| `ui.js` | Header-UI (Score/Random/Search), Status, Chunked-Gallery-Renderer |
+| `ui.js` | Header-UI (Score/Random/Search/Cancel/Retry/Undo), Status, Chunked-Gallery-Renderer |
 | `highlight.js` | exploreModule: Favoriten-Rahmen, `addFav`-Hook, MutationObserver |
 | `version.js` | Versionsnummer (eine Quelle für `@version`) |
 
@@ -125,6 +170,13 @@ Metadatenanreicherung wird für dieses Vorhaben übersprungen.
 | `fromBack`, `prevFavCount`, `userId` | localStorage | Scan-Status pro Nutzer |
 | `borderFavs` | localStorage | roter Rahmen an/aus |
 
+Der Cache-Payload je Post ist bewusst klein: `id`, `link`, `src`, `score`. Die
+API liefert zwar deutlich mehr (Maße, Rating, Full-File-URL), das Script zeigte
+davon nie etwas – diese Felder werden seit v4.31 nicht mehr gespeichert.
+`CACHE_VERSION` bleibt bei **4**: Altbestände werden ignoriert und beim nächsten
+Scan ohne diese Felder überschrieben, ein erzwungener Voll-Scan ist dafür nicht
+nötig.
+
 ## ⚠️ Wichtige Hinweise
 
 - **Gleiche Installation:** `@name`, `@namespace` und die Versionshistorie bleiben
@@ -136,7 +188,9 @@ Metadatenanreicherung wird für dieses Vorhaben übersprungen.
 - **API-Zugangsdaten:** Niemals `RULE34_API_KEY` in `src/`, `.env.example`,
   Logs, Issues oder ein veröffentlichtes Bundle schreiben. `.env.local` ist
   ausschließlich für den privaten lokalen Build gedacht und darf **nicht**
-  getrackt werden (`.gitignore` wirkt nicht rückwirkend auf bereits getrackte
-  Dateien).
+  getrackt werden – `.gitignore` wirkt nicht rückwirkend auf bereits getrackte
+  Dateien, ein einmal committetes `.env.local` muss per `git rm --cached` wieder
+  heraus. `npm run test:secrets` deckt Quell-, Konfigurations- **und**
+  Bundle-Dateien ab.
 - **`@icon`:** PNG-Daten-URI (`data:image/png;base64,iVBORw0KGgo…`), konsistent mit
   dem Banner in `build.js`.

@@ -6,6 +6,7 @@
   "scripts": {
     "build": "node build.js",
     "lint": "eslint .",
+    "test": "npm run test:unit && npm run test:imports && npm run test:secrets && npm run test:smoke && npm run lint",
     "test:parser": "node test/parser.test.mjs",
     "test:core": "node test/core.test.mjs",
     "test:features": "node test/features.test.mjs",
