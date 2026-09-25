@@ -18,13 +18,39 @@
    - `highlight.js` = exploreModule: roter Rahmen auf Favoriten-Thumbnails,
      `unsafeWindow.addFav`-Hook, MutationObserver für pagetual.
    - `ui.js` = Header-UI (Score/Random/Search/Progress) + Chunked-Gallery-Renderer.
-   - `api.js` = Netzwerk (Favoriten-Zähler, Seiten-Fetch mit Retry/Backoff).
+   - `api.js` = zentraler Netzwerk-Client (HTML/JSON, Timeout, Retry/Backoff,
+     Rate-Limit, optionale offizielle Metadaten-API).
+   - `config.js` = Build-Time-Konfiguration; Zugangsdaten kommen ausschließlich aus
+     der lokalen, ignorierten `.env.local`.
    - `core.js` = PageType, gemeinsames `state`-Objekt (alle modul-übergreifenden
      Variablen), pure Helfer (ID-Extraktion – testbar).
 3. **Storage:** IndexedDB für den Favoriten-Cache (ein globaler Key, kein User-Scope,
    Migration vom alten `allImagesPayload:{userId}`-Key), localStorage für Queues und
    Einstellungen (`removalQueue`, `additionalQueue`, `fromBack`, `prevFavCount`,
    `userId`, `borderFavs`).
+
+---
+
+## v4.30 – API-Härtung und optionale Metadaten
+
+- Zentraler Request-Client für HTML- und JSON-Aufrufe mit Timeout, `AbortController`,
+  Retry-Only-für-transiente-Fehler, exponentiellem Backoff mit Jitter und
+  `Retry-After`-Unterstützung.
+- Getrennte Rate-Limiter für Favoriten-HTML (2 parallel, 1 Request/Sekunde) und
+  offizielle Metadaten-API (1 Request/Sekunde).
+- Remove-/Undo-Aktionen und Favoriten-Seiten laufen nun über denselben Client;
+  direkte `fetch`-Aufrufe im UI wurden entfernt.
+- Optionales Enrichment fehlender Post-Metadaten über `api.rule34.xxx`, nur wenn
+  beide Werte aus einer lokalen, ignorierten `.env.local` vorhanden sind.
+- abbruchbare Scans und ein Cache-Format v4 für die zusätzlichen Metadatenfelder.
+- API-Key-Leak-Prüfung und Tests für Timeout, Retry, Backoff, `Retry-After`,
+  Abbruch und Rate-Limiter ergänzt.
+
+### Sicherheitshinweis
+
+Ein bereits offengelegter API-Key muss im Rule34-Konto widerrufen und neu erzeugt
+werden. Zugangsdaten gehören ausschließlich in `.env.local`; private Builds mit
+injizierten Zugangsdaten dürfen nicht veröffentlicht werden.
 
 ---
 

@@ -3,7 +3,9 @@
 // - Filter-Pipeline in ui.js (getFilteredResults – Diff-Modus)
 // Lauf: node test/features.test.mjs
 
-globalThis.window = { location: { href: 'https://rule34.xxx/index.php?page=favorites&s=view&id=1234' } };
+// Eine Post-Liste verhindert den automatischen Favorite-Entry-Point beim
+// Import; die extrahierten Funktionen bleiben dadurch vollständig side-effect-frei.
+globalThis.window = { location: { href: 'https://rule34.xxx/index.php?page=post&s=list' } };
 globalThis.document = {
   baseURI: 'https://rule34.xxx/',
   addEventListener() {},
@@ -19,6 +21,8 @@ globalThis.localStorage = {
   setItem: (k, v) => mockStore.set(k, String(v)),
   removeItem: (k) => mockStore.delete(k),
 };
+// Für diese reinen Feature-Tests wird das Highlight-Cache-Startup deaktiviert.
+mockStore.set('borderFavs', 'false');
 
 // scan.js zieht ui.js → api.js; alle DOM-/Netzwerk-Aufrufe passieren erst zur
 // Laufzeit, daher reicht für die puren Funktionen das Stub-Environment oben.
@@ -77,7 +81,16 @@ check('Post-Felder sind id/link/src/score/page', Object.keys(state.results[0]).s
 check('kein tags-Feld im Post', 'tags' in state.results[0], false);
 check('Score 1', state.results.find(p => p.id === '1')?.score, '10');
 check('Score 2 (negativ)', state.results.find(p => p.id === '2')?.score, '-5');
-check('allImages trägt keine tags', 'tags' in state.allImages[0], false);
+resetScanState();
+extractImagesAndTags(mkDoc([mkImg(3)], { 3: '0' }), undefined, 0);
+check('Score 0 bleibt erhalten', state.results[0]?.score, '0');
+resetScanState();
+extractImagesAndTags(false, [{
+  id: '4', link: 'index.php?page=post&s=view&id=4', src: 'cached.jpg', score: '2',
+  rating: 's', fileURL: 'full.jpg', previewURL: 'preview.jpg', width: 800, height: 600,
+}]);
+check('Cache-Metadaten werden beim Reload übernommen', state.results[0]?.rating, 's');
+check('Cache-Post trägt keine tags', 'tags' in state.results[0], false);
 
 // ── Diff-Modus (getFilteredResults mit showOnlyNew) ─────────────────────────
 console.log('Diff-Modus (getFilteredResults mit showOnlyNew):');

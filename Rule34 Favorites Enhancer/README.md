@@ -28,22 +28,33 @@
   rule34-Gallery gerendert; „Remove“-Link entfernt Posts per `fetch` ohne
   Seiten-Reload (inkl. Cache-Bereinigung), danach erscheint ein **„Undo“**-Button,
   der den Post per Server-Add (`addfav.php`) wirklich wiederherstellt.
-- **Netzwerk-Freundlichkeit** – alle Seiten-Fetches laufen durch einen zentralen
-  `RateLimiter` (5 parallel, 1 Request/Sekunde) statt fixer Delays.
+- **Netzwerk-Freundlichkeit** – alle Seiten- und Aktions-Fetches laufen durch einen
+  zentralen Client mit Timeout, exponentiellem Backoff, Jitter, `Retry-After` und
+  separaten Rate-Limitern (HTML: 2 parallel/1 Request pro Sekunde; Metadaten:
+  1 Request pro Sekunde).
+- **Optionale Metadaten-Anreicherung** – wenn lokale API-Zugangsdaten vorhanden sind,
+  werden bis zu fünf fehlende Scores/Post-Metadaten pro Scan über die offizielle
+  Rule34-API ergänzt. Die Favoriten-Seiten selbst bleiben HTML-Endpunkte, weil die
+  API sie nicht ersetzt.
+- **Abbruch** – jeder Scan besitzt einen `AbortController`; laufende Requests und
+  Retry-Wartezeiten können zentral abgebrochen werden.
 - **Tab-Wechsel-Erkennung** – bei Rückkehr wird geprüft, ob neue Favoriten existieren.
 
 ## 🔨 Build / Entwicklung
 
 Das Script wird nicht mehr direkt in einer Datei entwickelt, sondern in `src/`
-(7 Module) und per esbuild zu einer installierbaren Einzeldatei gebaut:
+(8 Module) und per esbuild zu einer installierbaren Einzeldatei gebaut:
 
 ```bash
 npm install          # einmalig – holt esbuild + ESLint (Dev-Dependencies)
 npm run build              # überschreibt Rule34 Favorites Enhancer.js und erhöht danach
                            # automatisch die Minor-Version (v4.16 → v4.17 → …)
 npm run build -- --no-bump # baut, ohne die Version zu erhöhen (lokales Testen)
-npm run test:parser   # 39 Unit-Tests für die pure Helfer (core.js)
-npm run test:core     # 26 Unit-Tests für ID-Extraktion + Queues (core.js/storage.js)
+npm run test:parser   # pure Helfer (core.js)
+npm run test:core     # ID-Extraktion + Queues (core.js/storage.js)
+npm run test:features # Extraktion + Diff-Modus
+npm run test:api      # Timeout, Retry, Rate-Limiter, Abbruch
+npm run test:secrets  # Secret-Leak-Schutz für Quell- und Konfigurationsdateien
 npm run test:smoke    # Mock-Browser-Test: Bundle vs. Git-Stand
 npm run test:imports  # prüft, ob alle Module-Imports vollständig sind
 npm run lint          # ESLint – eslint:recommended + eqeqeq
@@ -57,13 +68,36 @@ npm run lint          # ESLint – eslint:recommended + eqeqeq
   (`npm run build -- --no-bump`), sonst interpretiert npm sie als eigene Optionen.
   Direkt mit `node build.js --no-bump` entfällt das.
 
+### Optionale offizielle API-Konfiguration
+
+Die API-Metadatenanreicherung ist standardmäßig deaktiviert. Für einen privaten
+lokalen Build:
+
+1. `.env.example` nach `.env.local` kopieren.
+```
+Copy-Item .env.example .env.local
+```
+2. `RULE34_API_USER_ID` und `RULE34_API_KEY` in `.env.local` eintragen.
+3. `npm run build -- --no-bump` ausführen.
+
+`build.js` injiziert die Werte nur in das lokale Bundle. `.env.local` ist
+ignoriert; ein Bundle mit Zugangsdaten darf nicht veröffentlicht werden. Ein
+API-Key, der einmal in Chat, Logs oder einem öffentlichen Repository gelandet
+ist, sollte im Rule34-Konto widerrufen und neu erzeugt werden.
+
+Die API wird nur für fehlende Post-Metadaten verwendet. Das Laden, Entfernen und
+Wiederherstellen von Favoriten bleibt bei den HTML-Endpunkten. Falls der Browser
+den Cross-Origin-Request blockiert, bleibt der HTML-Scan funktionsfähig und die
+Metadatenanreicherung wird für dieses Vorhaben übersprungen.
+
 ## 🧩 Module
 
 | Modul | Inhalt |
 |---|---|
 | `core.js` | PageType, gemeinsames `state`-Objekt, pure Helfer (ID-Extraktion) |
 | `storage.js` | IndexedDB-Cache + Removal/Additional-Queues (localStorage) |
-| `api.js` | Netzwerk: Favoriten-Zähler, Seiten-Fetch mit Retry/Backoff |
+| `api.js` | Zentraler Netzwerk-Client: HTML-/JSON-Requests, Timeout, Retry, Rate-Limit |
+| `config.js` | Build-Time-Konfiguration und Credential-Funktionen |
 | `scan.js` | Extraktion, Scan-Orchestrierung, `init()`, Entry-Points (**Build-Einstieg**) |
 | `ui.js` | Header-UI (Score/Random/Search), Status, Chunked-Gallery-Renderer |
 | `highlight.js` | exploreModule: Favoriten-Rahmen, `addFav`-Hook, MutationObserver |
@@ -73,7 +107,7 @@ npm run lint          # ESLint – eslint:recommended + eqeqeq
 
 | Key | Ort | Bedeutung |
 |---|---|---|
-| `R34FavDB` / `favoritesStore` / `allImagesPayload` | IndexedDB | Favoriten-Cache (global, Version 3) |
+| `R34FavDB` / `favoritesStore` / `allImagesPayload` | IndexedDB | Favoriten-Cache (global, Version 4) |
 | `allImagesPayload:{userId}` | IndexedDB | alter user-scoped Key – wird einmalig migriert |
 | `removalQueue` | localStorage | entfernte Favoriten (Warteschlange) |
 | `additionalQueue` | localStorage | frisch favorisierte Posts (Cross-Tab-Sync) |
@@ -88,5 +122,8 @@ npm run lint          # ESLint – eslint:recommended + eqeqeq
 - **Kein Duplicate-Guard:** Anders als beim Combined Script hat dieses Script keinen
   Doppel-Ausführungs-Guard im Header. Falls eine alte Version separat installiert
   ist, alte Installation entfernen.
+- **API-Zugangsdaten:** Niemals `RULE34_API_KEY` in `src/`, `.env.example`,
+  Logs, Issues oder ein veröffentlichtes Bundle schreiben. `.env.local` ist
+  ausschließlich für den privaten lokalen Build gedacht.
 - **`@icon`:** PNG-Daten-URI (`data:image/png;base64,iVBORw0KGgo…`), konsistent mit
   dem Banner in `build.js`.

@@ -3,7 +3,7 @@
 // sind Sortierung, Scan, Diff-Modus, Export/Import und Cache-Panel/Auto-Scan.
 import { state, CACHE_VERSION, parseStoredJson } from './core.js';
 import { idbGet, idbSet, idbDelete, getRemovalQueue, removeFromAdditionalQueue, addToRemovalQueue, removeFromRemovalQueue } from './storage.js';
-import { addFavorite } from './api.js';
+import { addFavorite, removeFavorite } from './api.js';
 import { scan, retryFailedPages, applyAutoScanSetting } from './scan.js';
 
 export function displayScanStatus(text) {
@@ -122,8 +122,7 @@ export function renderResultsToGalleryChunked(items = state.results, batchSize =
         // entfernen und Removal-Queue pflegen, damit er auch aus dem Cache
         // (IndexedDB) verschwindet.
         try {
-          const resp = await fetch(`index.php?page=favorites&s=delete&id=${post.id}&return`);
-          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          await removeFavorite(post.id);
           removeFromAdditionalQueue(post.id);
           addToRemovalQueue(post.id);
           // BUGFIX: Post auch aus state.results/resultIds entfernen – vorher
@@ -222,12 +221,14 @@ export function createHeaderUI() {
   // Search Button (createSearchButton)
   const searchBtn = createActionButton({ label: 'Search', color: '#e26c5e', hoverColor: '#c45a4b', marginLeft: '-5px' });
   state.searchButton = searchBtn;
+  searchBtn.style.position = "sticky";
   searchBtn.onclick  = () => { scan(); };
 
   // Retry Button – nur sichtbar, wenn Seiten fehlgeschlagen sind
   // (Sichtbarkeit steuert scan.js via updateRetryButtonVisibility).
   const retryBtn = createActionButton({ label: 'Retry', color: '#d08a2c', hoverColor: '#b5741f', display: 'none' });
   state.retryButton = retryBtn;
+  retryBtn.style.position = "sticky";
   retryBtn.onclick  = () => { retryFailedPages(); };
 
   // Undo Button – erscheint nur nach einem fetch-Remove, stellt den

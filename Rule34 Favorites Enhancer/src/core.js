@@ -5,7 +5,7 @@
 // ── Konstanten ──────────────────────────────────────────────────────────────
 export const DB_NAME = 'R34FavDB';
 export const STORE_NAME = 'favoritesStore';
-export const CACHE_VERSION = 3;
+export const CACHE_VERSION = 4;
 
 // ── PageType ────────────────────────────────────────────────────────────────
 export const PageType = {
@@ -46,6 +46,7 @@ export const state = {
   additionalQueueCache: new Set(),
   scanInProgress: false,
   scanIncomplete: false,
+  scanAbortController: null,
   failedScanPages: new Set(),
   searchButton: null,
   retryButton: null,

@@ -2,12 +2,12 @@
 // @name         Rule34 Favorites Enhancer
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      4.29
-// @description  Favoriten hervorheben, alle laden & sortieren (Score/Random) – direkt in der rule34.xxx-Galerie
+// @version      4.30
+// @description  Favoriten hervorheben, alle laden & sortieren (Score/Random) – direkt in der rule34-Galerie
 // @match        https://rule34.xxx/index.php?page=post&s=list*
 // @match        https://rule34.xxx/index.php?page=post&s=view&id=*
 // @match        https://rule34.xxx/index.php?page=favorites&s=view&id=*
-// @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAABOAACBEBD/UVH///9FPR7/AAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC
+// @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAABOAACBEBD/UVH///9FPR7/AAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2lBvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC
 // @tag          Eigene Scripts
 // @grant        unsafeWindow
 // @run-at       document-idle
@@ -28,7 +28,7 @@
   // src/core.js
   var DB_NAME = "R34FavDB";
   var STORE_NAME = "favoritesStore";
-  var CACHE_VERSION = 3;
+  var CACHE_VERSION = 4;
   var PageType = {
     FAVORITE_VIEW: "FAVORITE_VIEW",
     POST_LIST: "POST_LIST",
@@ -65,6 +65,7 @@
     additionalQueueCache: /* @__PURE__ */ new Set(),
     scanInProgress: false,
     scanIncomplete: false,
+    scanAbortController: null,
     failedScanPages: /* @__PURE__ */ new Set(),
     searchButton: null,
     retryButton: null,
@@ -148,24 +149,24 @@
   function openDB() {
     if (dbPromise) return dbPromise;
     const current = new Promise((resolve, reject) => {
-      const request = indexedDB.open(DB_NAME, 1);
-      request.onupgradeneeded = (e) => {
+      const request2 = indexedDB.open(DB_NAME, 1);
+      request2.onupgradeneeded = (e) => {
         const db = e.target.result;
         if (!db.objectStoreNames.contains(STORE_NAME)) {
           db.createObjectStore(STORE_NAME);
         }
       };
-      request.onsuccess = () => {
-        const db = request.result;
+      request2.onsuccess = () => {
+        const db = request2.result;
         db.onversionchange = () => db.close();
         db.onclose = () => {
           if (dbPromise === current) dbPromise = null;
         };
         resolve(db);
       };
-      request.onerror = () => {
+      request2.onerror = () => {
         if (dbPromise === current) dbPromise = null;
-        reject(request.error);
+        reject(request2.error);
       };
     });
     dbPromise = current;
@@ -187,9 +188,9 @@
     return new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, "readonly");
       const store = tx.objectStore(STORE_NAME);
-      const request = store.get(key);
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
+      const request2 = store.get(key);
+      request2.onsuccess = () => resolve(request2.result);
+      request2.onerror = () => reject(request2.error);
     });
   }
   async function idbDelete(key) {
@@ -239,7 +240,12 @@
         src: img.getAttribute("src"),
         link: `index.php?page=post&s=view&id=${id}`,
         id,
-        score: img.score
+        score: img.score,
+        rating: img.rating ?? null,
+        fileURL: img.fileURL ?? null,
+        previewURL: img.previewURL ?? null,
+        width: img.width ?? null,
+        height: img.height ?? null
       };
     }).filter(Boolean);
     if (state.appendLoadedSave) {
@@ -247,7 +253,12 @@
         src: img.src,
         link: img.link,
         id: img.id,
-        score: img.score
+        score: img.score,
+        rating: img.rating ?? null,
+        fileURL: img.fileURL ?? null,
+        previewURL: img.previewURL ?? null,
+        width: img.width ?? null,
+        height: img.height ?? null
       })));
     }
     const payload = {
@@ -342,112 +353,441 @@
     }, 500);
   }
 
+  // src/config.js
+  var injectedUserId = true ? "5598646" : "";
+  var injectedApiKey = true ? "df635ee14f0702f7ec17ca9cc26c866cdcb1b7cec6a83797abb9b36a75324b1085aea48d4f6dafec920719e053dd856e9e0ad1bb667872146e06d97c36c53e0f" : "";
+  var API_CONFIG = Object.freeze({
+    origin: "https://api.rule34.xxx",
+    userId: injectedUserId.trim(),
+    apiKey: injectedApiKey.trim(),
+    timeoutMs: 15e3,
+    maxAttempts: 4,
+    maxBackoffMs: 3e4,
+    retryBaseMs: 1e3,
+    retryJitterMs: 500,
+    page: Object.freeze({
+      concurrency: 2,
+      minIntervalMs: 1e3,
+      timeoutMs: 2e4
+    }),
+    metadata: Object.freeze({
+      concurrency: 1,
+      minIntervalMs: 1e3,
+      timeoutMs: 1e4,
+      maxItemsPerScan: 5
+    })
+  });
+  function hasApiCredentials() {
+    return Boolean(API_CONFIG.userId && API_CONFIG.apiKey);
+  }
+
   // src/api.js
-  var MAX_RETRIES = 5;
-  var BACKOFF_BASE_MS = 2e3;
-  var MAX_BACKOFF_MS = 3e4;
-  var _RateLimiter_instances, tick_fn;
+  var RequestError = class extends Error {
+    constructor(message, { kind = "network", status = 0, retryAfterMs = 0, cause } = {}) {
+      super(message);
+      this.name = "RequestError";
+      this.kind = kind;
+      this.status = status;
+      this.retryAfterMs = retryAfterMs;
+      if (cause !== void 0) this.cause = cause;
+    }
+  };
+  var AbortError = class extends Error {
+    constructor(message = "Request aborted") {
+      super(message);
+      this.name = "AbortError";
+      this.kind = "aborted";
+    }
+  };
+  var RETRYABLE_STATUSES = /* @__PURE__ */ new Set([408, 425, 429, 500, 502, 503, 504]);
+  var NO_RETRY_STATUSES = /* @__PURE__ */ new Set([400, 401, 403, 404, 422]);
+  var _RateLimiter_instances, acquire_fn, releaseNext_fn, waitForTurn_fn;
   var RateLimiter = class {
-    constructor({ concurrency, ratePerSecond }) {
+    constructor({ concurrency, minIntervalMs }) {
       __privateAdd(this, _RateLimiter_instances);
+      if (!Number.isInteger(concurrency) || concurrency < 1) {
+        throw new Error("concurrency must be >= 1");
+      }
+      if (!Number.isFinite(minIntervalMs) || minIntervalMs < 0) {
+        throw new Error("minIntervalMs must be >= 0");
+      }
       this.concurrency = concurrency;
-      this.delayMs = Math.round(1e3 / ratePerSecond);
+      this.minIntervalMs = minIntervalMs;
       this.active = 0;
+      this.nextStartAt = 0;
       this.queue = [];
     }
-    async run(fn) {
-      if (this.active >= this.concurrency) {
-        await new Promise((resolve) => this.queue.push(resolve));
-      }
-      this.active += 1;
+    async run(fn, signal) {
+      throwIfAborted(signal);
+      await __privateMethod(this, _RateLimiter_instances, acquire_fn).call(this, signal);
       try {
-        await __privateMethod(this, _RateLimiter_instances, tick_fn).call(this);
+        throwIfAborted(signal);
+        await __privateMethod(this, _RateLimiter_instances, waitForTurn_fn).call(this, signal);
         return await fn();
       } finally {
         this.active -= 1;
-        const next = this.queue.shift();
-        if (next) next();
+        __privateMethod(this, _RateLimiter_instances, releaseNext_fn).call(this);
       }
     }
   };
   _RateLimiter_instances = new WeakSet();
-  tick_fn = async function() {
-    const last = this.lastRunAt || 0;
-    const wait = Math.max(0, this.delayMs - (Date.now() - last));
-    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-    this.lastRunAt = Date.now();
+  acquire_fn = async function(signal) {
+    if (this.active < this.concurrency) {
+      this.active += 1;
+      return;
+    }
+    await new Promise((resolve, reject) => {
+      const entry = { resolve, reject, signal, onAbort: null };
+      if (signal) {
+        entry.onAbort = () => {
+          const index = this.queue.indexOf(entry);
+          if (index !== -1) this.queue.splice(index, 1);
+          reject(new AbortError());
+        };
+        signal.addEventListener("abort", entry.onAbort, { once: true });
+      }
+      this.queue.push(entry);
+    });
   };
-  var pageRequestLimiter = new RateLimiter({ concurrency: 5, ratePerSecond: 1 });
+  releaseNext_fn = function() {
+    while (this.queue.length > 0) {
+      const entry = this.queue.shift();
+      if (entry.onAbort) entry.signal?.removeEventListener("abort", entry.onAbort);
+      if (entry.signal?.aborted) {
+        entry.reject(new AbortError());
+        continue;
+      }
+      this.active += 1;
+      entry.resolve();
+      return;
+    }
+  };
+  waitForTurn_fn = async function(signal) {
+    const now = Date.now();
+    const startAt = Math.max(now, this.nextStartAt);
+    this.nextStartAt = startAt + this.minIntervalMs;
+    const waitMs = startAt - now;
+    if (waitMs > 0) await sleep(waitMs, signal);
+    throwIfAborted(signal);
+  };
+  var pageRequestLimiter = new RateLimiter(API_CONFIG.page);
+  var metadataRequestLimiter = new RateLimiter(API_CONFIG.metadata);
+  function isRetryableStatus(status) {
+    return RETRYABLE_STATUSES.has(status);
+  }
+  function isRetryableError(error) {
+    if (isAbortError(error)) return false;
+    if (error instanceof TypeError) return true;
+    return error instanceof RequestError && (error.kind === "network" || error.kind === "timeout");
+  }
+  function isAbortError(error) {
+    return error instanceof AbortError || error?.name === "AbortError";
+  }
+  function parseRetryAfter(value, now = Date.now()) {
+    if (value === null || value === void 0) return 0;
+    const seconds = Number(value);
+    if (Number.isFinite(seconds) && seconds >= 0) return Math.round(seconds * 1e3);
+    const date = Date.parse(String(value));
+    if (Number.isFinite(date)) return Math.max(0, date - now);
+    return 0;
+  }
+  function getRetryDelayMs(attempt, { retryAfterMs = 0, random = Math.random } = {}) {
+    const exponential = API_CONFIG.retryBaseMs * 2 ** Math.max(0, attempt - 1);
+    const jitter = Math.floor(random() * API_CONFIG.retryJitterMs);
+    return Math.max(retryAfterMs, Math.min(API_CONFIG.maxBackoffMs, exponential + jitter));
+  }
+  function sleep(ms, signal) {
+    if (ms <= 0) {
+      throwIfAborted(signal);
+      return Promise.resolve();
+    }
+    return new Promise((resolve, reject) => {
+      let timer;
+      const onAbort = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+        reject(new AbortError());
+      };
+      timer = setTimeout(() => {
+        signal?.removeEventListener("abort", onAbort);
+        resolve();
+      }, ms);
+      if (signal) {
+        if (signal.aborted) onAbort();
+        else signal.addEventListener("abort", onAbort, { once: true });
+      }
+    });
+  }
+  function throwIfAborted(signal) {
+    if (signal?.aborted) throw new AbortError();
+  }
+  function withTimeout(signal, timeoutMs) {
+    const controller = new AbortController();
+    let timedOut = false;
+    let rejectAbort;
+    const abortPromise = new Promise((_, reject) => {
+      rejectAbort = reject;
+    });
+    const onAbort = () => {
+      controller.abort();
+      rejectAbort(new Error("request aborted"));
+    };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      onAbort();
+    }, timeoutMs);
+    if (signal) {
+      if (signal.aborted) onAbort();
+      else signal.addEventListener("abort", onAbort, { once: true });
+    }
+    return {
+      signal: controller.signal,
+      abortPromise,
+      get timedOut() {
+        return timedOut;
+      },
+      cleanup() {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+      }
+    };
+  }
+  function safeUrlForLog(url) {
+    try {
+      const parsed = new URL(url);
+      for (const key of [...parsed.searchParams.keys()]) {
+        if (/key|token|secret|auth/i.test(key)) parsed.searchParams.set(key, "[redacted]");
+      }
+      return parsed.toString();
+    } catch {
+      return "[invalid-url]";
+    }
+  }
+  function responseError(response, url) {
+    return new RequestError(`HTTP ${response.status} for ${safeUrlForLog(url)}`, {
+      kind: response.status >= 400 && response.status < 500 ? "http" : "server",
+      status: response.status,
+      retryAfterMs: parseRetryAfter(response.headers?.get?.("Retry-After"))
+    });
+  }
+  async function request(url, {
+    method = "GET",
+    headers = {},
+    body,
+    signal,
+    timeoutMs = API_CONFIG.timeoutMs,
+    limiter,
+    maxAttempts = API_CONFIG.maxAttempts,
+    responseType = "text",
+    retryDelay = getRetryDelayMs
+  } = {}) {
+    const options = { method, headers, body, signal, timeoutMs, maxAttempts, responseType, retryDelay };
+    if (limiter) return limiter.run(() => requestWithoutLimiter(url, options), signal);
+    return requestWithoutLimiter(url, options);
+  }
+  async function requestWithoutLimiter(url, options) {
+    const {
+      method,
+      headers,
+      body,
+      signal,
+      timeoutMs,
+      maxAttempts,
+      responseType,
+      retryDelay
+    } = options;
+    let lastError;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      throwIfAborted(signal);
+      lastError = null;
+      const timeout = withTimeout(signal, timeoutMs);
+      try {
+        let response;
+        try {
+          const fetchPromise = fetch(url, {
+            method,
+            headers,
+            body,
+            signal: timeout.signal
+          });
+          response = await Promise.race([fetchPromise, timeout.abortPromise]);
+        } catch (error) {
+          if (signal?.aborted) throw new AbortError();
+          if (isAbortError(error) && !timeout.timedOut) throw new AbortError();
+          lastError = timeout.timedOut ? new RequestError(`Request timeout for ${safeUrlForLog(url)}`, { kind: "timeout", cause: error }) : new RequestError(`Network error for ${safeUrlForLog(url)}`, { kind: "network", cause: error });
+        }
+        if (lastError) {
+          if (attempt >= maxAttempts || !isRetryableError(lastError)) throw lastError;
+          await sleep(retryDelay(attempt, { retryAfterMs: lastError.retryAfterMs }), signal);
+          continue;
+        }
+        if (!response.ok) {
+          const error = responseError(response, url);
+          if (NO_RETRY_STATUSES.has(response.status) || !isRetryableStatus(response.status) || attempt >= maxAttempts) {
+            throw error;
+          }
+          lastError = error;
+          await sleep(retryDelay(attempt, { retryAfterMs: error.retryAfterMs }), signal);
+          continue;
+        }
+        try {
+          const bodyPromise = responseType === "json" ? response.json() : responseType === "blob" ? response.blob() : response.text();
+          return await Promise.race([bodyPromise, timeout.abortPromise]);
+        } catch (error) {
+          if (signal?.aborted) throw new AbortError();
+          if (isAbortError(error) && !timeout.timedOut) throw new AbortError();
+          if (timeout.timedOut) {
+            throw new RequestError(`Request timeout for ${safeUrlForLog(url)}`, {
+              kind: "timeout",
+              cause: error
+            });
+          }
+          throw new RequestError(`Invalid response body for ${safeUrlForLog(url)}`, {
+            kind: "parse",
+            cause: error
+          });
+        }
+      } catch (error) {
+        if (error instanceof AbortError || error?.name === "AbortError") throw error;
+        if (error instanceof RequestError && (error.kind === "http" || error.kind === "parse")) throw error;
+        lastError = error;
+        if (attempt >= maxAttempts || !isRetryableError(error)) throw error;
+        await sleep(retryDelay(attempt), signal);
+      } finally {
+        timeout.cleanup();
+      }
+    }
+    throw lastError ?? new RequestError(`Request failed for ${safeUrlForLog(url)}`);
+  }
   var FAV_COUNT_TTL_MS = 5e3;
   var favCountCache = { uid: null, value: null, at: 0 };
-  var favCountInFlight = null;
-  function getFavoritesCount(uid) {
+  var favCountInFlight = /* @__PURE__ */ new Map();
+  function getFavoritesCount(uid, options = {}) {
+    const key = String(uid);
     const now = Date.now();
-    if (favCountCache.uid === uid && now - favCountCache.at < FAV_COUNT_TTL_MS) {
+    if (favCountCache.uid === key && now - favCountCache.at < FAV_COUNT_TTL_MS) {
       return Promise.resolve(favCountCache.value);
     }
-    if (favCountInFlight) return favCountInFlight;
-    favCountInFlight = (async () => {
-      try {
-        const resp = await fetch(`https://rule34.xxx/index.php?page=account&s=profile&id=${uid}`);
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        const doc = new DOMParser().parseFromString(await resp.text(), "text/html");
+    if (!favCountInFlight.has(key)) {
+      const requestPromise = request(
+        `https://rule34.xxx/index.php?page=account&s=profile&id=${encodeURIComponent(key)}`,
+        { ...options, limiter: options.limiter ?? pageRequestLimiter, responseType: "text" }
+      ).then((html) => {
+        const doc = new DOMParser().parseFromString(html, "text/html");
         const favLink = Array.from(doc.querySelectorAll("a")).find((a) => a.href.includes("page=favorites&s=view"));
-        if (!favLink || favLink.textContent === null) throw new Error("Favorites link not found");
+        if (!favLink || favLink.textContent === null) {
+          throw new RequestError("Favorites link not found", { kind: "parse" });
+        }
         const count = parseFavoriteCount(favLink.textContent);
-        favCountCache = { uid, value: count, at: Date.now() };
+        favCountCache = { uid: key, value: count, at: Date.now() };
         return count;
-      } catch (e) {
-        console.error("Error fetching favorites count:", e);
+      }).catch((error) => {
+        if (isAbortError(error)) throw error;
+        favCountCache = { uid: key, value: null, at: Date.now() };
+        console.error("Error fetching favorites count:", error.message);
         return null;
-      } finally {
-        favCountInFlight = null;
-      }
-    })();
-    return favCountInFlight;
+      }).finally(() => favCountInFlight.delete(key));
+      favCountInFlight.set(key, requestPromise);
+    }
+    return favCountInFlight.get(key);
   }
-  async function addFavorite(id) {
+  async function addFavorite(id, options = {}) {
     try {
-      const resp = await fetch(`https://rule34.xxx/public/addfav.php?id=${id}`);
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const status = parseInt(await resp.text(), 10);
-      return status === 3;
-    } catch (e) {
-      console.error("Add favorite failed:", e);
+      const text = await request(
+        `https://rule34.xxx/public/addfav.php?id=${encodeURIComponent(id)}`,
+        { ...options, limiter: options.limiter ?? pageRequestLimiter, responseType: "text" }
+      );
+      return Number.parseInt(text, 10) === 3;
+    } catch (error) {
+      if (!isAbortError(error)) console.error("Add favorite failed:", error.message);
       return false;
     }
   }
-  function getRetryDelay(retryCount) {
-    const exponential = BACKOFF_BASE_MS * Math.pow(2, retryCount);
-    const jitter = Math.floor(Math.random() * 750);
-    return Math.min(exponential + jitter, MAX_BACKOFF_MS);
-  }
-  async function fetchFavoritesPage(page, retryCount = 0) {
-    const url = `https://rule34.xxx/index.php?page=favorites&s=view&id=${state.userId}&pid=${page * 50}`;
+  async function removeFavorite(id, options = {}) {
     try {
-      const response = await pageRequestLimiter.run(() => fetch(url));
-      if (response.status === 429 || response.status === 503) {
-        if (retryCount >= MAX_RETRIES) {
-          console.error(`Page ${page}: max retries`);
-          return null;
-        }
-        await new Promise((r) => setTimeout(r, getRetryDelay(retryCount)));
-        return fetchFavoritesPage(page, retryCount + 1);
-      }
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const doc = new DOMParser().parseFromString(await response.text(), "text/html");
+      await request(
+        `https://rule34.xxx/index.php?page=favorites&s=delete&id=${encodeURIComponent(id)}&return`,
+        { ...options, limiter: options.limiter ?? pageRequestLimiter, responseType: "text" }
+      );
+      return true;
+    } catch (error) {
+      if (!isAbortError(error)) console.error("Remove favorite failed:", error.message);
+      throw error;
+    }
+  }
+  async function fetchFavoritesPage(page, options = {}) {
+    const url = `https://rule34.xxx/index.php?page=favorites&s=view&id=${encodeURIComponent(state.userId)}&pid=${page * 50}`;
+    try {
+      const html = await request(url, {
+        ...options,
+        limiter: options.limiter ?? pageRequestLimiter,
+        responseType: "text",
+        timeoutMs: options.timeoutMs ?? API_CONFIG.page.timeoutMs
+      });
+      const doc = new DOMParser().parseFromString(html, "text/html");
       if (!doc.querySelector(".thumb img[src]")) {
-        throw new Error("Favorites page contains no thumbnails");
+        throw new RequestError("Favorites page contains no thumbnails", { kind: "parse" });
       }
       return doc;
-    } catch (err) {
-      if (retryCount < MAX_RETRIES) {
-        await new Promise((r) => setTimeout(r, getRetryDelay(retryCount)));
-        return fetchFavoritesPage(page, retryCount + 1);
-      }
-      console.error(`Page ${page}: failed after ${MAX_RETRIES} retries.`, err);
+    } catch (error) {
+      if (isAbortError(error)) throw error;
+      console.error(`Page ${page}: failed after retries.`, error.message);
       return null;
     }
+  }
+  function buildOfficialPostUrl(id, { fields = "tag_info" } = {}) {
+    if (!hasApiCredentials()) return null;
+    const params = new URLSearchParams({
+      page: "dapi",
+      s: "post",
+      q: "index",
+      json: "1",
+      id: String(id),
+      fields,
+      user_id: API_CONFIG.userId,
+      api_key: API_CONFIG.apiKey
+    });
+    return `${API_CONFIG.origin}/index.php?${params.toString()}`;
+  }
+  async function fetchPostMetadata(id, options = {}) {
+    const url = buildOfficialPostUrl(id);
+    if (!url) return null;
+    const payload = await request(url, {
+      ...options,
+      limiter: options.limiter ?? metadataRequestLimiter,
+      responseType: "json",
+      timeoutMs: options.timeoutMs ?? API_CONFIG.metadata.timeoutMs
+    });
+    const post = Array.isArray(payload) ? payload[0] : Array.isArray(payload?.post) ? payload.post[0] : payload?.post ?? (Array.isArray(payload?.posts) ? payload.posts[0] : payload?.posts);
+    if (!post || String(post.id) !== String(id)) return null;
+    return {
+      id: String(post.id),
+      score: post.score ?? null,
+      rating: post.rating ?? null,
+      fileURL: post.file_url ?? post.fileURL ?? null,
+      previewURL: post.preview_url ?? post.previewURL ?? null,
+      width: post.width ?? null,
+      height: post.height ?? null
+    };
+  }
+  async function enrichPostMetadata(posts, options = {}) {
+    if (!hasApiCredentials() || !Array.isArray(posts) || posts.length === 0) return posts;
+    const maxItems = options.maxItems ?? API_CONFIG.metadata.maxItemsPerScan;
+    const candidates = posts.filter((post) => post && (post.score === null || post.score === void 0)).filter((post, index, list) => list.findIndex((other) => String(other.id) === String(post.id)) === index).slice(0, maxItems);
+    for (const post of candidates) {
+      try {
+        const metadata = await fetchPostMetadata(post.id, options);
+        if (metadata) {
+          Object.assign(post, metadata);
+          if (!post.src && metadata.previewURL) post.src = metadata.previewURL;
+        }
+      } catch (error) {
+        if (isAbortError(error)) throw error;
+        console.warn(`Metadata enrichment failed for post ${post.id}: ${error.message}`);
+        if (error.status !== 404) break;
+      }
+    }
+    return posts;
   }
 
   // src/ui.js
@@ -542,8 +882,7 @@
         remove.href = "#";
         remove.onclick = async function() {
           try {
-            const resp = await fetch(`index.php?page=favorites&s=delete&id=${post.id}&return`);
-            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+            await removeFavorite(post.id);
             removeFromAdditionalQueue(post.id);
             addToRemovalQueue(post.id);
             const idx = state.results.indexOf(post);
@@ -620,11 +959,13 @@
     });
     const searchBtn = createActionButton({ label: "Search", color: "#e26c5e", hoverColor: "#c45a4b", marginLeft: "-5px" });
     state.searchButton = searchBtn;
+    searchBtn.style.position = "sticky";
     searchBtn.onclick = () => {
       scan();
     };
     const retryBtn = createActionButton({ label: "Retry", color: "#d08a2c", hoverColor: "#b5741f", display: "none" });
     state.retryButton = retryBtn;
+    retryBtn.style.position = "sticky";
     retryBtn.onclick = () => {
       retryFailedPages();
     };
@@ -983,7 +1324,7 @@
       if (!imageId) return;
       if (!loadedImgs) {
         if (pageNumber !== null) image.__r34Page = pageNumber;
-        image.score = postScores.get(imageId) || null;
+        image.score = postScores.get(imageId) ?? null;
         if (!state.allImageIds.has(imageId)) {
           state.allImageIds.add(imageId);
           state.allImages.push(image);
@@ -996,6 +1337,11 @@
         score: image.score,
         page: pageNumber
       };
+      if (loadedImgs) {
+        for (const field of ["rating", "fileURL", "previewURL", "width", "height"]) {
+          if (image[field] !== void 0) post[field] = image[field];
+        }
+      }
       if (!state.resultIds.has(post.id)) {
         state.resultIds.add(post.id);
         state.results.push(post);
@@ -1011,6 +1357,29 @@
     state.allImages.sort((a, b) => pageOf(a) - pageOf(b));
     state.results.sort((a, b) => resultPageOf(a) - resultPageOf(b));
     if (state.allImages.length) state.lastImageId = getImageId(state.allImages[state.allImages.length - 1]);
+  }
+  var METADATA_FIELDS = ["score", "rating", "fileURL", "previewURL", "width", "height"];
+  function syncMetadataToScanImages() {
+    const byId = new Map(state.results.map((post) => [String(post.id), post]));
+    const apply = (image) => {
+      const post = byId.get(String(getImageId(image)));
+      if (!post) return;
+      for (const field of METADATA_FIELDS) {
+        if (post[field] !== null && post[field] !== void 0) image[field] = post[field];
+      }
+    };
+    state.allImages.forEach(apply);
+    state.loadedImages.forEach(apply);
+  }
+  async function enrichScannedResults(signal) {
+    if (state.results.length === 0) return;
+    try {
+      await enrichPostMetadata(state.results, { signal });
+      syncMetadataToScanImages();
+    } catch (error) {
+      if (isAbortError(error)) throw error;
+      console.warn("Post-Metadaten konnten nicht vollst\xE4ndig geladen werden:", error.message);
+    }
   }
   function setScanInProgress(value) {
     state.scanInProgress = value;
@@ -1039,12 +1408,14 @@
     if (state.scanInProgress) return;
     const failedPages = [...state.failedScanPages];
     if (failedPages.length === 0) return;
+    const controller = new AbortController();
+    state.scanAbortController = controller;
     setScanInProgress(true);
     try {
       let done = 0;
       for (const page of failedPages) {
         try {
-          const doc = await fetchFavoritesPage(page);
+          const doc = await fetchFavoritesPage(page, { signal: controller.signal });
           if (!doc) {
             markScanIncomplete(page);
           } else {
@@ -1052,6 +1423,7 @@
             state.failedScanPages.delete(page);
           }
         } catch (err) {
+          if (isAbortError(err)) throw err;
           markScanIncomplete(page, err);
         }
         done++;
@@ -1059,8 +1431,17 @@
       }
       state.scanIncomplete = state.failedScanPages.size > 0;
       sortScanResultsByPage();
-      await finishScanAndDisplay();
+      await finishScanAndDisplay(controller.signal);
+    } catch (error) {
+      if (isAbortError(error)) {
+        displayScanStatus("scan cancelled");
+      } else {
+        state.scanIncomplete = true;
+        displayScanStatus("scan failed");
+        console.error("Retry scan failed:", error);
+      }
     } finally {
+      if (state.scanAbortController === controller) state.scanAbortController = null;
       setScanInProgress(false);
     }
   }
@@ -1070,6 +1451,8 @@
       displayScanStatus("favorites count unavailable");
       return;
     }
+    const controller = new AbortController();
+    state.scanAbortController = controller;
     setScanInProgress(true);
     resetScanStatus();
     state.results = [];
@@ -1081,34 +1464,46 @@
           state.allImageIds = /* @__PURE__ */ new Set();
           state.appendLoadedSave = false;
         }
-        if (state.fullScan) await searchAllPages();
-        else await searchNewPages();
+        if (state.fullScan) await searchAllPages(0, controller.signal);
+        else await searchNewPages(controller.signal);
       } else {
-        await loadAllPages();
+        await loadAllPages(controller.signal);
       }
-    } catch (e) {
-      state.scanIncomplete = true;
-      displayScanStatus("scan failed");
-      console.error("Scan failed:", e);
+    } catch (error) {
+      if (isAbortError(error) || controller.signal.aborted) {
+        displayScanStatus("scan cancelled");
+      } else {
+        state.scanIncomplete = true;
+        displayScanStatus("scan failed");
+        console.error("Scan failed:", error);
+      }
     } finally {
+      if (state.scanAbortController === controller) state.scanAbortController = null;
       updateRetryButtonVisibility();
       setScanInProgress(false);
     }
   }
-  async function loadAllPages() {
+  function cancelScan() {
+    const controller = state.scanAbortController;
+    if (!controller || controller.signal.aborted) return false;
+    controller.abort();
+    displayScanStatus("scan cancelled");
+    return true;
+  }
+  async function loadAllPages(signal) {
     state.results = [];
     state.resultIds = /* @__PURE__ */ new Set();
     extractImagesAndTags(false, state.loadedImages);
-    await finishScanAndDisplay();
+    await finishScanAndDisplay(signal);
   }
-  async function pagedFetch({ startPage = 0, maxPages = Infinity, statusSuffix = "" } = {}) {
+  async function pagedFetch({ startPage = 0, maxPages = Infinity, statusSuffix = "", signal } = {}) {
     const totalPages = Math.min(maxPages, Math.ceil((Number(state.actualFavCount) || 0) / 50));
     let loadedCount = Math.max(0, startPage);
     const pages = [];
     for (let page = Math.max(0, startPage); page < totalPages; page++) pages.push(page);
     await Promise.all(pages.map(async (page) => {
       try {
-        const doc = await fetchFavoritesPage(page);
+        const doc = await fetchFavoritesPage(page, { signal });
         if (!doc) {
           markScanIncomplete(page);
           return;
@@ -1117,12 +1512,13 @@
         if (state.images && state.images.length > 0) loadedCount++;
         displayScanStatus(`scanning: ${loadedCount} / ${totalPages}${statusSuffix}`);
       } catch (err) {
+        if (isAbortError(err)) throw err;
         markScanIncomplete(page, err);
       }
     }));
     return totalPages;
   }
-  async function searchAllPages(startPage = 0) {
+  async function searchAllPages(startPage = 0, signal) {
     if (startPage === 0) {
       state.allImages = [];
       state.allImageIds = /* @__PURE__ */ new Set();
@@ -1130,16 +1526,16 @@
       state.resultIds = /* @__PURE__ */ new Set();
       state.appendLoadedSave = false;
     }
-    await pagedFetch({ startPage, statusSuffix: "  (full)" });
+    await pagedFetch({ startPage, statusSuffix: "  (full)", signal });
     sortScanResultsByPage();
-    await finishScanAndDisplay();
+    await finishScanAndDisplay(signal);
   }
-  async function searchNewPages() {
+  async function searchNewPages(signal) {
     state.allImages = [];
     state.results = [];
     state.allImageIds = /* @__PURE__ */ new Set();
     state.resultIds = /* @__PURE__ */ new Set();
-    const totalPages = await pagedFetch({ maxPages: 10 });
+    const totalPages = await pagedFetch({ maxPages: 10, signal });
     sortScanResultsByPage();
     const lastResultId = state.lastImageId;
     const indexToDelete = state.loadedImages.findIndex((item) => getPostIdFromLink(item.link) === lastResultId);
@@ -1147,15 +1543,16 @@
       state.loadedImages.splice(0, indexToDelete + 1);
       extractImagesAndTags(false, state.loadedImages);
       state.appendLoadedSave = true;
-      await finishScanAndDisplay();
+      await finishScanAndDisplay(signal);
     } else if (totalPages <= 10) {
       resetScanStatus();
-      await searchAllPages(0);
+      await searchAllPages(0, signal);
     } else {
-      await searchAllPages(10);
+      await searchAllPages(10, signal);
     }
   }
-  async function finishScanAndDisplay() {
+  async function finishScanAndDisplay(signal) {
+    if (state.needScan && !state.scanIncomplete) await enrichScannedResults(signal);
     if (state.needScan && !state.scanIncomplete) {
       try {
         if (state.appendLoadedSave) {
@@ -1222,7 +1619,7 @@
       if (hasNew && !state.scanInProgress) {
         state.needScan = true;
         state.fullScan = false;
-        await searchNewPages();
+        await scan();
       }
     } catch (err) {
       console.error("Auto-Scan fehlgeschlagen:", err);
