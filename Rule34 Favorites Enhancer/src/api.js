@@ -1,128 +1,459 @@
-// api.js – Netzwerk: Favoriten-Zähler + Favoriten-Seiten mit Retry/Backoff.
+// api.js – zentraler Netzwerk-Client für HTML- und optionale JSON-API-Aufrufe.
 import { state, parseFavoriteCount } from './core.js';
+import { API_CONFIG, hasApiCredentials } from './config.js';
 
-const MAX_RETRIES       = 5;
-const BACKOFF_BASE_MS   = 2000;
-const MAX_BACKOFF_MS    = 30000;
+export class RequestError extends Error {
+  constructor(message, { kind = 'network', status = 0, retryAfterMs = 0, cause } = {}) {
+    super(message);
+    this.name = 'RequestError';
+    this.kind = kind;
+    this.status = status;
+    this.retryAfterMs = retryAfterMs;
+    if (cause !== undefined) this.cause = cause;
+  }
+}
 
-// ── Rate-Limiting (zentral statt fixer Delays) ───────────────────────────────
-// Nach dem Vorbild des Favorites-Search-Gallery-Scripts: ein zentraler
-// RateLimiter mit konfigurierbarer Concurrency + Requests/Sekunde begrenzt
-// alle Seiten-Fetches an einer Stelle, statt dass jede Schleife eigene
-// FETCH_DELAY/POLL_DELAY/MAX_IN_FLIGHT-Konstanten mitführt.
-class RateLimiter {
-  constructor({ concurrency, ratePerSecond }) {
+export class AbortError extends Error {
+  constructor(message = 'Request aborted') {
+    super(message);
+    this.name = 'AbortError';
+    this.kind = 'aborted';
+  }
+}
+
+const RETRYABLE_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
+const NO_RETRY_STATUSES = new Set([400, 401, 403, 404, 422]);
+
+export class RateLimiter {
+  constructor({ concurrency, minIntervalMs }) {
+    if (!Number.isInteger(concurrency) || concurrency < 1) {
+      throw new Error('concurrency must be >= 1');
+    }
+    if (!Number.isFinite(minIntervalMs) || minIntervalMs < 0) {
+      throw new Error('minIntervalMs must be >= 0');
+    }
     this.concurrency = concurrency;
-    this.delayMs = Math.round(1000 / ratePerSecond);
+    this.minIntervalMs = minIntervalMs;
     this.active = 0;
+    this.nextStartAt = 0;
     this.queue = [];
   }
 
-  async run(fn) {
-    if (this.active >= this.concurrency) {
-      await new Promise(resolve => this.queue.push(resolve));
-    }
-    this.active += 1;
+  async run(fn, signal) {
+    throwIfAborted(signal);
+    await this.#acquire(signal);
     try {
-      await this.#tick();
+      throwIfAborted(signal);
+      await this.#waitForTurn(signal);
       return await fn();
     } finally {
       this.active -= 1;
-      const next = this.queue.shift();
-      if (next) next();
+      this.#releaseNext();
     }
   }
 
-  async #tick() {
-    const last = this.lastRunAt || 0;
-    const wait = Math.max(0, this.delayMs - (Date.now() - last));
-    if (wait > 0) await new Promise(r => setTimeout(r, wait));
-    this.lastRunAt = Date.now();
+  async #acquire(signal) {
+    if (this.active < this.concurrency) {
+      this.active += 1;
+      return;
+    }
+
+    await new Promise((resolve, reject) => {
+      const entry = { resolve, reject, signal, onAbort: null };
+      if (signal) {
+        entry.onAbort = () => {
+          const index = this.queue.indexOf(entry);
+          if (index !== -1) this.queue.splice(index, 1);
+          reject(new AbortError());
+        };
+        signal.addEventListener('abort', entry.onAbort, { once: true });
+      }
+      this.queue.push(entry);
+    });
+  }
+
+  #releaseNext() {
+    while (this.queue.length > 0) {
+      const entry = this.queue.shift();
+      if (entry.onAbort) entry.signal?.removeEventListener('abort', entry.onAbort);
+      if (entry.signal?.aborted) {
+        entry.reject(new AbortError());
+        continue;
+      }
+      this.active += 1;
+      entry.resolve();
+      return;
+    }
+  }
+
+  async #waitForTurn(signal) {
+    // Der Startzeitpunkt wird sofort reserviert. Dadurch können auch mehrere
+    // parallel laufende Aufrufe nicht als Burst mit demselben Timestamp starten.
+    const now = Date.now();
+    const startAt = Math.max(now, this.nextStartAt);
+    this.nextStartAt = startAt + this.minIntervalMs;
+    const waitMs = startAt - now;
+    if (waitMs > 0) await sleep(waitMs, signal);
+    throwIfAborted(signal);
   }
 }
 
-export const pageRequestLimiter = new RateLimiter({ concurrency: 5, ratePerSecond: 1 });
+export const pageRequestLimiter = new RateLimiter(API_CONFIG.page);
+export const metadataRequestLimiter = new RateLimiter(API_CONFIG.metadata);
 
-// ── Favoriten-Zähler: TTL-Cache + In-Flight-Dedup ───────────────────────────
-// Läuft bei jedem Tab-Wechsel (Visibility-Check). Ohne Cache würde jede
-// Tab-Rückkehr einen Profil-Fetch auslösen; gleichzeitig gestartete Aufrufe
-// teilen sich jetzt Einen. Fehler werden ebenfalls kurz gecacht, damit ein
-// kaputtes Profil keine Retry-Sturm auslöst.
-const FAV_COUNT_TTL_MS = 5000;
-let favCountCache    = { uid: null, value: null, at: 0 };
-let favCountInFlight = null;
+export function isRetryableStatus(status) {
+  return RETRYABLE_STATUSES.has(status);
+}
 
-export function getFavoritesCount(uid) {
+export function isRetryableError(error) {
+  if (isAbortError(error)) return false;
+  if (error instanceof TypeError) return true;
+  return error instanceof RequestError && (error.kind === 'network' || error.kind === 'timeout');
+}
+
+export function isAbortError(error) {
+  return error instanceof AbortError || error?.name === 'AbortError';
+}
+
+export function parseRetryAfter(value, now = Date.now()) {
+  if (value === null || value === undefined) return 0;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.round(seconds * 1000);
+  const date = Date.parse(String(value));
+  if (Number.isFinite(date)) return Math.max(0, date - now);
+  return 0;
+}
+
+export function getRetryDelayMs(attempt, { retryAfterMs = 0, random = Math.random } = {}) {
+  const exponential = API_CONFIG.retryBaseMs * 2 ** Math.max(0, attempt - 1);
+  const jitter = Math.floor(random() * API_CONFIG.retryJitterMs);
+  // Retry-After ist eine Server-Vorgabe und darf nicht durch unser eigenes
+  // Backoff-Maximum verkürzt werden.
+  return Math.max(retryAfterMs, Math.min(API_CONFIG.maxBackoffMs, exponential + jitter));
+}
+
+export function sleep(ms, signal) {
+  if (ms <= 0) {
+    throwIfAborted(signal);
+    return Promise.resolve();
+  }
+  return new Promise((resolve, reject) => {
+    let timer;
+    const onAbort = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      reject(new AbortError());
+    };
+    timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    if (signal) {
+      if (signal.aborted) onAbort();
+      else signal.addEventListener('abort', onAbort, { once: true });
+    }
+  });
+}
+
+function throwIfAborted(signal) {
+  if (signal?.aborted) throw new AbortError();
+}
+
+function withTimeout(signal, timeoutMs) {
+  const controller = new AbortController();
+  let timedOut = false;
+  let rejectAbort;
+  const abortPromise = new Promise((_, reject) => { rejectAbort = reject; });
+  const onAbort = () => {
+    controller.abort();
+    rejectAbort(new Error('request aborted'));
+  };
+  const timer = setTimeout(() => {
+    timedOut = true;
+    onAbort();
+  }, timeoutMs);
+  if (signal) {
+    if (signal.aborted) onAbort();
+    else signal.addEventListener('abort', onAbort, { once: true });
+  }
+  return {
+    signal: controller.signal,
+    abortPromise,
+    get timedOut() { return timedOut; },
+    cleanup() {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+    },
+  };
+}
+
+function safeUrlForLog(url) {
+  try {
+    const parsed = new URL(url);
+    for (const key of [...parsed.searchParams.keys()]) {
+      if (/key|token|secret|auth/i.test(key)) parsed.searchParams.set(key, '[redacted]');
+    }
+    return parsed.toString();
+  } catch {
+    return '[invalid-url]';
+  }
+}
+
+function responseError(response, url) {
+  return new RequestError(`HTTP ${response.status} for ${safeUrlForLog(url)}`, {
+    kind: response.status >= 400 && response.status < 500 ? 'http' : 'server',
+    status: response.status,
+    retryAfterMs: parseRetryAfter(response.headers?.get?.('Retry-After')),
+  });
+}
+
+export async function request(url, {
+  method = 'GET',
+  headers = {},
+  body,
+  signal,
+  timeoutMs = API_CONFIG.timeoutMs,
+  limiter,
+  maxAttempts = API_CONFIG.maxAttempts,
+  responseType = 'text',
+  retryDelay = getRetryDelayMs,
+} = {}) {
+  const options = { method, headers, body, signal, timeoutMs, maxAttempts, responseType, retryDelay };
+  if (limiter) return limiter.run(() => requestWithoutLimiter(url, options), signal);
+  return requestWithoutLimiter(url, options);
+}
+
+async function requestWithoutLimiter(url, options) {
+  const {
+    method, headers, body, signal, timeoutMs, maxAttempts, responseType, retryDelay,
+  } = options;
+  let lastError;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    throwIfAborted(signal);
+    lastError = null;
+    const timeout = withTimeout(signal, timeoutMs);
+    try {
+      let response;
+      try {
+        const fetchPromise = fetch(url, {
+          method,
+          headers,
+          body,
+          signal: timeout.signal,
+        });
+        // Promise.race erzwingt den Timeout auch bei Fetch-Mocks oder
+        // Implementierungen, die den Abort-Signal nicht sofort beachten.
+        response = await Promise.race([fetchPromise, timeout.abortPromise]);
+      } catch (error) {
+        if (signal?.aborted) throw new AbortError();
+        if (isAbortError(error) && !timeout.timedOut) throw new AbortError();
+        lastError = timeout.timedOut
+          ? new RequestError(`Request timeout for ${safeUrlForLog(url)}`, { kind: 'timeout', cause: error })
+          : new RequestError(`Network error for ${safeUrlForLog(url)}`, { kind: 'network', cause: error });
+      }
+
+      if (lastError) {
+        if (attempt >= maxAttempts || !isRetryableError(lastError)) throw lastError;
+        await sleep(retryDelay(attempt, { retryAfterMs: lastError.retryAfterMs }), signal);
+        continue;
+      }
+
+      if (!response.ok) {
+        const error = responseError(response, url);
+        if (NO_RETRY_STATUSES.has(response.status) || !isRetryableStatus(response.status) || attempt >= maxAttempts) {
+          throw error;
+        }
+        lastError = error;
+        await sleep(retryDelay(attempt, { retryAfterMs: error.retryAfterMs }), signal);
+        continue;
+      }
+
+      try {
+        const bodyPromise = responseType === 'json'
+          ? response.json()
+          : responseType === 'blob'
+            ? response.blob()
+            : response.text();
+        return await Promise.race([bodyPromise, timeout.abortPromise]);
+      } catch (error) {
+        if (signal?.aborted) throw new AbortError();
+        if (isAbortError(error) && !timeout.timedOut) throw new AbortError();
+        if (timeout.timedOut) {
+          throw new RequestError(`Request timeout for ${safeUrlForLog(url)}`, {
+            kind: 'timeout',
+            cause: error,
+          });
+        }
+        throw new RequestError(`Invalid response body for ${safeUrlForLog(url)}`, {
+          kind: 'parse',
+          cause: error,
+        });
+      }
+    } catch (error) {
+      if (error instanceof AbortError || error?.name === 'AbortError') throw error;
+      if (error instanceof RequestError && (error.kind === 'http' || error.kind === 'parse')) throw error;
+      lastError = error;
+      if (attempt >= maxAttempts || !isRetryableError(error)) throw error;
+      await sleep(retryDelay(attempt), signal);
+    } finally {
+      timeout.cleanup();
+    }
+  }
+
+  throw lastError ?? new RequestError(`Request failed for ${safeUrlForLog(url)}`);
+}
+
+const FAV_COUNT_TTL_MS = 5_000;
+let favCountCache = { uid: null, value: null, at: 0 };
+const favCountInFlight = new Map();
+
+export function getFavoritesCount(uid, options = {}) {
+  const key = String(uid);
   const now = Date.now();
-  if (favCountCache.uid === uid && now - favCountCache.at < FAV_COUNT_TTL_MS) {
+  if (favCountCache.uid === key && now - favCountCache.at < FAV_COUNT_TTL_MS) {
     return Promise.resolve(favCountCache.value);
   }
-  if (favCountInFlight) return favCountInFlight;
-
-  favCountInFlight = (async () => {
-    try {
-      const resp = await fetch(`https://rule34.xxx/index.php?page=account&s=profile&id=${uid}`);
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const doc = new DOMParser().parseFromString(await resp.text(), 'text/html');
-      const favLink = Array.from(doc.querySelectorAll('a'))
-        .find(a => a.href.includes('page=favorites&s=view'));
-      if (!favLink || favLink.textContent === null) throw new Error('Favorites link not found');
-      const count = parseFavoriteCount(favLink.textContent);
-      favCountCache = { uid, value: count, at: Date.now() };
-      return count;
-    } catch (e) {
-      console.error('Error fetching favorites count:', e);
-      return null;
-    } finally {
-      favCountInFlight = null;
-    }
-  })();
-  return favCountInFlight;
+  if (!favCountInFlight.has(key)) {
+    const requestPromise = request(
+      `https://rule34.xxx/index.php?page=account&s=profile&id=${encodeURIComponent(key)}`,
+      { ...options, limiter: options.limiter ?? pageRequestLimiter, responseType: 'text' },
+    )
+      .then(html => {
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const favLink = Array.from(doc.querySelectorAll('a'))
+          .find(a => a.href.includes('page=favorites&s=view'));
+        if (!favLink || favLink.textContent === null) {
+          throw new RequestError('Favorites link not found', { kind: 'parse' });
+        }
+        const count = parseFavoriteCount(favLink.textContent);
+        favCountCache = { uid: key, value: count, at: Date.now() };
+        return count;
+      })
+      .catch(error => {
+        if (isAbortError(error)) throw error;
+        favCountCache = { uid: key, value: null, at: Date.now() };
+        console.error('Error fetching favorites count:', error.message);
+        return null;
+      })
+      .finally(() => favCountInFlight.delete(key));
+    favCountInFlight.set(key, requestPromise);
+  }
+  return favCountInFlight.get(key);
 }
 
-// Server-Add über den addfav.php-Endpoint (verifiziert im Favorites-Search-
-// Gallery-Script). Antwort ist ein Status-Code: 0=error, 1=alreadyAdded,
-// 2=loggedOut, 3=success. Liefert true nur bei 3 (erfolgreich hinzugefügt).
-export async function addFavorite(id) {
+export async function addFavorite(id, options = {}) {
   try {
-    const resp = await fetch(`https://rule34.xxx/public/addfav.php?id=${id}`);
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    const status = parseInt(await resp.text(), 10);
-    return status === 3;
-  } catch (e) {
-    console.error('Add favorite failed:', e);
+    const text = await request(
+      `https://rule34.xxx/public/addfav.php?id=${encodeURIComponent(id)}`,
+      { ...options, limiter: options.limiter ?? pageRequestLimiter, responseType: 'text' },
+    );
+    return Number.parseInt(text, 10) === 3;
+  } catch (error) {
+    if (!isAbortError(error)) console.error('Add favorite failed:', error.message);
     return false;
   }
 }
 
-function getRetryDelay(retryCount) {
-  const exponential = BACKOFF_BASE_MS * Math.pow(2, retryCount);
-  const jitter = Math.floor(Math.random() * 750);
-  return Math.min(exponential + jitter, MAX_BACKOFF_MS);
+export async function removeFavorite(id, options = {}) {
+  try {
+    await request(
+      `https://rule34.xxx/index.php?page=favorites&s=delete&id=${encodeURIComponent(id)}&return`,
+      { ...options, limiter: options.limiter ?? pageRequestLimiter, responseType: 'text' },
+    );
+    return true;
+  } catch (error) {
+    if (!isAbortError(error)) console.error('Remove favorite failed:', error.message);
+    throw error;
+  }
 }
 
-export async function fetchFavoritesPage(page, retryCount = 0) {
-  const url = `https://rule34.xxx/index.php?page=favorites&s=view&id=${state.userId}&pid=${page * 50}`;
+export async function fetchFavoritesPage(page, options = {}) {
+  const url = `https://rule34.xxx/index.php?page=favorites&s=view&id=${encodeURIComponent(state.userId)}&pid=${page * 50}`;
   try {
-    // Alle Seiten-Fetches laufen durch den zentralen RateLimiter
-    const response = await pageRequestLimiter.run(() => fetch(url));
-    if (response.status === 429 || response.status === 503) {
-      if (retryCount >= MAX_RETRIES) { console.error(`Page ${page}: max retries`); return null; }
-      await new Promise(r => setTimeout(r, getRetryDelay(retryCount)));
-      return fetchFavoritesPage(page, retryCount + 1);
-    }
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+    const html = await request(url, {
+      ...options,
+      limiter: options.limiter ?? pageRequestLimiter,
+      responseType: 'text',
+      timeoutMs: options.timeoutMs ?? API_CONFIG.page.timeoutMs,
+    });
+    const doc = new DOMParser().parseFromString(html, 'text/html');
     if (!doc.querySelector('.thumb img[src]')) {
-      throw new Error('Favorites page contains no thumbnails');
+      throw new RequestError('Favorites page contains no thumbnails', { kind: 'parse' });
     }
     return doc;
-  } catch (err) {
-    if (retryCount < MAX_RETRIES) {
-      await new Promise(r => setTimeout(r, getRetryDelay(retryCount)));
-      return fetchFavoritesPage(page, retryCount + 1);
-    }
-    console.error(`Page ${page}: failed after ${MAX_RETRIES} retries.`, err);
+  } catch (error) {
+    if (isAbortError(error)) throw error;
+    console.error(`Page ${page}: failed after retries.`, error.message);
     return null;
   }
+}
+
+export function buildOfficialPostUrl(id, { fields = 'tag_info' } = {}) {
+  if (!hasApiCredentials()) return null;
+  const params = new URLSearchParams({
+    page: 'dapi',
+    s: 'post',
+    q: 'index',
+    json: '1',
+    id: String(id),
+    fields,
+    user_id: API_CONFIG.userId,
+    api_key: API_CONFIG.apiKey,
+  });
+  return `${API_CONFIG.origin}/index.php?${params.toString()}`;
+}
+
+export async function fetchPostMetadata(id, options = {}) {
+  const url = buildOfficialPostUrl(id);
+  if (!url) return null;
+  const payload = await request(url, {
+    ...options,
+    limiter: options.limiter ?? metadataRequestLimiter,
+    responseType: 'json',
+    timeoutMs: options.timeoutMs ?? API_CONFIG.metadata.timeoutMs,
+  });
+  const post = Array.isArray(payload)
+    ? payload[0]
+    : Array.isArray(payload?.post)
+      ? payload.post[0]
+      : payload?.post
+        ?? (Array.isArray(payload?.posts) ? payload.posts[0] : payload?.posts);
+  if (!post || String(post.id) !== String(id)) return null;
+  return {
+    id: String(post.id),
+    score: post.score ?? null,
+    rating: post.rating ?? null,
+    fileURL: post.file_url ?? post.fileURL ?? null,
+    previewURL: post.preview_url ?? post.previewURL ?? null,
+    width: post.width ?? null,
+    height: post.height ?? null,
+  };
+}
+
+export async function enrichPostMetadata(posts, options = {}) {
+  if (!hasApiCredentials() || !Array.isArray(posts) || posts.length === 0) return posts;
+  const maxItems = options.maxItems ?? API_CONFIG.metadata.maxItemsPerScan;
+  const candidates = posts
+    .filter(post => post && (post.score === null || post.score === undefined))
+    .filter((post, index, list) => list.findIndex(other => String(other.id) === String(post.id)) === index)
+    .slice(0, maxItems);
+
+  for (const post of candidates) {
+    try {
+      const metadata = await fetchPostMetadata(post.id, options);
+      if (metadata) {
+        Object.assign(post, metadata);
+        if (!post.src && metadata.previewURL) post.src = metadata.previewURL;
+      }
+    } catch (error) {
+      if (isAbortError(error)) throw error;
+      console.warn(`Metadata enrichment failed for post ${post.id}: ${error.message}`);
+      // Ein 404 kann einen einzelnen Post betreffen; Netzwerk-/Auth-/Parse-
+      // Fehler gelten dagegen für den gesamten API-Weg. Weitere Kandidaten
+      // würden denselbenFehler nur wiederholen (und bei CORS lange warten).
+      if (error.status !== 404) break;
+    }
+  }
+  return posts;
 }

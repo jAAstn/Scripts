@@ -5,7 +5,7 @@ import {
   loadSavedData, loadSavedUserId, loadAllImagesFromIndexedDB, saveAllImagesToIndexedDB,
   getRemovalQueue, clearRemovalQueue, clearAdditionalQueue, addToRemovalQueue, removeFromAdditionalQueue,
 } from './storage.js';
-import { getFavoritesCount, fetchFavoritesPage } from './api.js';
+import { getFavoritesCount, fetchFavoritesPage, enrichPostMetadata, isAbortError } from './api.js';
 import { createHeaderUI, displayScanStatus, applyCurrentFiltersAndRender, updateNewButtonState, refreshCacheInfo } from './ui.js';
 import { highlightFavs } from './highlight.js';
 
@@ -32,7 +32,8 @@ export function extractImagesAndTags(doc, loadedImgs, pageNumber = null) {
 
     if (!loadedImgs) {
       if (pageNumber !== null) image.__r34Page = pageNumber;
-      image.score = postScores.get(imageId) || null;
+      // Nullish statt truthy: Ein Score von 0 ist ein gültiger Wert.
+      image.score = postScores.get(imageId) ?? null;
       if (!state.allImageIds.has(imageId)) {
         state.allImageIds.add(imageId);
         state.allImages.push(image);
@@ -48,6 +49,13 @@ export function extractImagesAndTags(doc, loadedImgs, pageNumber = null) {
       score: image.score,
       page:  pageNumber
     };
+    // Beim Cache-Reload die bereits angereicherten Felder erhalten. Für
+    // frische DOM-Posts bleiben die Keys unverändert, bis die API sie liefert.
+    if (loadedImgs) {
+      for (const field of ['rating', 'fileURL', 'previewURL', 'width', 'height']) {
+        if (image[field] !== undefined) post[field] = image[field];
+      }
+    }
     if (!state.resultIds.has(post.id)) {
       state.resultIds.add(post.id);
       state.results.push(post);
@@ -64,6 +72,36 @@ export function sortScanResultsByPage() {
   state.allImages.sort((a, b) => pageOf(a) - pageOf(b));
   state.results.sort((a, b) => resultPageOf(a) - resultPageOf(b));
   if (state.allImages.length) state.lastImageId = getImageId(state.allImages[state.allImages.length - 1]);
+}
+
+const METADATA_FIELDS = ['score', 'rating', 'fileURL', 'previewURL', 'width', 'height'];
+
+function syncMetadataToScanImages() {
+  const byId = new Map(state.results.map(post => [String(post.id), post]));
+  const apply = image => {
+    const post = byId.get(String(getImageId(image)));
+    if (!post) return;
+    for (const field of METADATA_FIELDS) {
+      if (post[field] !== null && post[field] !== undefined) image[field] = post[field];
+    }
+  };
+  state.allImages.forEach(apply);
+  state.loadedImages.forEach(apply);
+}
+
+async function enrichScannedResults(signal) {
+  if (state.results.length === 0) return;
+  try {
+    await enrichPostMetadata(state.results, { signal });
+    // state.results enthält die normalisierten Post-Objekte; die DOM-/Cache-
+    // Objekte in allImages/loadedImages werden für den nächsten Save gespiegelt.
+    syncMetadataToScanImages();
+  } catch (error) {
+    if (isAbortError(error)) throw error;
+    // Metadaten sind eine Verbesserung, aber kein Grund, einen kompletten
+    // Favoriten-Scan als fehlgeschlagen zu markieren.
+    console.warn('Post-Metadaten konnten nicht vollständig geladen werden:', error.message);
+  }
 }
 
 // ── Scan Entry Points ───────────────────────────────────────────────────────
@@ -99,12 +137,14 @@ export async function retryFailedPages() {
   const failedPages = [...state.failedScanPages];
   if (failedPages.length === 0) return;
 
+  const controller = new AbortController();
+  state.scanAbortController = controller;
   setScanInProgress(true);
   try {
     let done = 0;
     for (const page of failedPages) {
       try {
-        const doc = await fetchFavoritesPage(page);
+        const doc = await fetchFavoritesPage(page, { signal: controller.signal });
         if (!doc) {
           markScanIncomplete(page); // bleibt fehlgeschlagen
         } else {
@@ -112,6 +152,7 @@ export async function retryFailedPages() {
           state.failedScanPages.delete(page);
         }
       } catch (err) {
+        if (isAbortError(err)) throw err;
         markScanIncomplete(page, err);
       }
       done++;
@@ -121,8 +162,17 @@ export async function retryFailedPages() {
     // Nur wenn alle Seiten erfolgreich waren, gilt der Scan als vollständig.
     state.scanIncomplete = state.failedScanPages.size > 0;
     sortScanResultsByPage();
-    await finishScanAndDisplay();
+    await finishScanAndDisplay(controller.signal);
+  } catch (error) {
+    if (isAbortError(error)) {
+      displayScanStatus('scan cancelled');
+    } else {
+      state.scanIncomplete = true;
+      displayScanStatus('scan failed');
+      console.error('Retry scan failed:', error);
+    }
   } finally {
+    if (state.scanAbortController === controller) state.scanAbortController = null;
     // try/finally: der Search-Button darf bei einem Render-/Save-Fehler
     // nicht für immer disabled bleiben.
     setScanInProgress(false);
@@ -136,6 +186,8 @@ export async function scan() {
     return;
   }
 
+  const controller = new AbortController();
+  state.scanAbortController = controller;
   setScanInProgress(true);
   resetScanStatus();
   state.results = [];
@@ -148,31 +200,44 @@ export async function scan() {
         state.allImageIds = new Set();
         state.appendLoadedSave = false;
       }
-      if (state.fullScan) await searchAllPages();
-      else await searchNewPages();
+      if (state.fullScan) await searchAllPages(0, controller.signal);
+      else await searchNewPages(controller.signal);
     } else {
-      await loadAllPages();
+      await loadAllPages(controller.signal);
     }
-  } catch (e) {
-    state.scanIncomplete = true;
-    displayScanStatus('scan failed');
-    console.error('Scan failed:', e);
+  } catch (error) {
+    if (isAbortError(error) || controller.signal.aborted) {
+      displayScanStatus('scan cancelled');
+    } else {
+      state.scanIncomplete = true;
+      displayScanStatus('scan failed');
+      console.error('Scan failed:', error);
+    }
   } finally {
+    if (state.scanAbortController === controller) state.scanAbortController = null;
     updateRetryButtonVisibility();
     setScanInProgress(false);
   }
 }
-async function loadAllPages() {
+
+export function cancelScan() {
+  const controller = state.scanAbortController;
+  if (!controller || controller.signal.aborted) return false;
+  controller.abort();
+  displayScanStatus('scan cancelled');
+  return true;
+}
+async function loadAllPages(signal) {
   state.results = [];
   state.resultIds = new Set();
   extractImagesAndTags(false, state.loadedImages);
-  await finishScanAndDisplay();
+  await finishScanAndDisplay(signal);
 }
 // Gemeinsame Fetch-Schleife für Voll- und Teil-Scan. Die Rate-/Concurrency-
 // Steuerung übernimmt der zentrale pageRequestLimiter (api.js) – hier bleibt
 // nur noch die Extraktion + Status-Logik. Liefert totalPages zurück.
 
-async function pagedFetch({ startPage = 0, maxPages = Infinity, statusSuffix = '' } = {}) {
+async function pagedFetch({ startPage = 0, maxPages = Infinity, statusSuffix = '', signal } = {}) {
   const totalPages = Math.min(maxPages, Math.ceil((Number(state.actualFavCount) || 0) / 50));
   let loadedCount  = Math.max(0, startPage);
 
@@ -181,7 +246,7 @@ async function pagedFetch({ startPage = 0, maxPages = Infinity, statusSuffix = '
 
   await Promise.all(pages.map(async (page) => {
     try {
-      const doc = await fetchFavoritesPage(page);
+      const doc = await fetchFavoritesPage(page, { signal });
       if (!doc) {
         markScanIncomplete(page);
         return;
@@ -190,12 +255,13 @@ async function pagedFetch({ startPage = 0, maxPages = Infinity, statusSuffix = '
       if (state.images && state.images.length > 0) loadedCount++;
       displayScanStatus(`scanning: ${loadedCount} / ${totalPages}${statusSuffix}`);
     } catch (err) {
+      if (isAbortError(err)) throw err;
       markScanIncomplete(page, err);
     }
   }));
   return totalPages;
 }
-async function searchAllPages(startPage = 0) {
+async function searchAllPages(startPage = 0, signal) {
   if (startPage === 0) {
     state.allImages = [];
     state.allImageIds = new Set();
@@ -203,16 +269,16 @@ async function searchAllPages(startPage = 0) {
     state.resultIds = new Set();
     state.appendLoadedSave = false;
   }
-  await pagedFetch({ startPage, statusSuffix: '  (full)' });
+  await pagedFetch({ startPage, statusSuffix: '  (full)', signal });
   sortScanResultsByPage();
-  await finishScanAndDisplay();
+  await finishScanAndDisplay(signal);
 }
-async function searchNewPages() {
+async function searchNewPages(signal) {
   state.allImages = [];
   state.results = [];
   state.allImageIds = new Set();
   state.resultIds = new Set();
-  const totalPages = await pagedFetch({ maxPages: 10 });
+  const totalPages = await pagedFetch({ maxPages: 10, signal });
   sortScanResultsByPage();
   const lastResultId = state.lastImageId;
   const indexToDelete = state.loadedImages.findIndex(item => getPostIdFromLink(item.link) === lastResultId);
@@ -220,19 +286,22 @@ async function searchNewPages() {
     state.loadedImages.splice(0, indexToDelete + 1);
     extractImagesAndTags(false, state.loadedImages);
     state.appendLoadedSave = true;
-    await finishScanAndDisplay();
+    await finishScanAndDisplay(signal);
   } else if (totalPages <= 10) {
     // The first pass covered every page, but the cached tail was not
     // found. Rebuild from page 0 instead of displaying a partial list.
     resetScanStatus();
-    await searchAllPages(0);
+    await searchAllPages(0, signal);
   } else {
-    await searchAllPages(10);
+    await searchAllPages(10, signal);
   }
 }
 
 // ── finishScanAndDisplay ────────────────────────────────────────────────────
-async function finishScanAndDisplay() {
+async function finishScanAndDisplay(signal) {
+  // Metadaten werden nur nach einem echten HTML-Scan angereichert. Ein
+  // reines Cache-Render soll nicht ungefragt bis zu fünf API-Requests auslösen.
+  if (state.needScan && !state.scanIncomplete) await enrichScannedResults(signal);
   if (state.needScan && !state.scanIncomplete) {
     try {
       // Diff-Modus (4a): VOR dem Überschreiben des Caches bestimmen, welche
@@ -319,7 +388,8 @@ async function autoScanCheck() {
     if (hasNew && !state.scanInProgress) {
       state.needScan = true;
       state.fullScan = false;
-      await searchNewPages();
+      // scan() setzt den FortschrittsGuard und erzeugt den AbortController.
+      await scan();
     }
   } catch (err) {
     console.error('Auto-Scan fehlgeschlagen:', err);

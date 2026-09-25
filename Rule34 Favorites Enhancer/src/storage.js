@@ -72,7 +72,7 @@ export async function loadAllImagesFromIndexedDB(callback) {
   try {
     // Ein globaler Cache-Key wie in v3.0/v3.6. Der Cache wird nicht
     // nach userId aufgeteilt und bleibt dadurch mit den alten Versionen
-    // kompatibel.
+    // kompatibel. Das aktuelle Payload-Format ist Version 4.
     if (!state.indexedDbImagesPromise) {
       state.indexedDbImagesPromise = (async () => {
         let payload = await idbGet('allImagesPayload');
@@ -112,7 +112,12 @@ export async function saveAllImagesToIndexedDB() {
       src:   img.getAttribute('src'),
       link:  `index.php?page=post&s=view&id=${id}`,
       id,
-      score: img.score
+      score: img.score,
+      rating: img.rating ?? null,
+      fileURL: img.fileURL ?? null,
+      previewURL: img.previewURL ?? null,
+      width: img.width ?? null,
+      height: img.height ?? null
     };
   }).filter(Boolean);
   if (state.appendLoadedSave) {
@@ -120,7 +125,12 @@ export async function saveAllImagesToIndexedDB() {
       src:   img.src,
       link:  img.link,
       id:    img.id,
-      score: img.score
+      score: img.score,
+      rating: img.rating ?? null,
+      fileURL: img.fileURL ?? null,
+      previewURL: img.previewURL ?? null,
+      width: img.width ?? null,
+      height: img.height ?? null
     })));
   }
   const payload = {

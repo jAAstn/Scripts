@@ -86,6 +86,37 @@ function makeBaseEnv() {
         querySelectorAll: () => [],
         addEventListener: (ev, fn) => { listeners[ev] = fn; },
     };
+    const emptyDb = {
+        objectStoreNames: { contains: () => true },
+        transaction() {
+            return {
+                objectStore: () => ({
+                    get: () => {
+                        const req = { result: undefined, onsuccess: null, onerror: null };
+                        queueMicrotask(() => req.onsuccess?.());
+                        return req;
+                    },
+                }),
+            };
+        },
+    };
+    const emptyIndexedDB = {
+        open() {
+            const req = { result: emptyDb, onsuccess: null, onerror: null, onupgradeneeded: null };
+            queueMicrotask(() => req.onsuccess?.());
+            return req;
+        },
+    };
+    class DOMParser {
+        parseFromString() {
+            return {
+                querySelectorAll: sel => sel === 'a'
+                    ? [{ href: 'https://rule34.xxx/index.php?page=favorites&s=view&id=1234', textContent: 'Favorites: 50' }]
+                    : [],
+            };
+        }
+    }
+
     return {
         listeners, document,
         location,
@@ -93,7 +124,9 @@ function makeBaseEnv() {
         unsafeWindow: { addFav: () => {} },
         localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
         history: { pushState() {}, replaceState() {} },
-        fetch: async () => ({ ok: false, status: 404, text: async () => '' }),
+        indexedDB: emptyIndexedDB,
+        fetch: async () => ({ ok: true, status: 200, text: async () => '<a href="https://rule34.xxx/index.php?page=favorites&s=view&id=1234">Favorites: 50</a>' }),
+        DOMParser,
         MutationObserver: class { observe() {} disconnect() {} },
         IntersectionObserver: class { observe() {} disconnect() {} },
         alert: () => {},
@@ -314,6 +347,11 @@ async function runScanFlow() {
         const payload = env.idbStore.get('allImagesPayload');
         if (!payload || !Array.isArray(payload.images) || payload.images.length !== 2) {
             problems.push(`IndexedDB-Cache falsch (${payload ? payload.images?.length : 'kein Payload'} Bilder)`);
+        } else {
+            const metadataKeys = ['rating', 'fileURL', 'previewURL', 'width', 'height'];
+            if (!metadataKeys.every(key => Object.hasOwn(payload.images[0], key))) {
+                problems.push('Cache-Metadatenfelder fehlen');
+            }
         }
         if (!status.includes('scanning')) {
             problems.push(`Status unerwartet: "${status}"`);
