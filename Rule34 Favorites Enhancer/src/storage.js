@@ -105,6 +105,9 @@ export async function loadAllImagesFromIndexedDB(callback) {
   }
 }
 export async function saveAllImagesToIndexedDB() {
+  // v4.31: nur Felder, die das Script auch verwendet. Die API liefert zwar
+  // deutlich mehr zurück, aber rating/fileURL/previewURL/width/height wurden
+  // nie angezeigt – sie wucherten nur im Cache.
   const data = state.allImages.map(img => {
     const id = getImageId(img);
     if (!id) return null;
@@ -112,12 +115,7 @@ export async function saveAllImagesToIndexedDB() {
       src:   img.getAttribute('src'),
       link:  `index.php?page=post&s=view&id=${id}`,
       id,
-      score: img.score,
-      rating: img.rating ?? null,
-      fileURL: img.fileURL ?? null,
-      previewURL: img.previewURL ?? null,
-      width: img.width ?? null,
-      height: img.height ?? null
+      score: img.score
     };
   }).filter(Boolean);
   if (state.appendLoadedSave) {
@@ -125,12 +123,7 @@ export async function saveAllImagesToIndexedDB() {
       src:   img.src,
       link:  img.link,
       id:    img.id,
-      score: img.score,
-      rating: img.rating ?? null,
-      fileURL: img.fileURL ?? null,
-      previewURL: img.previewURL ?? null,
-      width: img.width ?? null,
-      height: img.height ?? null
+      score: img.score
     })));
   }
   const payload = {

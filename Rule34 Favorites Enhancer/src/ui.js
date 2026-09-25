@@ -4,7 +4,7 @@
 import { state, CACHE_VERSION, parseStoredJson } from './core.js';
 import { idbGet, idbSet, idbDelete, getRemovalQueue, removeFromAdditionalQueue, addToRemovalQueue, removeFromRemovalQueue } from './storage.js';
 import { addFavorite, removeFavorite } from './api.js';
-import { scan, retryFailedPages, applyAutoScanSetting } from './scan.js';
+import { scan, retryFailedPages, applyAutoScanSetting, cancelScan } from './scan.js';
 
 export function displayScanStatus(text) {
   const el = document.getElementById('progress');
@@ -237,6 +237,16 @@ export function createHeaderUI() {
   state.undoButton = undoBtn;
   undoBtn.onclick  = () => { undoLastRemoved(); };
 
+  // Cancel Button (v4.31) – bricht einen laufenden Scan über dessen
+  // AbortController ab. Sichtbarkeit steuert setScanInProgress().
+  const cancelBtn = createActionButton({ label: 'Cancel', color: '#8a3a3a', hoverColor: '#6e2e2e', display: 'none' });
+  state.cancelButton = cancelBtn;
+  cancelBtn.title    = 'Laufenden Scan abbrechen (bereits geladene Seiten bleiben im Cache unangetastet)';
+  cancelBtn.style.fontSize     = '14px';
+  cancelBtn.style.padding      = '2px 6px';
+  cancelBtn.style.verticalAlign = 'middle';
+  cancelBtn.onclick = () => { cancelScan(); };
+
   // ── Progress: Text-Status (wie in v4.21) ─────────────────────────────────
   const progress = document.createElement('span');
   progress.id               = 'progress';
@@ -259,6 +269,7 @@ export function createHeaderUI() {
   inputContainer.appendChild(sortContainer);
   inputContainer.appendChild(searchBtn);
   inputContainer.appendChild(retryBtn);
+  inputContainer.appendChild(cancelBtn);
   inputContainer.appendChild(undoBtn);
   inputContainer.appendChild(progress);
   inputContainer.appendChild(newBtn);

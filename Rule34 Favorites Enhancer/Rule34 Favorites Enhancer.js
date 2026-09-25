@@ -2,7 +2,7 @@
 // @name         Rule34 Favorites Enhancer
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      4.30
+// @version      4.31
 // @description  Favoriten hervorheben, alle laden & sortieren (Score/Random) – direkt in der rule34-Galerie
 // @match        https://rule34.xxx/index.php?page=post&s=list*
 // @match        https://rule34.xxx/index.php?page=post&s=view&id=*
@@ -69,6 +69,7 @@
     failedScanPages: /* @__PURE__ */ new Set(),
     searchButton: null,
     retryButton: null,
+    cancelButton: null,
     undoButton: null,
     lastRemoved: null,
     favCountOnLastUpdate: void 0,
@@ -240,12 +241,7 @@
         src: img.getAttribute("src"),
         link: `index.php?page=post&s=view&id=${id}`,
         id,
-        score: img.score,
-        rating: img.rating ?? null,
-        fileURL: img.fileURL ?? null,
-        previewURL: img.previewURL ?? null,
-        width: img.width ?? null,
-        height: img.height ?? null
+        score: img.score
       };
     }).filter(Boolean);
     if (state.appendLoadedSave) {
@@ -253,12 +249,7 @@
         src: img.src,
         link: img.link,
         id: img.id,
-        score: img.score,
-        rating: img.rating ?? null,
-        fileURL: img.fileURL ?? null,
-        previewURL: img.previewURL ?? null,
-        width: img.width ?? null,
-        height: img.height ?? null
+        score: img.score
       })));
     }
     const payload = {
@@ -735,19 +726,33 @@
       return null;
     }
   }
-  function buildOfficialPostUrl(id, { fields = "tag_info" } = {}) {
-    if (!hasApiCredentials()) return null;
+  function buildOfficialPostUrl(id, {
+    origin = API_CONFIG.origin,
+    userId = API_CONFIG.userId,
+    apiKey = API_CONFIG.apiKey
+  } = {}) {
+    if (!userId || !apiKey) return null;
     const params = new URLSearchParams({
       page: "dapi",
       s: "post",
       q: "index",
       json: "1",
       id: String(id),
-      fields,
-      user_id: API_CONFIG.userId,
-      api_key: API_CONFIG.apiKey
+      user_id: userId,
+      api_key: apiKey
     });
-    return `${API_CONFIG.origin}/index.php?${params.toString()}`;
+    return `${origin}/index.php?${params.toString()}`;
+  }
+  function pickPostMetadata(payload, id) {
+    const post = Array.isArray(payload) ? payload[0] : Array.isArray(payload?.post) ? payload.post[0] : payload?.post ?? (Array.isArray(payload?.posts) ? payload.posts[0] : payload?.posts);
+    if (!post || String(post.id) !== String(id)) return null;
+    const score = Number(post.score);
+    return { id: String(post.id), score: Number.isFinite(score) ? score : null };
+  }
+  function selectEnrichmentCandidates(posts, maxItems) {
+    if (!Array.isArray(posts)) return [];
+    const limit = Number.isFinite(maxItems) && maxItems > 0 ? maxItems : 0;
+    return posts.filter((post) => post && (post.score === null || post.score === void 0)).filter((post, index, list) => list.findIndex((other) => String(other.id) === String(post.id)) === index).slice(0, limit);
   }
   async function fetchPostMetadata(id, options = {}) {
     const url = buildOfficialPostUrl(id);
@@ -758,28 +763,19 @@
       responseType: "json",
       timeoutMs: options.timeoutMs ?? API_CONFIG.metadata.timeoutMs
     });
-    const post = Array.isArray(payload) ? payload[0] : Array.isArray(payload?.post) ? payload.post[0] : payload?.post ?? (Array.isArray(payload?.posts) ? payload.posts[0] : payload?.posts);
-    if (!post || String(post.id) !== String(id)) return null;
-    return {
-      id: String(post.id),
-      score: post.score ?? null,
-      rating: post.rating ?? null,
-      fileURL: post.file_url ?? post.fileURL ?? null,
-      previewURL: post.preview_url ?? post.previewURL ?? null,
-      width: post.width ?? null,
-      height: post.height ?? null
-    };
+    return pickPostMetadata(payload, id);
   }
   async function enrichPostMetadata(posts, options = {}) {
     if (!hasApiCredentials() || !Array.isArray(posts) || posts.length === 0) return posts;
-    const maxItems = options.maxItems ?? API_CONFIG.metadata.maxItemsPerScan;
-    const candidates = posts.filter((post) => post && (post.score === null || post.score === void 0)).filter((post, index, list) => list.findIndex((other) => String(other.id) === String(post.id)) === index).slice(0, maxItems);
+    const candidates = selectEnrichmentCandidates(
+      posts,
+      options.maxItems ?? API_CONFIG.metadata.maxItemsPerScan
+    );
     for (const post of candidates) {
       try {
         const metadata = await fetchPostMetadata(post.id, options);
-        if (metadata) {
-          Object.assign(post, metadata);
-          if (!post.src && metadata.previewURL) post.src = metadata.previewURL;
+        if (metadata?.score !== null && metadata?.score !== void 0) {
+          post.score = metadata.score;
         }
       } catch (error) {
         if (isAbortError(error)) throw error;
@@ -974,6 +970,15 @@
     undoBtn.onclick = () => {
       undoLastRemoved();
     };
+    const cancelBtn = createActionButton({ label: "Cancel", color: "#8a3a3a", hoverColor: "#6e2e2e", display: "none" });
+    state.cancelButton = cancelBtn;
+    cancelBtn.title = "Laufenden Scan abbrechen (bereits geladene Seiten bleiben im Cache unangetastet)";
+    cancelBtn.style.fontSize = "14px";
+    cancelBtn.style.padding = "2px 6px";
+    cancelBtn.style.verticalAlign = "middle";
+    cancelBtn.onclick = () => {
+      cancelScan();
+    };
     const progress = document.createElement("span");
     progress.id = "progress";
     progress.style.marginLeft = "0px";
@@ -992,6 +997,7 @@
     inputContainer.appendChild(sortContainer);
     inputContainer.appendChild(searchBtn);
     inputContainer.appendChild(retryBtn);
+    inputContainer.appendChild(cancelBtn);
     inputContainer.appendChild(undoBtn);
     inputContainer.appendChild(progress);
     inputContainer.appendChild(newBtn);
@@ -1337,11 +1343,6 @@
         score: image.score,
         page: pageNumber
       };
-      if (loadedImgs) {
-        for (const field of ["rating", "fileURL", "previewURL", "width", "height"]) {
-          if (image[field] !== void 0) post[field] = image[field];
-        }
-      }
       if (!state.resultIds.has(post.id)) {
         state.resultIds.add(post.id);
         state.results.push(post);
@@ -1358,15 +1359,12 @@
     state.results.sort((a, b) => resultPageOf(a) - resultPageOf(b));
     if (state.allImages.length) state.lastImageId = getImageId(state.allImages[state.allImages.length - 1]);
   }
-  var METADATA_FIELDS = ["score", "rating", "fileURL", "previewURL", "width", "height"];
-  function syncMetadataToScanImages() {
-    const byId = new Map(state.results.map((post) => [String(post.id), post]));
+  function syncScoresToScanImages() {
+    const scoresById = new Map(state.results.map((post) => [String(post.id), post.score]));
     const apply = (image) => {
-      const post = byId.get(String(getImageId(image)));
-      if (!post) return;
-      for (const field of METADATA_FIELDS) {
-        if (post[field] !== null && post[field] !== void 0) image[field] = post[field];
-      }
+      if (image?.score !== null && image?.score !== void 0) return;
+      const score = scoresById.get(String(getImageId(image)));
+      if (score !== null && score !== void 0) image.score = score;
     };
     state.allImages.forEach(apply);
     state.loadedImages.forEach(apply);
@@ -1375,7 +1373,7 @@
     if (state.results.length === 0) return;
     try {
       await enrichPostMetadata(state.results, { signal });
-      syncMetadataToScanImages();
+      syncScoresToScanImages();
     } catch (error) {
       if (isAbortError(error)) throw error;
       console.warn("Post-Metadaten konnten nicht vollst\xE4ndig geladen werden:", error.message);
@@ -1388,6 +1386,7 @@
       state.searchButton.style.opacity = value ? "0.6" : "1";
       state.searchButton.style.cursor = value ? "wait" : "pointer";
     }
+    if (state.cancelButton) state.cancelButton.style.display = value ? "inline-block" : "none";
   }
   function resetScanStatus() {
     state.scanIncomplete = false;
@@ -1586,12 +1585,14 @@
     }
     const favCount = await getFavoritesCount(state.userId);
     if (!Number.isFinite(favCount)) return false;
-    const haveNew = favCount !== state.favCountOnLastUpdate;
-    if (haveNew && Number.isFinite(state.favCountOnLastUpdate)) {
+    state.actualFavCount = favCount;
+    if (!Number.isFinite(state.favCountOnLastUpdate)) {
       state.favCountOnLastUpdate = favCount;
-      return true;
+      return false;
     }
-    return false;
+    if (favCount === state.favCountOnLastUpdate) return false;
+    state.favCountOnLastUpdate = favCount;
+    return true;
   }
   var VISIBILITY_CHECK_MIN_INTERVAL_MS = 12e3;
   var lastVisibilityCheckAt = 0;
@@ -1599,6 +1600,7 @@
   function switchedToFavPage() {
     const now = Date.now();
     if (visibilityCheckInFlight) return;
+    if (state.scanInProgress) return;
     if (now - lastVisibilityCheckAt < VISIBILITY_CHECK_MIN_INTERVAL_MS) return;
     lastVisibilityCheckAt = now;
     visibilityCheckInFlight = fastCheckForScanIsNeeded().then((result) => {

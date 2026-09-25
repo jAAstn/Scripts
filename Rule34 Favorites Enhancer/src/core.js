@@ -50,6 +50,7 @@ export const state = {
   failedScanPages: new Set(),
   searchButton: null,
   retryButton: null,
+  cancelButton: null,
   undoButton: null,
   lastRemoved: null,
   favCountOnLastUpdate: undefined,

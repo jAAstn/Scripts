@@ -389,19 +389,56 @@ export async function fetchFavoritesPage(page, options = {}) {
   }
 }
 
-export function buildOfficialPostUrl(id, { fields = 'tag_info' } = {}) {
-  if (!hasApiCredentials()) return null;
+// Die Zugangsdaten sind bewusst Parameter (Default: Build-Konfiguration), damit
+// die URL-Form testbar ist, ohne echte Credentials zu brauchen.
+// Ein `fields`-Parameter wird bewusst NICHT gesendet: die API liefert
+// unabhängig davon immer den vollen Satz (live verifiziert, 23 Felder bei
+// `fields=tag_info`); der Parameter war ein No-Op aus dem in v4.29 entfernten
+// Tag-Feature und erzeugte nur falsche Erwartungen.
+export function buildOfficialPostUrl(id, {
+  origin = API_CONFIG.origin,
+  userId = API_CONFIG.userId,
+  apiKey = API_CONFIG.apiKey,
+} = {}) {
+  if (!userId || !apiKey) return null;
   const params = new URLSearchParams({
     page: 'dapi',
     s: 'post',
     q: 'index',
     json: '1',
     id: String(id),
-    fields,
-    user_id: API_CONFIG.userId,
-    api_key: API_CONFIG.apiKey,
+    user_id: userId,
+    api_key: apiKey,
   });
-  return `${API_CONFIG.origin}/index.php?${params.toString()}`;
+  return `${origin}/index.php?${params.toString()}`;
+}
+
+// Antwortform des Endpunkts tolerieren: die Payload kommt je nach Aufruf als
+// Array, als { post: … } oder als { posts: [ … ] }. Nur der Score ist für das
+// Script relevant – er ist das einzige Metadatenfeld, das die Galerie
+// tatsächlich anzeigt (Score-Sortierung und Thumb-Tooltip).
+export function pickPostMetadata(payload, id) {
+  const post = Array.isArray(payload)
+    ? payload[0]
+    : Array.isArray(payload?.post)
+      ? payload.post[0]
+      : payload?.post
+        ?? (Array.isArray(payload?.posts) ? payload.posts[0] : payload?.posts);
+  if (!post || String(post.id) !== String(id)) return null;
+  const score = Number(post.score);
+  return { id: String(post.id), score: Number.isFinite(score) ? score : null };
+}
+
+// Kandidaten für die Anreicherung: nur Posts, deren Score im HTML nicht
+// gefunden wurde. Duplikate (gleiche ID) werden zusammengefasst, damit ein Post
+// nicht mehrfach angefragt wird.
+export function selectEnrichmentCandidates(posts, maxItems) {
+  if (!Array.isArray(posts)) return [];
+  const limit = Number.isFinite(maxItems) && maxItems > 0 ? maxItems : 0;
+  return posts
+    .filter(post => post && (post.score === null || post.score === undefined))
+    .filter((post, index, list) => list.findIndex(other => String(other.id) === String(post.id)) === index)
+    .slice(0, limit);
 }
 
 export async function fetchPostMetadata(id, options = {}) {
@@ -413,38 +450,23 @@ export async function fetchPostMetadata(id, options = {}) {
     responseType: 'json',
     timeoutMs: options.timeoutMs ?? API_CONFIG.metadata.timeoutMs,
   });
-  const post = Array.isArray(payload)
-    ? payload[0]
-    : Array.isArray(payload?.post)
-      ? payload.post[0]
-      : payload?.post
-        ?? (Array.isArray(payload?.posts) ? payload.posts[0] : payload?.posts);
-  if (!post || String(post.id) !== String(id)) return null;
-  return {
-    id: String(post.id),
-    score: post.score ?? null,
-    rating: post.rating ?? null,
-    fileURL: post.file_url ?? post.fileURL ?? null,
-    previewURL: post.preview_url ?? post.previewURL ?? null,
-    width: post.width ?? null,
-    height: post.height ?? null,
-  };
+  return pickPostMetadata(payload, id);
 }
 
+// Nur der fehlende Score wird nachgetragen – er ist der einzige Wert, den die
+// Galerie anzeigt. Ohne Credentials (oeffentlicher Build) ist das ein No-Op.
 export async function enrichPostMetadata(posts, options = {}) {
   if (!hasApiCredentials() || !Array.isArray(posts) || posts.length === 0) return posts;
-  const maxItems = options.maxItems ?? API_CONFIG.metadata.maxItemsPerScan;
-  const candidates = posts
-    .filter(post => post && (post.score === null || post.score === undefined))
-    .filter((post, index, list) => list.findIndex(other => String(other.id) === String(post.id)) === index)
-    .slice(0, maxItems);
+  const candidates = selectEnrichmentCandidates(
+    posts,
+    options.maxItems ?? API_CONFIG.metadata.maxItemsPerScan,
+  );
 
   for (const post of candidates) {
     try {
       const metadata = await fetchPostMetadata(post.id, options);
-      if (metadata) {
-        Object.assign(post, metadata);
-        if (!post.src && metadata.previewURL) post.src = metadata.previewURL;
+      if (metadata?.score !== null && metadata?.score !== undefined) {
+        post.score = metadata.score;
       }
     } catch (error) {
       if (isAbortError(error)) throw error;

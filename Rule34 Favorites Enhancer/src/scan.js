@@ -42,6 +42,8 @@ export function extractImagesAndTags(doc, loadedImgs, pageNumber = null) {
 
     // Einheitlicher Post-Aufbau: DOM-<img> haben kein .link-Property → der
     // Fallback greift; gecachte Objekte (loadedImgs) tragen ihren Link bereits.
+    // v4.31: keine ungenutzten Metadatenfelder mehr aus dem Cache übernehmen –
+    // der Post-Aufbau bleibt id/link/src/score/page.
     const post = {
       link:  (loadedImgs && image.link) || `index.php?page=post&s=view&id=${imageId}`,
       src:   image.src,
@@ -49,13 +51,6 @@ export function extractImagesAndTags(doc, loadedImgs, pageNumber = null) {
       score: image.score,
       page:  pageNumber
     };
-    // Beim Cache-Reload die bereits angereicherten Felder erhalten. Für
-    // frische DOM-Posts bleiben die Keys unverändert, bis die API sie liefert.
-    if (loadedImgs) {
-      for (const field of ['rating', 'fileURL', 'previewURL', 'width', 'height']) {
-        if (image[field] !== undefined) post[field] = image[field];
-      }
-    }
     if (!state.resultIds.has(post.id)) {
       state.resultIds.add(post.id);
       state.results.push(post);
@@ -74,16 +69,16 @@ export function sortScanResultsByPage() {
   if (state.allImages.length) state.lastImageId = getImageId(state.allImages[state.allImages.length - 1]);
 }
 
-const METADATA_FIELDS = ['score', 'rating', 'fileURL', 'previewURL', 'width', 'height'];
-
-function syncMetadataToScanImages() {
-  const byId = new Map(state.results.map(post => [String(post.id), post]));
+// Der Score aus der API landet in state.results, gespeichert wird aber aus
+// state.allImages/loadedImages. Ohne dieses Spiegeln wäre der nachgetragene
+// Score beim nächsten Reload wieder weg (der Cache kennt nur den Feldwert).
+// Bereits im HTML gefundene Scores werden nie überschrieben.
+function syncScoresToScanImages() {
+  const scoresById = new Map(state.results.map(post => [String(post.id), post.score]));
   const apply = image => {
-    const post = byId.get(String(getImageId(image)));
-    if (!post) return;
-    for (const field of METADATA_FIELDS) {
-      if (post[field] !== null && post[field] !== undefined) image[field] = post[field];
-    }
+    if (image?.score !== null && image?.score !== undefined) return;
+    const score = scoresById.get(String(getImageId(image)));
+    if (score !== null && score !== undefined) image.score = score;
   };
   state.allImages.forEach(apply);
   state.loadedImages.forEach(apply);
@@ -93,9 +88,7 @@ async function enrichScannedResults(signal) {
   if (state.results.length === 0) return;
   try {
     await enrichPostMetadata(state.results, { signal });
-    // state.results enthält die normalisierten Post-Objekte; die DOM-/Cache-
-    // Objekte in allImages/loadedImages werden für den nächsten Save gespiegelt.
-    syncMetadataToScanImages();
+    syncScoresToScanImages();
   } catch (error) {
     if (isAbortError(error)) throw error;
     // Metadaten sind eine Verbesserung, aber kein Grund, einen kompletten
@@ -112,6 +105,8 @@ export function setScanInProgress(value) {
     state.searchButton.style.opacity = value ? '0.6' : '1';
     state.searchButton.style.cursor = value ? 'wait' : 'pointer';
   }
+  // Der Abbrechen-Knopf existiert nur während eines laufenden Scans.
+  if (state.cancelButton) state.cancelButton.style.display = value ? 'inline-block' : 'none';
 }
 export function resetScanStatus() {
   state.scanIncomplete = false;
@@ -342,12 +337,20 @@ async function fastCheckForScanIsNeeded() {
   }
   const favCount = await getFavoritesCount(state.userId);
   if (!Number.isFinite(favCount)) return false;
-  const haveNew = favCount !== state.favCountOnLastUpdate;
-  if (haveNew && Number.isFinite(state.favCountOnLastUpdate)) {
+  // v4.31: actualFavCount mitziehen. Sonst bleibt der Wert aus dem
+  // Seitenaufruf stehen, und finishScanAndDisplay schreibt genau diesen
+  // veralteten Wert als prevFavCount zurück – der nächste Aufruf meldet
+  // daraufhin fälschlich "scanned (new)".
+  state.actualFavCount = favCount;
+  if (!Number.isFinite(state.favCountOnLastUpdate)) {
+    // Keine belastbare Baseline (z. B. Count beim Laden nicht verfügbar):
+    // übernehmen, aber keinen Reload auslösen.
     state.favCountOnLastUpdate = favCount;
-    return true;
+    return false;
   }
-  return false;
+  if (favCount === state.favCountOnLastUpdate) return false;
+  state.favCountOnLastUpdate = favCount;
+  return true;
 }
 
 // Throttle + In-Flight-Guard: vorher hat jeder Tab-Wechsel einen Profil-Fetch
@@ -360,6 +363,11 @@ let visibilityCheckInFlight = null;
 function switchedToFavPage() {
   const now = Date.now();
   if (visibilityCheckInFlight) return;
+  // v4.31: während eines laufenden Scans weder prüfen noch reloaden. Der
+  // Count-Request teilt sich den pageRequestLimiter mit den Scan-Seiten und
+  // würde ohne diesen Guard ohnehin bis Scan-Ende warten – und dann genau
+  // die gerade fertig gerenderte Galerie wegschmeißen.
+  if (state.scanInProgress) return;
   if (now - lastVisibilityCheckAt < VISIBILITY_CHECK_MIN_INTERVAL_MS) return;
   lastVisibilityCheckAt = now;
 
@@ -385,6 +393,8 @@ async function autoScanCheck() {
   if (state.scanInProgress) return;
   try {
     const hasNew = await fastCheckForScanIsNeeded();
+    // fastCheckForScanIsNeeded hat state.actualFavCount bereits auf den
+    // aktuellen Wert gesetzt – der Scan plant damit die richtige Seitenzahl.
     if (hasNew && !state.scanInProgress) {
       state.needScan = true;
       state.fullScan = false;

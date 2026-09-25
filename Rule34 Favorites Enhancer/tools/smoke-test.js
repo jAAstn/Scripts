@@ -348,9 +348,17 @@ async function runScanFlow() {
         if (!payload || !Array.isArray(payload.images) || payload.images.length !== 2) {
             problems.push(`IndexedDB-Cache falsch (${payload ? payload.images?.length : 'kein Payload'} Bilder)`);
         } else {
-            const metadataKeys = ['rating', 'fileURL', 'previewURL', 'width', 'height'];
-            if (!metadataKeys.every(key => Object.hasOwn(payload.images[0], key))) {
-                problems.push('Cache-Metadatenfelder fehlen');
+            // v4.31: Der Cache enthält genau die Felder, die das Script auch
+            // verwendet. Die ungenutzten API-Metadaten (rating/fileURL/
+            // previewURL/width/height) dürfen nicht mehr mitschreiben.
+            const expectedKeys = ['id', 'link', 'src', 'score'];
+            const unexpected = Object.keys(payload.images[0])
+                .filter(key => !expectedKeys.includes(key));
+            if (unexpected.length) {
+                problems.push(`unerwartete Cache-Felder: ${unexpected.join(', ')}`);
+            }
+            if (!expectedKeys.every(key => Object.hasOwn(payload.images[0], key))) {
+                problems.push('Cache-Felder unvollständig');
             }
         }
         if (!status.includes('scanning')) {

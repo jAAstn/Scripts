@@ -1,5 +1,5 @@
-// Unit-Tests für die Features (v4.29):
-// - Post-Aufbau in scan.js (extractImagesAndTags – OHNE tags, nur id/link/score)
+// Unit-Tests für die Features:
+// - Post-Aufbau in scan.js (extractImagesAndTags – nur id/link/score)
 // - Filter-Pipeline in ui.js (getFilteredResults – Diff-Modus)
 // Lauf: node test/features.test.mjs
 
@@ -89,8 +89,11 @@ extractImagesAndTags(false, [{
   id: '4', link: 'index.php?page=post&s=view&id=4', src: 'cached.jpg', score: '2',
   rating: 's', fileURL: 'full.jpg', previewURL: 'preview.jpg', width: 800, height: 600,
 }]);
-check('Cache-Metadaten werden beim Reload übernommen', state.results[0]?.rating, 's');
-check('Cache-Post trägt keine tags', 'tags' in state.results[0], false);
+// v4.31: Die API lieferte mehr, angezeigt wurde davon nichts. Alte Caches
+// enthalten die Felder noch, das Script übernimmt sie aber nicht mehr.
+check('Cache-Post: nur id/link/src/score/page', Object.keys(state.results[0]).sort(), ['id', 'link', 'page', 'score', 'src']);
+check('veraltete Cache-Metadaten werden ignoriert', 'rating' in state.results[0], false);
+check('Cache-Score bleibt erhalten', state.results[0]?.score, '2');
 
 // ── Diff-Modus (getFilteredResults mit showOnlyNew) ─────────────────────────
 console.log('Diff-Modus (getFilteredResults mit showOnlyNew):');

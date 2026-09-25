@@ -17,7 +17,9 @@ const {
   isRetryableError,
   isRetryableStatus,
   parseRetryAfter,
+  pickPostMetadata,
   request,
+  selectEnrichmentCandidates,
 } = await import('../src/api.js');
 
 let pass = 0;
@@ -161,6 +163,42 @@ check('API-Key wird aus Fehlermeldungen redigiert', [
   safeError?.message.includes('do-not-log-this'),
   safeError?.message.includes('redacted'),
 ], [false, true]);
+
+// v4.31: Die API ignoriert `fields` und liefert immer den vollen Satz – der
+// Parameter wurde deshalb entfernt. Ohne Credentials im Build gibt es keine URL.
+console.log('Metadaten-Anreicherung:');
+const apiUrl = buildOfficialPostUrl('42', { origin: 'https://api.test', userId: '7', apiKey: 'k' });
+const parsedApiUrl = new URL(apiUrl);
+check('kein fields-Parameter (No-Op der API)', parsedApiUrl.searchParams.has('fields'), false);
+check('URL-Form wie erwartet', [
+  parsedApiUrl.origin + parsedApiUrl.pathname,
+  parsedApiUrl.searchParams.get('page'),
+  parsedApiUrl.searchParams.get('s'),
+  parsedApiUrl.searchParams.get('q'),
+  parsedApiUrl.searchParams.get('json'),
+  parsedApiUrl.searchParams.get('id'),
+  parsedApiUrl.searchParams.get('user_id'),
+  parsedApiUrl.searchParams.get('api_key'),
+], ['https://api.test/index.php', 'dapi', 'post', 'index', '1', '42', '7', 'k']);
+check('nur eine Credential → keine URL',
+  buildOfficialPostUrl('42', { origin: 'https://api.test', userId: '7', apiKey: '' }), null);
+check('gleiche ID wird nicht akzeptiert', pickPostMetadata([{ id: 43, score: 1 }], '42'), null);
+check('pick: Array-Form', pickPostMetadata([{ id: 42, score: '17' }], '42'), { id: '42', score: 17 });
+check('pick: { post: … }', pickPostMetadata({ post: { id: 42, score: '17' } }, '42'), { id: '42', score: 17 });
+check('pick: { posts: [ … ] }', pickPostMetadata({ posts: [{ id: 42, score: '17' }] }, '42'), { id: '42', score: 17 });
+check('pick: Score 0 bleibt 0', pickPostMetadata([{ id: 42, score: '0' }], '42'), { id: '42', score: 0 });
+check('pick: fehlender Score → null', pickPostMetadata([{ id: 42 }], '42'), { id: '42', score: null });
+check('pick: leere Antwort → null', pickPostMetadata([], '42'), null);
+check('Kandidaten: nur ohne Score, dedupliziert',
+  selectEnrichmentCandidates([{ id: '1', score: 5 }, { id: '2', score: null }, { id: '3' }, { id: '2', score: null }], 10)
+    .map(post => post.id),
+  ['2', '3']);
+check('Kandidaten: maxItems begrenzt',
+  selectEnrichmentCandidates([{ id: '1' }, { id: '2' }, { id: '3' }], 2).map(post => post.id),
+  ['1', '2']);
+check('Kandidaten: maxItems 0 → keine', selectEnrichmentCandidates([{ id: '1' }], 0).length, 0);
+check('Kandidaten: Score 0 ist ein Wert, kein Loch',
+  selectEnrichmentCandidates([{ id: '1', score: 0 }], 5).length, 0);
 
 console.log(`\nErgebnis: ${pass} bestanden, ${fail} fehlgeschlagen`);
 process.exit(fail === 0 ? 0 : 1);

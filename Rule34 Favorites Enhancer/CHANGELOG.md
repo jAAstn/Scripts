@@ -31,6 +31,57 @@
 
 ---
 
+## v4.31 – Metadaten ehrlich machen, Scans abbrechbar, kein Reload nach Scan
+
+**Review aus einem frischen Chat-Kontext. Die zentrale API-Schicht aus v4.30 war
+solide, aber die Metadatenanreicherung hatte keinen sichtbaren Effekt.**
+
+**Live geprüft (ein Request mit lokalen Zugangsdaten):** `api.rule34.xxx`
+ignoriert den `fields`-Parameter und liefert immer den vollen Satz (23 Felder,
+auch bei `fields=tag_info`). Damit waren zwei Annahmen aus v4.30 falsch: der
+Parameter war ein wirkungsloser Rest aus dem in v4.29 entfernten Tag-Feature,
+und von den gelieferten Feldern zeigte die Galerie genau eines.
+
+### Metadaten
+- `fields=tag_info` entfernt (No-Op der API, irreführend).
+- Anreicherung beschränkt sich auf den **Score** – das einzige Feld, das die
+  Galerie tatsächlich anzeigt (Score-Sortierung, Thumb-Tooltip).
+- `rating`, `fileURL`, `previewURL`, `width`, `height` fliegen aus Cache und
+  Code. Sie wurden nie angezeigt und wucherten nur den Cache hoch.
+- `syncMetadataToScanImages` → `syncScoresToScanImages`: spiegelt nur noch den
+  Score zurück und überschreibt nie einen bereits im HTML gefundenen.
+- `CACHE_VERSION` bleibt **4**. Alte Caches enthalten die Felder noch, werden
+  aber ignoriert und beim nächsten Save ohne sie überschrieben – kein
+  erzwungener Voll-Scan für die Nutzer.
+- Neue Tests: URL-Form (ohne Credentials, ohne `fields`), Antwortform
+  (`Array` / `{post}` / `{posts}`), Score-Normalisierung inkl. `0`,
+  Kandidatenauswahl (nur ohne Score, dedupliziert, begrenzt).
+
+### Scan abbrechbar
+- `cancelScan()` war seit v4.30 exportiert, wurde aber nirgends aufgerufen –
+  der AbortController feuerte nur beim Unload. Jetzt gibt es einen
+  **Cancel-Knopf**, der nur während eines laufenden Scans sichtbar ist.
+- `tools/check-imports.mjs` kennt `cancelScan` jetzt als Cross-Modul-Export
+  und führt die testbaren Helfer aus `api.js` mit – genau diese Lücke in der
+  Export-Liste hat den toten Code durchgelassen.
+
+### Kein Reload nach dem Scan
+- `switchedToFavPage()` prüft nicht mehr während eines laufenden Scans. Der
+  Count-Request teilt sich `pageRequestLimiter` mit den Scan-Seiten und würde
+  ohnehin bis Scan-Ende warten – und dann die gerade fertig gerenderte
+  Galerie wegschmeißen.
+- `fastCheckForScanIsNeeded()` zieht `state.actualFavCount` mit. Vorher blieb
+  der Wert aus dem Seitenaufruf stehen, `finishScanAndDisplay` schrieb genau
+  diesen veralteten Wert als `prevFavCount` zurück, und der nächste Aufruf
+  meldete deshalb fälschlich „scanned (new)".
+- Fehlende Baseline (`favCountOnLastUpdate` nicht endlich) übernimmt den Wert
+  jetzt selbst, statt den Check dauerhaft wirkungslos zu lassen.
+
+**Verifiziert:** 33/33 Unit-Tests, Import-Check, ESLint, Secret-Check,
+Smoke-Test (Bundle + Git-HEAD-Baseline + Scan-Flow) – alle grün.
+
+---
+
 ## v4.30 – API-Härtung und optionale Metadaten
 
 - Zentraler Request-Client für HTML- und JSON-Aufrufe mit Timeout, `AbortController`,
