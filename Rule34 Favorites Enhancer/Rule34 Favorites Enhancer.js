@@ -7,7 +7,8 @@
 // @match        https://rule34.xxx/index.php?page=post&s=list*
 // @match        https://rule34.xxx/index.php?page=post&s=view&id=*
 // @match        https://rule34.xxx/index.php?page=favorites&s=view&id=*
-// @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAABOAACBEBD/UVH///9FPR7/AAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2lBvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC
+// @match        https://rule34.xxx/index.php?page=pool&s=show&id=*
+// @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAABOAACBEBD/UVH///9FPR7/AAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC
 // @tag          Eigene Scripts
 // @grant        unsafeWindow
 // @run-at       document-idle
@@ -345,8 +346,8 @@
   }
 
   // src/config.js
-  var injectedUserId = true ? "" : "";
-  var injectedApiKey = true ? "" : "";
+  var injectedUserId = true ? "5598646" : "";
+  var injectedApiKey = true ? "df635ee14f0702f7ec17ca9cc26c866cdcb1b7cec6a83797abb9b36a75324b1085aea48d4f6dafec920719e053dd856e9e0ad1bb667872146e06d97c36c53e0f" : "";
   var API_CONFIG = Object.freeze({
     origin: "https://api.rule34.xxx",
     userId: injectedUserId.trim(),
@@ -1002,7 +1003,10 @@
     inputContainer.appendChild(progress);
     inputContainer.appendChild(newBtn);
     const secondRow = document.createElement("div");
-    secondRow.style.marginTop = "4px";
+    secondRow.style.position = "absolute";
+    secondRow.style.zIndex = "2147483647";
+    secondRow.style.left = "100px";
+    secondRow.style.top = "12px";
     const exportBtn = createActionButton({ label: "Export", color: "#3f8a54", hoverColor: "#336e44", marginRight: null, marginLeft: "0", display: "inline-block" });
     exportBtn.title = "Favoriten-Cache als JSON exportieren";
     exportBtn.style.fontSize = "14px";
@@ -1075,7 +1079,7 @@
       };
       input.click();
     };
-    const cacheInfoBtn = createActionButton({ label: "\u24D8 Cache", color: "#666", hoverColor: "#555", marginRight: null, marginLeft: "12px", display: "inline-block" });
+    const cacheInfoBtn = createActionButton({ label: "\u24D8 Cache", color: "#666", hoverColor: "#555", marginRight: null, marginLeft: "6px", display: "inline-block" });
     cacheInfoBtn.title = "Cache-Status anzeigen";
     cacheInfoBtn.style.fontSize = "14px";
     cacheInfoBtn.style.padding = "2px 6px";
@@ -1088,7 +1092,7 @@
     inputContainer.appendChild(secondRow);
     const cachePanel = document.createElement("div");
     cachePanel.id = "r34-cache-panel";
-    cachePanel.style.cssText = "display:none;margin-top:4px;padding:6px 10px;border:1px solid #888;border-radius:4px;font-size:14px;background:rgba(128,128,128,.12);max-width:640px";
+    cachePanel.style.cssText = "display:none;padding:6px 10px;border:1px solid #888;border-radius:4px;font-size:14px;background:rgb(0 0 0);max-width:640px;position:absolute;z-index:2147483647;left:308px;top:12px";
     inputContainer.appendChild(cachePanel);
     header.insertBefore(inputContainer, navbar.nextSibling);
   }

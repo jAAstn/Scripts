@@ -276,7 +276,10 @@ export function createHeaderUI() {
 
   // ── Zweite Zeile: Export/Import (3a), Cache-Panel (2b/1b) ─────────────────
   const secondRow = document.createElement('div');
-  secondRow.style.marginTop = '4px';
+		secondRow.style.position = "absolute";
+		secondRow.style.zIndex = "2147483647";
+		secondRow.style.left = "100px";
+		secondRow.style.top = "12px"; 
 
   // Export (3a): Favoriten-Cache als JSON-Datei herunterladen.
   const exportBtn = createActionButton({ label: 'Export', color: '#3f8a54', hoverColor: '#336e44', marginRight: null, marginLeft: '0', display: 'inline-block' });
@@ -362,7 +365,7 @@ export function createHeaderUI() {
   };
 
   // Cache-Info (2b): Anzeige von updatedAt + Bildanzahl, dazu Auto-Scan (1b).
-  const cacheInfoBtn = createActionButton({ label: 'ⓘ Cache', color: '#666', hoverColor: '#555', marginRight: null, marginLeft: '12px', display: 'inline-block' });
+  const cacheInfoBtn = createActionButton({ label: 'ⓘ Cache', color: '#666', hoverColor: '#555', marginRight: null, marginLeft: '6px', display: 'inline-block' });
   cacheInfoBtn.title = 'Cache-Status anzeigen';
   cacheInfoBtn.style.fontSize = '14px';
   cacheInfoBtn.style.padding  = '2px 6px';
@@ -377,7 +380,7 @@ export function createHeaderUI() {
   // Cache-Panel (eigene Zeile, ein-/ausklappbar)
   const cachePanel = document.createElement('div');
   cachePanel.id = 'r34-cache-panel';
-  cachePanel.style.cssText = 'display:none;margin-top:4px;padding:6px 10px;border:1px solid #888;border-radius:4px;font-size:14px;background:rgba(128,128,128,.12);max-width:640px';
+  cachePanel.style.cssText = "display:none;padding:6px 10px;border:1px solid #888;border-radius:4px;font-size:14px;background:rgb(0 0 0);max-width:640px;position:absolute;z-index:2147483647;left:308px;top:12px";
   inputContainer.appendChild(cachePanel);
 
   // In Header einfügen – identisch zum Original
