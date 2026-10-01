@@ -582,6 +582,63 @@ Build-Artefakt `Rule34 Combined Scripts.js` neu gebaut (@version 5.33).
 
 ---
 
+## v5.39 – webm/mp4/gif-Thumb-Hider in die Blacklist integriert
+
+**Ziel:** Das Standalone-Script „[v0.2] rule34 - webm-Thumbs hider“ (Anim-Thumbs
+wegblenden) läuft nicht mehr separat, sondern arbeitet jetzt wie die Tag-Regeln:
+`Blacklist ON🟢` blendet webm/mp4/gif-Thumbs mit aus, `Blacklist OFF🔴` zeigt sie
+wieder normal an. Für Ausnahmen gibt es eine Checkbox im „Edit blacklist rules“-Overlay.
+
+**Änderungen:**
+
+1. **Webm-Thumbs als Teil der Blacklist (tag-hider.js):**
+   - `hideWebmThumb()` versteckt jedes `span.thumb` mit `img.webm-thumb` – über
+     `hideElement()` (display:none + `data-r34th-hider-hidden="1"`), **nicht** per
+     `.remove()`: nur so sind Toggle und Ausnahme-Checkbox verlustfrei umkehrbar
+     (das alte Script hat die Elemente endgültig aus dem DOM entfernt).
+   - Eingehängt in `processListPage()` und `processFavoritesPage()` – bewusst **vor**
+     der Tag-Prüfung, weil Anim-Thumbs nicht immer verwertbare Tags in `alt`/`title`
+     haben und sonst per `continue` übersprungen würden. Damit greift die Regel auch
+     für nachgeladene Seiten (Infinite-Scroll / Pagetual).
+   - Auf Favoriten-Seiten wird – wie bei den Tag-Regeln – der äußere
+     Wrapper-`<span>` ausgeblendet, damit keine Lücke im Grid bleibt.
+   - Die Thumbs zählen damit auch in `#blacklist-count` der Sidebar mit.
+
+2. **Frühes CSS gegen den Lazy-Load-Flash (css.js + tag-hider.js):**
+   - Neuer Export `WEBM_HIDE_CSS` (`span.thumb:has(img.webm-thumb)` +
+     `img.webm-thumb` mit `display:none!important`) in einem eigenen
+     `<style id="r34th-webm-hide">`. Ganz wie im alten Script verhindert das den
+     Flash, bevor das Lazy-Image geladen ist.
+   - Der Style wird nur befüllt, solange `shouldHideWebm()` true ist – beim
+     Abschalten wird `textContent` geleert (ein dauerhaft injiziertes
+     `!important` wäre sonst nicht rückgängig zu machen).
+   - `reapply()` synchronisiert das CSS **vor** `restoreHiddenElements()`, damit
+     wiederhergestellte Thumbs nicht im `!important` hängen bleiben.
+
+3. **Ausnahme-Checkbox im Regeln-Overlay:**
+   - `openTagsEditor()` bekommt `#r34th-show-webm` („Show webm/mp4/gif thumbnails
+     even while the blacklist is active“). Haken = Thumbs bleiben sichtbar.
+   - Gespeichert wird beim Save-Button im **eingefrorenen** Profil
+     (`setShowWebmFor(prof, …)`), damit die Ausnahme bei SPA-Navigation nicht im
+     falschen Profil landet.
+
+4. **Storage:** `r34th_config` um `showWebm: { main, fav }` erweitert (pro Profil,
+   wie `enabled`/`rules`). Bestandsconfigs ohne den Zweig bekommen beim Laden
+   automatisch `{ main: false, fav: false }` – d.h. nach dem Update werden
+   webm-Thumbs mitversteckt (Haken aus), was dem bisherigen Stand des
+   Standalone-Scripts entspricht.
+
+5. **Tests:** neu `test/tag-hider-webm.test.mjs` (40 Tests, linkedom) – prüft
+   Standard-Verstecken, Toggle AUS/EIN, Ausnahme aus dem Storage, Checkbox im
+   Overlay (Speichern + Wieder-Entfernen), Favoriten-Wrapper, Profil-Trennung und
+   die Migration von Bestandsconfigs. Neues npm-Script `test:webm`.
+
+**Betroffen:** src/tag-hider.js (Storage, hideWebmThumb, reapply, openTagsEditor),
+src/css.js (WEBM_HIDE_CSS, Checkbox-Styles), neu test/tag-hider-webm.test.mjs,
+package.json (test:webm); Build-Artefakt `Rule34 Combined Scripts.js` (@version 5.39).
+
+---
+
 ## Häufige Befehle (Entwicklung)
 
 Kurzreferenz für den täglichen Workflow – alle Befehle im Projektordner `Rule34 Combined Scripts/`:
@@ -596,6 +653,7 @@ Kurzreferenz für den täglichen Workflow – alle Befehle im Projektordner `Rul
 | `npm run test:parser` | 26 Unit-Tests für den Regel-Parser (ohne DOM/GM) |
 | `npm run test:overlay` | 12 Unit-Tests für den Post-Seiten-Parser (linkedom) |
 | `npm run test:infinite` | 18 Unit-Tests für die Ende-/Retry-Erkennung des Infinite-Scrolls (linkedom) |
+| `npm run test:webm` | 40 Unit-Tests für die webm-Thumb-Integration in die Blacklist (linkedom) |
 | `npm run test:smoke` | Mock-Browser-Test: gebautes Bundle vs. Git-Stand |
 | `npm run test:imports` | prüft, ob alle Module-Imports vollständig sind |
 | `npm run lint` | ESLint – eslint:recommended + eqeqeq |
@@ -606,7 +664,7 @@ Kurzreferenz für den täglichen Workflow – alle Befehle im Projektordner `Rul
 npm run build                            # Release: bauen + Version 5.28 → 5.29
 npm run build -- --no-bump               # nur bauen, Version bleibt unverändert
 node build.js --watch                    # während der Entwicklung offen lassen
-npm run test:parser && npm run test:overlay && npm run test:infinite && npm run test:smoke && npm run test:imports   # alles testen
+npm run test:parser && npm run test:overlay && npm run test:infinite && npm run test:webm && npm run test:smoke && npm run test:imports   # alles testen
 ```
 
 **Hinweis:** Bei `npm run` müssen Argumente hinter `--` stehen (`npm run build -- --no-bump`),
@@ -618,7 +676,7 @@ sonst interpretiert npm sie als eigene Optionen. Direkt mit `node build.js --no-
 
 | Key | Typ | Bedeutung | Seit |
 |---|---|---|---|
-| `r34th_config` | GM | **EIN Key für alles:** `{ enabled: { main, fav }, rules: { main, fav } }` | v5.32 |
+| `r34th_config` | GM | **EIN Key für alles:** `{ enabled: { main, fav }, rules: { main, fav }, showWebm: { main, fav } }` | v5.32 / v5.39 |
 | `r34th_rules_v3`, `r34th_rules_v3_fav`, `r34th_enabled`, `r34th_enabled_fav`, `r34th_enabled_fav2`, `r34th_enabled_postview` | GM | **alte Keys** – bei der v5.32-Migration nach `r34th_config` überführt und gelöscht | Basis–v5.1 |
 | `forbiddenTags`, `r34th_rules_v2`, `enabled` | GM | Legacy – nur Migration (Haupt-Profil), wird gelöscht | Basis |
 | `r34_button_visible` | LS | Panel sichtbar? | Basis |
@@ -634,5 +692,6 @@ sonst interpretiert npm sie als eigene Optionen. Direkt mit `node build.js --no-
 - `FAVORITES_EXEMPT_IDS = ['5598646']` – Favoriten-IDs, auf denen SmartSkip hart aus ist (v5.1).
 - `HIDDEN_ATTR = 'r34thHiderHidden'` → `data-r34th-hider-hidden="1"` (vom Tag-Hider versteckt).
 - `PROCESSED_ATTR`, `PARSED_SCRIPT_ATTR`, `PARSED_SIGNATURE_ATTR` – Verarbeitungs-Guards.
+- `WEBM_IMG_SELECTOR = 'img.webm-thumb'` + `<style id="r34th-webm-hide">` – webm/mp4/gif-Thumbs, an die Blacklist gekoppelt (v5.39).
 - `r34thSmartSkip` – Guard auf `#blacklisted-sidebar` (1x integrieren).
 - Sidebar-Farben: ON `rgb(72 239 67 / 43%)`, OFF `rgb(239 67 67 / 43%)`.
