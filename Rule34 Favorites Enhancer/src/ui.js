@@ -92,7 +92,7 @@ export function renderResultsToGalleryChunked(items = state.results, batchSize =
       // SKILL.md „Virtualize long lists": der Browser überspringt Layout/Paint
       // von Off-Screen-Items komplett (progressive Enhancement, ältere
       // Browser ignorieren es einfach).
-      outerSpan.style.contentVisibility    = 'auto';
+      //outerSpan.style.contentVisibility    = 'auto';
       outerSpan.style.containIntrinsicSize = 'auto 240px';
 
       const thumb = document.createElement('span');
