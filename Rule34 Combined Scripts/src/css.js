@@ -11,6 +11,7 @@
 //   API_MODAL_CSS      → api.js (showApiKeyPrompt)
 //   OVERLAY_CSS        → overlay.js (Thumbnail-Hover-Overlay)
 //   INFINITE_SCROLL_CSS → infinite-scroll.js (Status + Pagetual-Hinweis)
+//   WEBM_HIDE_CSS      → tag-hider.js (webm/mp4/gif-Thumbs, an die Blacklist gekoppelt)
 
 // --- Tag Hider++ / SmartSkip+ (tag-hider.js): Buttons + Regeln-Modal (klassenbasiert) ---
 export const TAG_CSS = [
@@ -25,6 +26,8 @@ export const TAG_CSS = [
     '.r34-modal-box .r34-pill{display:inline-block;background:#1a1a1a;padding:2px 6px;border-radius:10px;font-size:11px;margin:2px;color:#ddd}',
     '.r34-modal-box .actions{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}',
     '.r34-modal-box .hint{font-size:11px;color:#aaa;margin-top:8px;line-height:1.45}',
+    '.r34-modal-box .r34-check{display:flex;align-items:flex-start;gap:6px;font-size:12px;margin:8px 0 0;cursor:pointer;line-height:1.4}',
+    '.r34-modal-box .r34-check input{margin:1px 0 0;flex:none}',
     '.r34-modal-box code{background:#1a1a1a;padding:1px 4px;border-radius:2px;color:#cfc}',
     '.r34-tag-list{background:#1a1a1a;padding:6px 8px;border-radius:3px;max-height:14em;overflow-y:auto;font-size:11px;margin:6px 0;line-height:1.4}',
 ].join('\n');
@@ -57,6 +60,17 @@ export const PANEL_CSS = [
   '.r34-panel .cancel-btn{background:#444}',
   '.tooltip-info{cursor:help;margin-left:4px;opacity:.7}',
   '.tooltip-info:hover{opacity:1}',
+].join('\n');
+
+// --- webm/mp4/gif-Thumbs (tag-hider.js) ---
+// Frühes CSS gegen den Lazy-Load-Flash: die Thumbs sind schon unsichtbar, bevor
+// das Bild geladen wird. Wird nur dann in ein <style>-Element GESCHRIEBEN, wenn
+// die Blacklist aktiv ist und die Ausnahme-Checkbox NICHT gesetzt ist – beim
+// Abschalten wird der Inhalt geleert (ein dauerhaft injiziertes !important
+// ließe sich sonst nicht wieder rückgängig machen).
+export const WEBM_HIDE_CSS = [
+    'span.thumb:has(img.webm-thumb){display:none!important}',
+    'img.webm-thumb{display:none!important}',
 ].join('\n');
 
 // --- Infinite-Scroll (infinite-scroll.js): Status + Pagetual-Hinweis ---

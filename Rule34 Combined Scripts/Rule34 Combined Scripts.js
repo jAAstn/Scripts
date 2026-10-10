@@ -2,7 +2,7 @@
 // @name         Rule34 Combined Scripts
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      5.38
+// @version      5.39
 // @description  Combines multiple scripts for rule34 with performance improvements, UI Panel, API key support + integrated Tag Hider++ (live toggle, no reload).
 // @match        https://rule34.xxx/*
 // @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAAAAGVQALYondf////+67aQPAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC
@@ -436,6 +436,8 @@
     ".r34-modal-box .r34-pill{display:inline-block;background:#1a1a1a;padding:2px 6px;border-radius:10px;font-size:11px;margin:2px;color:#ddd}",
     ".r34-modal-box .actions{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}",
     ".r34-modal-box .hint{font-size:11px;color:#aaa;margin-top:8px;line-height:1.45}",
+    ".r34-modal-box .r34-check{display:flex;align-items:flex-start;gap:6px;font-size:12px;margin:8px 0 0;cursor:pointer;line-height:1.4}",
+    ".r34-modal-box .r34-check input{margin:1px 0 0;flex:none}",
     ".r34-modal-box code{background:#1a1a1a;padding:1px 4px;border-radius:2px;color:#cfc}",
     ".r34-tag-list{background:#1a1a1a;padding:6px 8px;border-radius:3px;max-height:14em;overflow-y:auto;font-size:11px;margin:6px 0;line-height:1.4}"
   ].join("\n");
@@ -456,6 +458,10 @@
     ".r34-panel .cancel-btn{background:#444}",
     ".tooltip-info{cursor:help;margin-left:4px;opacity:.7}",
     ".tooltip-info:hover{opacity:1}"
+  ].join("\n");
+  var WEBM_HIDE_CSS = [
+    "span.thumb:has(img.webm-thumb){display:none!important}",
+    "img.webm-thumb{display:none!important}"
   ].join("\n");
   var INFINITE_SCROLL_CSS = [
     "#r34-inf-scroll-status{text-align:center;padding:10px 0;color:#888;font-size:12px;font-family:ui-sans-serif,system-ui,sans-serif;user-select:none}",
@@ -583,6 +589,9 @@
         if (!existing.enabled || typeof existing.enabled !== "object") existing.enabled = { main: true, fav: true };
         if (!Array.isArray(existing.rules.main)) existing.rules.main = [];
         if (!Array.isArray(existing.rules.fav)) existing.rules.fav = [];
+        if (!existing.showWebm || typeof existing.showWebm !== "object") existing.showWebm = { main: false, fav: false };
+        existing.showWebm.main = existing.showWebm.main === true;
+        existing.showWebm.fav = existing.showWebm.fav === true;
         return existing;
       }
       const migrated = {
@@ -593,7 +602,8 @@
         rules: {
           main: migrateRules(K.rulesV3, K.rulesLegacyV2, K.rulesLegacy, true),
           fav: migrateRules(K.rulesV3Fav, null, null, false)
-        }
+        },
+        showWebm: { main: false, fav: false }
       };
       safeSet(K.config, migrated);
       [K.rulesV3, K.rulesV3Fav, K.rulesLegacyV2, K.rulesLegacy, K.enabled, K.enabledFav, K.enabledFav2, K.enabledPostview, K.enabledLegacy].forEach(safeDelete);
@@ -610,6 +620,18 @@
       config.enabled[prof] = val;
       saveConfig();
     };
+    const showWebmFor = (prof) => {
+      const p = prof || profile();
+      const s = config.showWebm;
+      return !!(s && typeof s === "object" && s[p] === true);
+    };
+    const setShowWebmFor = (prof, val) => {
+      const p = prof || profile();
+      if (!config.showWebm || typeof config.showWebm !== "object") config.showWebm = {};
+      config.showWebm[p] = val === true;
+      saveConfig();
+    };
+    const shouldHideWebm = () => enabled && !showWebmFor();
     const getTagsFromCookie = () => {
       try {
         const m = document.cookie.match(new RegExp("(^| )tag_blacklist=([^;]+)"));
@@ -720,17 +742,24 @@
       const prof = profile();
       const overlay = buildModal("Edit blacklist rules" + (prof === "fav" ? " \u2014 Favorites" : " \u2014 Tags"), [
         '<div class="hint">One rule per line (comma also accepted).<br>Whitespace / <code>&amp;</code> = AND, <code>|</code> = OR. Wildcards: <code>furry*</code> \xB7 Comments after <code>//</code>.</div>',
+        // Ausnahme der Blacklist: Häkchen = webm/mp4/gif-Thumbs werden
+        // trotz "Blacklist ON" ganz normal angezeigt.
+        '<label class="r34-check"><input type="checkbox" id="r34th-show-webm"> Show <b>webm</b>/mp4/gif thumbnails even while the blacklist is <b>active</b> (unticked = they are hidden together with the tag rules)</label>',
         '<textarea id="r34th-rules-text"></textarea>'
       ].join(""), [
         { label: "Cancel" },
         { label: "Save", afterClose: (_, ov) => {
           const ta2 = ov.querySelector("#r34th-rules-text");
+          const cb2 = ov.querySelector("#r34th-show-webm");
+          setShowWebmFor(prof, !!(cb2 && cb2.checked));
           saveRules(parseRulesInput(ta2 ? ta2.value : ""), prof);
           reapply();
         } }
       ]);
       const ta = overlay.querySelector("#r34th-rules-text");
       ta.value = rulesFor(prof).map(astToText).filter(Boolean).join("\n");
+      const cb = overlay.querySelector("#r34th-show-webm");
+      if (cb) cb.checked = showWebmFor(prof);
     };
     const openCookieDialog = () => {
       const prof = profile();
@@ -853,6 +882,33 @@
       });
       return n;
     };
+    const WEBM_IMG_SELECTOR = "img.webm-thumb";
+    let webmStyleEl = null;
+    const getWebmHideTarget = (thumb) => {
+      const parent = thumb.parentElement;
+      return parent && !parent.classList.contains("image-list") && parent.tagName === "SPAN" ? parent : thumb;
+    };
+    const syncWebmCss = () => {
+      if (!webmStyleEl) return;
+      const css = shouldHideWebm() ? WEBM_HIDE_CSS : "";
+      if (webmStyleEl.textContent !== css) webmStyleEl.textContent = css;
+    };
+    const ensureWebmStyle = () => {
+      if (!webmStyleEl || !webmStyleEl.isConnected) {
+        const root = document.head || document.documentElement;
+        if (!root) return;
+        webmStyleEl = document.createElement("style");
+        webmStyleEl.id = "r34th-webm-hide";
+        root.appendChild(webmStyleEl);
+      }
+      syncWebmCss();
+    };
+    const hideWebmThumb = (thumb) => {
+      if (!thumb || !shouldHideWebm()) return false;
+      if (!thumb.querySelector(WEBM_IMG_SELECTOR)) return false;
+      hideElement(getWebmHideTarget(thumb));
+      return true;
+    };
     const clearProcessedState = () => {
       document.querySelectorAll('[data-r34th-hider-processed="1"]').forEach((el) => delete el.dataset[PROCESSED_ATTR]);
       document.querySelectorAll("script[data-r34th-hider-parsed]").forEach((script) => {
@@ -868,6 +924,10 @@
       for (let i = 0; i < thumbs.length; i++) {
         const thumb = thumbs[i];
         if (!thumb || !thumb.isConnected || thumb.dataset[PROCESSED_ATTR] === "1") continue;
+        if (hideWebmThumb(thumb)) {
+          thumb.dataset[PROCESSED_ATTR] = "1";
+          continue;
+        }
         const postTags = getThumbTags(thumb, cache);
         if (!postTags) continue;
         thumb.dataset[PROCESSED_ATTR] = "1";
@@ -886,6 +946,10 @@
         if (!slot || slot.dataset[PROCESSED_ATTR] === "1") continue;
         const id = getThumbId(slot);
         if (!id) continue;
+        if (hideWebmThumb(slot)) {
+          slot.dataset[PROCESSED_ATTR] = "1";
+          continue;
+        }
         const postTags = getThumbTags(slot, cache);
         if (!postTags) continue;
         slot.dataset[PROCESSED_ATTR] = "1";
@@ -942,6 +1006,7 @@
       viewCheck();
     };
     const reapply = () => {
+      syncWebmCss();
       restoreHiddenElements();
       clearProcessedState();
       const r = getRoute();
@@ -1051,6 +1116,7 @@
       }
     };
     GM_addStyle(TAG_CSS);
+    ensureWebmStyle();
     return { getEnabled: () => enabled, toggle, reapply, processAll, openRules: openTagsEditor, openCookie: openCookieDialog, initObservers, reloadForRoute, isRouteLockedOff, getHiddenCount, updatePanelState };
   })();
 

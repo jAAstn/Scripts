@@ -9,6 +9,7 @@
     "test:parser": "node test/parser.test.mjs",
     "test:overlay": "node test/overlay-parser.test.mjs",
     "test:infinite": "node test/infinite-scroll.test.mjs",
+    "test:webm": "node test/tag-hider-webm.test.mjs",
     "test:smoke": "node --no-experimental-webstorage tools/smoke-test.js",
     "test:imports": "node tools/check-imports.mjs"
   },
