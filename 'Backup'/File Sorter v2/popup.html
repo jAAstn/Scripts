@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=500, height=350, initial-scale=1">
+  <link rel="stylesheet" href="popup.css">
+  <title>Download Manager</title>
+</head>
+<body>
+
+  <h2>Download Manager</h2>
+
+  <div class="toggle-container">
+    <span class="toggle-label">Erweiterung aktiv</span>
+    <label class="switch" title="Aktivieren/Deaktivieren">
+      <input type="checkbox" id="toggle">
+      <span class="slider"></span>
+    </label>
+  </div>
+
+  <div class="input-group">
+    <label for="domains">Spezial-Domains (Kommagetrennt):</label>
+    <textarea
+      id="domains"
+      placeholder="z.B. *.reddit.com, twitter.com"
+      spellcheck="false"
+      autocomplete="off"
+    ></textarea>
+    <div id="validation-hint" class="validation-hint" aria-live="polite"></div>
+  </div>
+
+  <div class="height-section">
+    <div class="toggle-container">
+      <span class="toggle-label">Bildhöhe sortieren</span>
+    </div>
+
+    <div class="height-options">
+      <div class="height-row">
+        <label for="heightThreshold">Schwelle (px):</label>
+        <input type="number" id="heightThreshold" min="1" max="99999" value="1000">
+      </div>
+      <div class="height-row">
+        <label for="heightFolderAbove">≥ Schwelle → Ordner:</label>
+        <input type="text" id="heightFolderAbove" value="large_images">
+      </div>
+      <div class="height-row">
+        <label for="heightFolderBelow">< Schwelle → Ordner:</label>
+        <input type="text" id="heightFolderBelow" value="small_images">
+      </div>
+      <div class="input-group">
+        <label for="heightRules">Regeln pro Domain (eine pro Zeile):</label>
+        <textarea
+          id="heightRules"
+          placeholder="z.B.\n*.rule34.xxx:below\n*.cdninstagram.com:both"
+          spellcheck="false"
+          autocomplete="off"
+        ></textarea>
+        <div class="validation-hint" style="font-size: 10px; color: var(--text-color); opacity: 0.6;">
+          both = beide Ordner · above = nur ≥ Schwelle · below = nur < Schwelle
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <button id="saveBtn" type="button">Einstellungen speichern</button>
+
+  <script src="popup.js"></script>
+</body>
+</html>
