@@ -2,9 +2,10 @@
 // @name         Rule34Video - Ultimate Optimizer
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      3.7
-// @description  Vereint: Auto-Login, Ads-Remover, Futa-Filter, HD-Filter, Autopager (Infinite Scroll), Skip-Fix & integriertes CSS (Stylus Ersatz).
+// @version      4.0
+// @description  Vereint: Auto-Login, Ads-Remover, Futa-Filter, HD-Filter, Autopager (Infinite Scroll), Skip-Fix, integriertes CSS (Stylus Ersatz), IDM-Download-Integration & Download-Buttons.
 // @match        https://rule34video.com/*
+// @match        https://www.rule34video.com/*
 // @icon         https://rule34video.com/favicon.ico
 // @require      https://code.jquery.com/jquery-4.0.0.min.js
 // @grant        unsafeWindow
@@ -37,11 +38,11 @@
 			password: "Sommer123"
 		},
 		filters: {
-			hdOnly: true,        // true  = nur Videos mit HD-Badge anzeigen
+			hdOnly: false,        // true  = nur Videos mit HD-Badge anzeigen
 			futaFilter: 'hide'    // 'all' = alles zeigen | 'hide' = Futa ausblenden | 'only' = nur Futa zeigen
 		},
 		autopager: {
-			enabled: true         // Infinite Scroll (automatisches Nachladen der nächsten Seite)
+			enabled: false         // Infinite Scroll (automatisches Nachladen der nächsten Seite)
 		}
 	};
 
@@ -230,11 +231,44 @@ body.page-my .content_general {
 
 /* --- Fancybox/Popup Video vergrößtert (deaktiviert war nur ein test) --- */
 /* ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-            .fancybox-wrap.fancybox-desktop.fancybox-type-ajax.fancybox-opened { top: -61px !important;}
-            .fancybox-inner, .fancybox-outer, .fancybox-wrap { max-width: 200% !important; width: 1760px !important; height: auto !important; left: 50% !important; transform: translateX(-50%) !important; }
-            body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !important; height: auto !important; left: 50% !important; transform: translateX(-50%) !important; }
-            ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ */
-        `;
+.fancybox-wrap.fancybox-desktop.fancybox-type-ajax.fancybox-opened { top: -61px !important;}
+.fancybox-inner, .fancybox-outer, .fancybox-wrap { max-width: 200% !important; width: 1760px !important; height: auto !important; left: 50% !important; transform: translateX(-50%) !important; }
+body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !important; height: auto !important; left: 50% !important; transform: translateX(-50%) !important; }
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ */
+/* --- NEUSTE --- */
+.rd .ma-grid {
+    display: grid;
+    grid-template-columns: repeat(5,minmax(0,1fr)) !important;
+    width: 1600px;
+}
+.rd .ma-content {
+    min-width: 0;
+    left: -115px;
+    position: relative;
+}
+.rd .ma-side {
+    display: block;
+    position: relative;
+    left: -95px;
+}
+.rd .ma-profile {
+    width: 1600px;
+}
+.ma-profile__side,
+.ma-pub__about {
+    display: none !important;
+}
+.thumbs {
+    width: 1750px;
+}
+.rd .fs-pager {
+    width: 1750px;
+	max-width: none;
+}
+.rd .fs-bar {
+    width: 1730px;
+}
+		`;
 
 		GM_addStyle(customCSS);
 
@@ -274,6 +308,56 @@ body.page-my .content_general {
 	font-weight: 700;
 	cursor: pointer;
 	margin-left: 6px;
+}
+`);
+
+		// 4. Download-Button-Styles (integriert aus R34 Download Buttons v1.4)
+		GM_addStyle(`
+.vp-btn[data-sheet="download"] {
+	display: none;
+}
+.vp-actions .vp-btn.r34-dl-btn {
+	display: inline-flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	width: auto;
+	padding-top: 1px;
+	padding-bottom: 1px;
+	padding-left: 5px;
+	padding-right: 5px;
+	background-color: #24282e !important;
+	border: 1px solid #373d46;
+	border-radius: 8px;
+	text-decoration: none;
+	white-space: nowrap;
+	cursor: pointer;
+	user-select: none;
+	box-sizing: border-box;
+	gap: 0px;
+	transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+	text-align: center;
+}
+.vp-actions .vp-btn.r34-dl-btn:hover {
+	background-color: #313740;
+	border-color: #c65d5d;
+}
+.vp-actions .vp-btn.r34-dl-btn:active {
+	transform: translateY(1px);
+}
+.vp-actions .vp-btn.r34-dl-btn .r34-dl-quality {
+	font-size: 12px;
+	font-weight: 700;
+	line-height: 17px;
+	color: #ffffff;
+	display: block;
+}
+.vp-actions .vp-btn.r34-dl-btn .r34-dl-size {
+	font-size: 10px;
+	font-weight: 500;
+	line-height: 14px;
+	color: #9aa0a6;
+	display: block;
 }
 `);
 	}
@@ -704,6 +788,122 @@ body.page-my .content_general {
 	}
 
 	// ==========================================
+	// ⬇️ MODUL: DOWNLOAD-BUTTONS (integriert aus R34 Download Buttons v1.4)
+	// ==========================================
+	// Holt Download-Links, filtert 2160p/480p/360p raus, zeigt höchste Qualität zuerst an.
+	// Buttons werden in .vp-actions nach dem Favoriten-Button eingefügt.
+	function getDownloadItems() {
+		const sheetLinks = Array.from(document.querySelectorAll('.vp-sheet[data-sheet="download"] a.tag_item_download, .vp-sheet[data-sheet="download"] a'));
+		if (sheetLinks.length > 0) {
+			return sheetLinks.map(a => {
+				const text = (a.textContent || '').trim().replace(/\s+/g, ' ');
+				const rawLabel = text.replace(/MP4\s*/gi, '').trim();
+				const match = rawLabel.match(/(\d+p|4k)/i);
+				const label = match ? (match[1].toLowerCase() === '4k' ? '4K' : match[1]) : rawLabel;
+
+				// Skip 2160p, 480p and 360p
+				if (/^(2160p|480p|360p)$/i.test(label)) {
+					return null;
+				}
+
+				const metaEl = a.querySelector('.vp-sheet__meta');
+				const size = metaEl ? metaEl.textContent.trim() : '';
+
+				return {
+					label: label,
+					size: size,
+					url: a.href
+				};
+			}).filter(item => item !== null && Boolean(item.url));
+		}
+
+		if (typeof window.flashvars === 'object' && window.flashvars !== null) {
+			const fv = window.flashvars;
+			const urls = [
+				// { url: fv.video_alt_url4, label: fv.video_alt_url4_text || '4K' },
+				{ url: fv.video_alt_url3, label: fv.video_alt_url3_text || '1080p' },
+				{ url: fv.video_alt_url2, label: fv.video_alt_url2_text || '720p' }
+				// 2160p, 480p and 360p removed
+			];
+			return urls.filter(u => Boolean(u.url)).map(u => ({
+				label: u.label.toUpperCase() === '4K' ? '4K' : u.label,
+				size: '',
+				url: u.url
+			})).filter(item => !/^(2160p|480p|360p)$/i.test(item.label));
+		}
+
+		return [];
+	}
+
+	// Findet den Einsetzpunkt: nach dem Favoriten-Button (.btn-favourites.vp-fav)
+	function getInsertTarget() {
+		const actions = document.querySelector('.vp-actions');
+		if (!actions) return null;
+
+		const favBtn = actions.querySelector('.btn-favourites.vp-fav');
+		if (!favBtn) return null;
+
+		// Insert after the entire .btn-favourites block
+		return favBtn;
+	}
+
+	// Rendert Download-Buttons in .vp-actions nach dem Favoriten-Button
+	function renderDownloadBar() {
+		let items = getDownloadItems();
+		if (items.length === 0) return;
+
+		// Reverse order: highest quality first (1080p before 720p)
+		items = items.reverse();
+
+		const insertAfterEl = getInsertTarget();
+		if (!insertAfterEl) return;
+
+		// Remove any previously injected buttons (avoid duplicates)
+		const existingBtns = insertAfterEl.parentElement.querySelectorAll('.vp-btn.r34-dl-btn');
+		existingBtns.forEach(btn => btn.remove());
+
+		items.forEach(item => {
+			const btn = document.createElement('a');
+			btn.className = 'vp-btn r34-dl-btn';
+			btn.href = item.url;
+			btn.download = '';
+
+			const qualitySpan = document.createElement('span');
+			qualitySpan.className = 'r34-dl-quality';
+			qualitySpan.textContent = item.label;
+			btn.appendChild(qualitySpan);
+
+			if (item.size) {
+				const sizeSpan = document.createElement('span');
+				sizeSpan.className = 'r34-dl-size';
+				sizeSpan.textContent = item.size;
+				btn.appendChild(sizeSpan);
+			}
+
+			insertAfterEl.parentElement.insertBefore(btn, insertAfterEl.nextSibling);
+		});
+	}
+
+	// Initialisiert die Download-Buttons
+	function initDownloadButtons() {
+		renderDownloadBar();
+
+		// Observer für DOM-Änderungen
+		const downloadObserver = new MutationObserver(() => {
+			const insertAfterEl = getInsertTarget();
+			const existingBtns = insertAfterEl ? insertAfterEl.parentElement.querySelectorAll('.vp-btn.r34-dl-btn') : [];
+			if (insertAfterEl && existingBtns.length === 0) {
+				renderDownloadBar();
+			}
+		});
+
+		downloadObserver.observe(document.body || document.documentElement, {
+			childList: true,
+			subtree: true
+		});
+	}
+
+	// ==========================================
 	// 🚀 INITIALISIERUNG & OBSERVER
 	// ==========================================
 	function init() {
@@ -712,6 +912,7 @@ body.page-my .content_general {
 		cleanDOM();
 		killSkipControls();
 		initAutoLogin();
+		initDownloadButtons(); // Download-Buttons initialisieren
 		// initNewTabVideo();
 		// initAutoScroll();
 		// initAutoPager();
@@ -754,7 +955,7 @@ body.page-my .content_general {
 		init();
 	}
 
-	console.log('Rule34video Ultimate Script aktiviert - Inklusive Custom CSS, HD-/Futa-Filter & Autopager!');
+	console.log('Rule34video Ultimate Script aktiviert - Inklusive Custom CSS, HD-/Futa-Filter, Download-Buttons & Autopager!');
 })();
 
 // Fancybox Rechtsklick schließen
@@ -786,33 +987,33 @@ body.page-my .content_general {
 // Reliable Favorites Toggle
 // (function() {
 // 	'use strict';
-
+//
 // 	// Event Listener auf document-Ebene in der Capture-Phase (true) binden,
 // 	// um das Event VOR den nativen Scripts abzufangen.
 // 	document.addEventListener('click', async function(event) {
-
+//
 // 		// Prüfen, ob der Klick auf oder in einem Favoriten-Button passierte
 // 		const btn = event.target.closest('.button_fav');
 // 		if (!btn) return;
-
+//
 // 		// Extrahiere den href-Wert
 // 		const href = btn.getAttribute('href');
-
+//
 // 		// NEU: Ignoriere den Button komplett, wenn es kein echter Toggle-Button ist.
 // 		// Das erlaubt dem "My Favorites" Button in der Navi, normal zu funktionieren.
 // 		if (href !== '#add_to_fav' && href !== '#delete') {
 // 			return; // Wir machen nichts, der Browser übernimmt (z.B. Seitenwechsel)
 // 		}
-
+//
 // 		// Ab hier wissen wir: Es IST der Toggle-Button.
-// 		// Jetzt blockieren wir das fehlerhafte Original-Script der Seite komplett.
+// 		// Jetzt blockieren wir das fehlerhafte Original-Skript der Seite komplett.
 // 		event.preventDefault();
 // 		event.stopImmediatePropagation();
-
+//
 // 		// Extrahiere die restlichen Daten
 // 		const videoId = btn.getAttribute('data-video-id');
 // 		const favType = btn.getAttribute('data-fav-type') || '0';
-
+//
 // 		// Bestimme die exakte Action
 // 		let action = '';
 // 		if (href === '#add_to_fav') {
@@ -820,14 +1021,14 @@ body.page-my .content_general {
 // 		} else if (href === '#delete') {
 // 			action = 'delete_from_favourites';
 // 		}
-
+//
 // 		// Konstruiere die URL exakt nach dem Muster deiner Beispiele
 // 		const baseUrl = window.location.origin + window.location.pathname;
 // 		const apiUrl = `${baseUrl}?mode=async&format=json&action=${action}&video_id=${videoId}&album_id=&fav_type=${favType}&playlist_id=0`;
-
+//
 // 		// Optimiere die UI sofort (Optimistic UI Update für ein schnelles Klick-Gefühl)
 // 		toggleUI(btn, action);
-
+//
 // 		try {
 // 			// Sende den Request manuell
 // 			const response = await fetch(apiUrl, {
@@ -838,37 +1039,37 @@ body.page-my .content_general {
 // 					'Accept': 'application/json, text/javascript, */*; q=0.01'
 // 				}
 // 			});
-
+//
 // 			if (!response.ok) {
 // 				throw new Error(`HTTP Error: ${response.status}`);
 // 			}
-
+//
 // 			const data = await response.json();
-
+//
 // 			// Optional: Wenn die API meldet, dass es fehlgeschlagen ist (z.B. Session abgelaufen)
 // 			if (data.status === 'error') {
 // 				console.error("Server lehnte die Aktion ab:", data.message);
 // 				// toggleUI(btn, action === 'add_to_favourites' ? 'delete_from_favourites' : 'add_to_favourites');
 // 			}
-
+//
 // 		} catch (error) {
 // 			console.error("Fehler beim Senden der Favoriten-Action:", error);
 // 			// Mache das UI-Update bei einem Netzwerkfehler rückgängig
 // 			toggleUI(btn, action === 'add_to_favourites' ? 'delete_from_favourites' : 'add_to_favourites');
 // 		}
-
+//
 // 	}, true); // true = Capture Phase! Sehr wichtig hier.
-
+//
 // 	// Hilfsfunktion zum Umschalten der HTML-Klassen
 // 	function toggleUI(clickedBtn, executedAction) {
 // 		// Finde den übergeordneten Container
 // 		const container = clickedBtn.closest('.btn-favourites');
 // 		if (!container) return;
-
+//
 // 		// Beachte hier die korrekte Verwendung der eckigen Klammern [ ] im CSS Selector
 // 		const addLi = container.querySelector('li[id^="add_fav_"]');
 // 		const deleteLi = container.querySelector('li[id^="delete_fav_"]');
-
+//
 // 		if (executedAction === 'add_to_favourites') {
 // 			if (addLi) addLi.classList.add('hidden');
 // 			if (deleteLi) deleteLi.classList.remove('hidden');
@@ -878,3 +1079,87 @@ body.page-my .content_general {
 // 		}
 // 	}
 // })();
+
+// ==========================================
+// ⬇️ MODUL: IDM-FANCYBOX-DOWNLOADS
+// ==========================================
+// Übernommen aus "rule34video – IDM Fancybox Downloads" (v2.0):
+// Schickt rule34video-Downloads an IDM, ohne die Videoseite zu verlassen.
+// Klicks auf /get_file/-Links werden abgefangen und in einem Offscreen-Iframe geöffnet,
+// damit IDM den Request abfangen kann - kein Fancybox-Iframe, kein Tab-Wechsel.
+(function() {
+	'use strict';
+
+	// Auf true lassen: erzwingt beim Server einen Anhang (Content-Disposition),
+	// damit nichts im Iframe gerendert wird. Weglassen, wenn schon vorhanden.
+	const FORCE_ATTACHMENT = true;
+
+	const attributes = ['href', 'data-href', 'data-download-url', 'data-url'];
+
+	function getDownloadUrl(target) {
+		if (!(target instanceof Element)) return null;
+
+		const element = target.closest(
+			'a[href], [data-href], [data-download-url], [data-url]'
+		);
+		if (!element) return null;
+
+		for (const attribute of attributes) {
+			const value = element.getAttribute(attribute);
+			if (!value || value === '#' || /^javascript:/i.test(value)) continue;
+
+			try {
+				const url = new URL(value, location.href);
+
+				// Nur rule34videos eigene Datei-URLs anfassen
+				if (url.origin === location.origin && /^\/get_file\//i.test(url.pathname)) {
+					if (FORCE_ATTACHMENT && url.searchParams.get('download') !== 'true') {
+						url.searchParams.set('download', 'true');
+					}
+					return url;
+				}
+			} catch { /* ungültige URL ignorieren */ }
+		}
+		return null;
+	}
+
+	function startIdmDownload(url) {
+		const iframe = document.createElement('iframe');
+
+		// display:none kann den Browsing-Context beeinträchtigen -> offscreen statt hidden
+		iframe.style.cssText = `
+			position: fixed;
+			left: -10000px;
+			top: -10000px;
+			width: 1px;
+			height: 1px;
+			border: 0;
+			opacity: 0;
+			pointer-events: none;
+		`;
+		iframe.setAttribute('aria-hidden', 'true');
+
+		(document.body || document.documentElement).appendChild(iframe);
+
+		// Normaler Request -> IDM kann ihn abfangen
+		iframe.src = url.href;
+
+		// Genug Zeit für IDM/Browser lassen, dann aufräumen
+		setTimeout(() => iframe.remove(), 10 * 60 * 1000);
+	}
+
+	function handleClick(event) {
+		if (event.type === 'click' && event.button !== 0) return;
+
+		const url = getDownloadUrl(event.target);
+		if (!url) return;
+
+		// Keine Fancybox-/Tab-Navigation -> kein Tampermonkey-„restricted"
+		event.preventDefault();
+		event.stopImmediatePropagation();
+
+		startIdmDownload(url);
+	}
+
+	window.addEventListener('click', handleClick, true);
+})();
