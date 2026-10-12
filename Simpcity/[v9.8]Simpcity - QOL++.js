@@ -2,12 +2,10 @@
 // @name         Simpcity - QOL++
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      9.7
+// @version      9.8
 // @description  FastView mit Carousel-Navigation, Downloads, Link-Umbruch, Header-Collapse. Goonbox-API nur on-demand beim Klick (kein Seitenladen-Overhead).
 // @match        https://simpcity.cr/*
 // @connect      *
-// @connect      self
-// @connect      simpcity.cr
 // @connect      goonbox.cr
 // @icon         https://i.imgur.com/dwQoMTK.png
 // @tag          Eigene Scripts
@@ -31,8 +29,7 @@
 			/:\/\/(?:[^\/]*\.)?pixeldrain\.com\//i,
 			/:\/\/(?:[^\/]*\.)?bunkrrr\./i,
 			/:\/\/(?:[^\/]*\.)?eporner\.com\//i,
-			/:\/\/(?:[^\/]*\.)?coomer\.cr\//i,
-			/:\/\/(?:[^\/]*\.)?goonbox\.cr\//i
+			/:\/\/(?:[^\/]*\.)?coomer\.cr\//i
 		],
 		// goonbox.cr Link-Erkennung (für Klick-Handler, KEINE API-Auflösung mehr -
 		// stattdessen wie früher einfach .md aus der bereits im DOM vorhandenen
@@ -43,7 +40,8 @@
 		// v1-API: braucht einen Key und liefert nur EIGENE Bilder (fremde Bilder: 404).
 		// Optional; nur als zweiter Versuch genutzt. Key im Format gbx_...
 		goonboxApiBase: 'https://goonbox.cr/api/v1/images/',
-		goonboxApiKey: 'gbx_dZia9GDXMebjO1jwbxeF48SbQZWwanEzDATuPJcm',
+		goonboxApiKey: '',
+		// goonboxApiKey: 'gbx_dZia9GDXMebjO1jwbxeF48SbQZWwanEzDATuPJcm',
 		goonboxApiTimeout: 8000,
 		// Download-Variante umschalten:
 		//   true  = Download-Funktion aus v8.7 (nur GM_download, echte URL, kein Blob, kein Marker).
@@ -51,6 +49,9 @@
 		//   false = Download-Funktion aus v9.3 (Browser-API mit XHR/Blob-Fallback und "@@host@@"-Marker).
 		//           Gedacht fuer Chrome 155+ und Download Manager v2.6.
 		ch142: true,
+		// true = <br> zwischen aufeinanderfolgenden Bildern entfernen, damit sie nebeneinander stehen.
+		// Ein <br> vor normalem Text (oder anderem Inhalt) bleibt erhalten.
+		removeBrBetweenImages: true,
 		// Nur relevant bei ch142: false. Quell-Host als "@@host@@" vor den Dateinamen setzen, damit die
 		// Ordner-Extension (Intelligenter Download Manager >= 2.6) den Host bei Blob-Downloads erkennt.
 		hostMarker: false
@@ -779,6 +780,23 @@
 	// damit Thumbnails als Thumbnails geladen werden und nicht die ganze Seite
 	// beim Öffnen unnötig viele Full-Res-Bilder nachlädt.)
 
+	// Entfernt <br> hinter einem Bild, wenn danach direkt das naechste Bild (oder das Ende des
+	// Containers) kommt. Wirkt auch in verschachtelten Containern (z. B. <div style="text-align:center">).
+	const removeBrBetweenImages = (wrapper) => {
+		wrapper.querySelectorAll('img.bbImage').forEach(img => {
+			const anchor = img.closest('a[href], .bbImageWrapper') || img;
+			const brs = [];
+			let n = anchor.nextSibling;
+			while (n && (n.nodeName === 'BR' || (n.nodeType === Node.TEXT_NODE && n.textContent.trim() === ''))) {
+				if (n.nodeName === 'BR') brs.push(n);
+				n = n.nextSibling;
+			}
+			const nextIsImage = n && n.nodeType === Node.ELEMENT_NODE &&
+				  (n.matches('img.bbImage') || n.querySelector('img.bbImage'));
+			if (brs.length && (nextIsImage || !n)) brs.forEach(br => br.remove());
+		});
+	};
+
 	const processWrapper = (wrapper) => {
 		wrapper.querySelectorAll('a[href]').forEach(link => {
 			if (CONFIG.domainPatterns.some(p => p.test(link.href)) && (!link.nextSibling || link.nextSibling.nodeName !== 'BR')) {
@@ -798,6 +816,7 @@
 		toRemove.forEach(node => node.remove());
 		if (wrapper.lastChild?.nodeName === 'BR') wrapper.lastChild.remove();
 		if (wrapper.nextSibling?.nodeName === 'BR') wrapper.nextSibling.remove();
+		if (CONFIG.removeBrBetweenImages) removeBrBetweenImages(wrapper);
 	};
 
 	const swapNavLinks = () => {
