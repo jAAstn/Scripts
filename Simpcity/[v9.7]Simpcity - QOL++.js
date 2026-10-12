@@ -2,10 +2,12 @@
 // @name         Simpcity - QOL++
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      9.6
+// @version      9.7
 // @description  FastView mit Carousel-Navigation, Downloads, Link-Umbruch, Header-Collapse. Goonbox-API nur on-demand beim Klick (kein Seitenladen-Overhead).
 // @match        https://simpcity.cr/*
 // @connect      *
+// @connect      self
+// @connect      simpcity.cr
 // @connect      goonbox.cr
 // @icon         https://i.imgur.com/dwQoMTK.png
 // @tag          Eigene Scripts
@@ -29,18 +31,19 @@
 			/:\/\/(?:[^\/]*\.)?pixeldrain\.com\//i,
 			/:\/\/(?:[^\/]*\.)?bunkrrr\./i,
 			/:\/\/(?:[^\/]*\.)?eporner\.com\//i,
-			/:\/\/(?:[^\/]*\.)?coomer\.cr\//i
+			/:\/\/(?:[^\/]*\.)?coomer\.cr\//i,
+			/:\/\/(?:[^\/]*\.)?goonbox\.cr\//i
 		],
 		// goonbox.cr Link-Erkennung (für Klick-Handler, KEINE API-Auflösung mehr -
 		// stattdessen wie früher einfach .md aus der bereits im DOM vorhandenen
 		// Thumbnail-URL entfernen, und zwar erst bei Bedarf: Download-Klick / Zoom)
 		goonboxLinkPattern: /^https?:\/\/(?:[^\/]*\.)?goonbox\.cr\/img\/([A-Za-z0-9]+)/i,
+		// Oeffentliche API (ohne Key): liefert die Original-Datei fuer fremde Bilder.
+		goonboxLegacyApiBase: 'https://goonbox.cr/api/images/',
+		// v1-API: braucht einen Key und liefert nur EIGENE Bilder (fremde Bilder: 404).
+		// Optional; nur als zweiter Versuch genutzt. Key im Format gbx_...
 		goonboxApiBase: 'https://goonbox.cr/api/v1/images/',
-		// API-Key von goonbox.cr (Format gbx_...). Ohne Key wird die Thumbnail-URL verwendet.
 		goonboxApiKey: 'gbx_dZia9GDXMebjO1jwbxeF48SbQZWwanEzDATuPJcm',
-		// Zweiter Weg ohne API: Seite goonbox.cr/img/{id} laden und dort das groesste Bild suchen.
-		// Wird genutzt, wenn kein Key gesetzt ist oder die API keine Original-URL liefert.
-		goonboxPageFallback: true,
 		goonboxApiTimeout: 8000,
 		// Download-Variante umschalten:
 		//   true  = Download-Funktion aus v8.7 (nur GM_download, echte URL, kein Blob, kein Marker).
@@ -50,7 +53,7 @@
 		ch142: true,
 		// Nur relevant bei ch142: false. Quell-Host als "@@host@@" vor den Dateinamen setzen, damit die
 		// Ordner-Extension (Intelligenter Download Manager >= 2.6) den Host bei Blob-Downloads erkennt.
-		hostMarker: true
+		hostMarker: false
 	};
 
 	// ========== GLOBALE STYLES ==========
@@ -312,18 +315,16 @@
 	}
 
 	// ========== GOONBOX ON-DEMAND API-LOOKUP ==========
-	// Thumbnails haben teils eigene UUID-Dateinamen (ohne ".md"), daraus laesst sich die
-	// Originalauflösung nicht ableiten. Die Original-URL kommt dann aus der goonbox-API.
-	// Wird ausschliesslich on-demand beim Klick/Zoom aufgerufen, nie beim Seitenladen.
+	// Thumbnails haben teils eigene UUID-Dateinamen (ohne ".md"), daraus laesst sich das Original
+	// nicht berechnen. Die API liefert den Namen der Originaldatei ("original_filename"), die im
+	// selben Ordner wie das Thumbnail liegt. Wird nur on-demand beim Klick/Zoom aufgerufen.
 	//
 	// Cache: Bild-ID -> { url, expires }. expires = 0 bedeutet "bis zum Seiten-Reload".
-	// Hat die API ein "urls_expire_at" geliefert, wird danach neu abgefragt.
 	const goonboxCache = new Map();
 	const goonboxInflight = new Map();
 	const goonboxWaiting = [];
-	const GOONBOX_MAX_PARALLEL = 4; // Limit der API: 60 Anfragen pro Minute
+	const GOONBOX_MAX_PARALLEL = 4;
 	let goonboxActive = 0;
-	let goonboxKeyWarned = false;
 
 	function goonboxRun(task) {
 		return new Promise(resolve => {
@@ -355,78 +356,51 @@
 		return null;
 	}
 
-	// Die genaue Antwortstruktur von /api/v1/images/{id} ist nicht dokumentiert, daher
-	// werden bekannte Pfade geprueft, danach Felder mit "original" im Namen (String oder
-	// Objekt mit URL darin) und zuletzt allgemeine URL-Felder ohne Thumbnail-Hinweis.
-	function goonboxExtractUrl(data) {
+	// Ermittelt die Original-URL aus der API-Antwort.
+	//   1. fertige URL (original_url o. ae.)
+	//   2. "original_filename" -> Dateiname im Ordner der Thumbnail-URL ersetzen (derived: true)
+	//   3. Objekt mit "original" im Namen / allgemeine URL-Felder ohne Thumbnail-Hinweis
+	function goonboxExtractUrl(data, thumbUrl) {
 		const direct = data?.image?.original_url ?? data?.data?.image?.original_url ??
-			data?.data?.original_url ?? data?.original_url;
-		if (isHttpUrl(direct)) return direct;
+			  data?.data?.original_url ?? data?.original_url;
+		if (isHttpUrl(direct)) return { url: direct, derived: false };
 
 		const str = goonboxFindValue(data, /original/i, isHttpUrl);
-		if (str) return str;
+		if (str) return { url: str, derived: false };
 
-		const obj = goonboxFindValue(data, /original/i,
-			v => v && typeof v === 'object' && goonboxFindValue(v, /./, isHttpUrl));
-		if (obj) {
-			return goonboxFindValue(obj, /^(url|href|src|link)$/i, isHttpUrl) || goonboxFindValue(obj, /./, isHttpUrl);
+		const fname = goonboxFindValue(data, /^original_filename$/i,
+									   v => typeof v === 'string' && /\.[a-z0-9]{2,5}$/i.test(v));
+		if (fname && thumbUrl) {
+			try {
+				const u = new URL(thumbUrl);
+				u.pathname = u.pathname.replace(/[^/]+$/, encodeURIComponent(fname));
+				u.search = '';
+				u.hash = '';
+				return { url: u.href, derived: true };
+			} catch { /* ungueltige Thumbnail-URL: weiter */ }
 		}
 
-		return goonboxFindValue(data, /^(file_url|full_url|image_url|direct_url|download_url|url|src)$/i,
-			v => isHttpUrl(v) && !/thumb|small|preview|\.md\./i.test(v));
+		const obj = goonboxFindValue(data, /original/i,
+									 v => v && typeof v === 'object' && goonboxFindValue(v, /./, isHttpUrl));
+		if (obj) {
+			const inner = goonboxFindValue(obj, /^(url|href|src|link)$/i, isHttpUrl) || goonboxFindValue(obj, /./, isHttpUrl);
+			if (inner) return { url: inner, derived: false };
+		}
+
+		const general = goonboxFindValue(data, /^(file_url|full_url|image_url|direct_url|download_url|url|src)$/i,
+										 v => isHttpUrl(v) && !/thumb|small|preview|\.md\./i.test(v));
+		return general ? { url: general, derived: false } : null;
 	}
 
+	// Ablaufzeit der Links ("urls_expire_at"), falls die API eine liefert.
 	function goonboxExtractExpiry(data) {
 		const raw = goonboxFindValue(data, /^urls_expire_at$/i, v => v !== null && v !== undefined && v !== '');
 		if (!raw) return 0;
-		let ms = typeof raw === 'number' ? (raw < 1e12 ? raw * 1000 : raw) : Date.parse(raw);
-		if (!Number.isFinite(ms)) return 0;
-		return ms - 30000; // 30 s Sicherheitsabstand
+		const ms = typeof raw === 'number' ? (raw < 1e12 ? raw * 1000 : raw) : Date.parse(raw);
+		return Number.isFinite(ms) ? ms - 30000 : 0; // 30 s Sicherheitsabstand
 	}
 
-	function goonboxFetch(id) {
-		return new Promise(resolve => {
-			GM_xmlhttpRequest({
-				method: 'GET',
-				url: CONFIG.goonboxApiBase + encodeURIComponent(id),
-				timeout: CONFIG.goonboxApiTimeout,
-				headers: { 'Accept': 'application/json', 'Authorization': 'Bearer ' + CONFIG.goonboxApiKey },
-				onload: (res) => {
-					if (res.status === 429) {
-						const retry = ((res.responseHeaders || '').match(/retry-after:\s*(\S+)/i) || [])[1];
-						console.warn('[Goonbox] Rate-Limit (429), Retry-After:', retry || 'unbekannt');
-						return resolve(null);
-					}
-					if (res.status === 401 || res.status === 403) {
-						console.warn('[Goonbox] API-Key abgelehnt (HTTP ' + res.status + '). Key pruefen oder neu erstellen.');
-						return resolve(null);
-					}
-					if (res.status < 200 || res.status >= 300) {
-						console.warn('[Goonbox] API-Antwort HTTP ' + res.status + ' fuer ID', id);
-						return resolve(null);
-					}
-					let data;
-					try { data = JSON.parse(res.responseText); }
-					catch {
-						console.warn('[Goonbox] Antwort ist kein JSON fuer ID', id);
-						return resolve(null);
-					}
-					const found = goonboxExtractUrl(data);
-					if (!found) {
-						console.warn('[Goonbox] Keine Original-URL in der Antwort fuer ID', id, JSON.stringify(data).slice(0, 600));
-						return resolve(null);
-					}
-					const url = cleanImageUrl(found);
-					goonboxCache.set(id, { url, expires: goonboxExtractExpiry(data) });
-					resolve(url);
-				},
-				onerror: () => resolve(null),
-				ontimeout: () => resolve(null)
-			});
-		});
-	}
-
-	// ---------- Fallback ohne API: Goonbox-Seite auswerten ----------
+	// Laedt ein Bild und liefert seine Flaeche in Pixeln (0 = nicht ladbar).
 	function goonboxLoadSize(url) {
 		return new Promise(resolve => {
 			const img = new Image();
@@ -437,83 +411,72 @@
 		});
 	}
 
-	function goonboxFetchPage(pageUrl) {
+	function goonboxGet(url, headers) {
 		return new Promise(resolve => {
 			GM_xmlhttpRequest({
 				method: 'GET',
-				url: pageUrl,
+				url,
 				timeout: CONFIG.goonboxApiTimeout,
-				headers: { 'Accept': 'text/html,application/xhtml+xml' },
-				onload: (res) => resolve(res.status >= 200 && res.status < 300 ? (res.responseText || '') : ''),
-				onerror: () => resolve(''),
-				ontimeout: () => resolve('')
+				headers,
+				onload: res => resolve(res),
+				onerror: () => { console.warn('[Goonbox] Netzwerkfehler:', url); resolve(null); },
+				ontimeout: () => { console.warn('[Goonbox] Timeout:', url); resolve(null); }
 			});
 		});
 	}
 
-	// Sammelt Bild-URLs der Seite, die auf demselben CDN-Hauptdomain-Namen liegen wie das Thumbnail.
-	function goonboxCandidates(html, pageUrl, thumbUrl) {
-		const hostOf = u => { try { return new URL(u).hostname; } catch { return ''; } };
-		const root = hostOf(thumbUrl).split('.').slice(-2).join('.');
-		const found = new Set();
-		const add = (raw) => {
-			if (!raw) return;
-			let u = String(raw).replace(/&amp;/g, '&');
-			try { u = new URL(u, pageUrl).href; } catch { return; }
-			if (!/^https?:/i.test(u)) return;
-			const h = hostOf(u);
-			if (!root || (h !== root && !h.endsWith('.' + root))) return;
-			if (!/\.(jpe?g|png|webp|gif|avif)(\?|$)/i.test(u)) return;
-			found.add(cleanImageUrl(u));
-		};
-		const text = html.replace(/\\\//g, '/');
-		const doc = new DOMParser().parseFromString(text, 'text/html');
-		doc.querySelectorAll('meta[property="og:image"], meta[name="twitter:image"], link[rel="image_src"]')
-			.forEach(el => add(el.getAttribute('content') || el.getAttribute('href')));
-		doc.querySelectorAll('img').forEach(el => { add(el.getAttribute('src')); add(el.getAttribute('data-src')); });
-		doc.querySelectorAll('a[href]').forEach(el => add(el.getAttribute('href')));
-		(text.match(/https?:\/\/[^"'\s<>\\)]+?\.(?:jpe?g|png|webp|gif|avif)(?:\?[^"'\s<>\\)]*)?/gi) || []).forEach(add);
-		found.delete(thumbUrl);
-		found.delete(cleanImageUrl(thumbUrl));
-		return [...found];
-	}
-
-	// Waehlt unter den Kandidaten das Bild mit der groessten Flaeche; es muss groesser als das Thumbnail sein.
-	async function goonboxFromPage(id, thumbUrl) {
-		const pageUrl = 'https://goonbox.cr/img/' + encodeURIComponent(id);
-		const html = await goonboxFetchPage(pageUrl);
-		if (!html) {
-			console.warn('[Goonbox] Seite nicht ladbar:', pageUrl);
+	// Wertet die HTTP-Antwort aus und liefert das geparste JSON oder null.
+	function goonboxParse(res, label, id, quiet) {
+		if (!res) return null;
+		if (res.status === 429) {
+			const retry = ((res.responseHeaders || '').match(/retry-after:\s*(\S+)/i) || [])[1];
+			console.warn('[Goonbox] ' + label + ': Rate-Limit (429), Retry-After:', retry || 'unbekannt');
 			return null;
 		}
-		const cands = goonboxCandidates(html, pageUrl, thumbUrl).slice(0, 6);
-		console.log('[Goonbox] Seiten-Kandidaten fuer', id, cands);
-		if (!cands.length) return null;
-		let best = null;
-		let bestArea = await goonboxLoadSize(thumbUrl);
-		for (const u of cands) {
-			const area = await goonboxLoadSize(u);
-			if (area > bestArea) { best = u; bestArea = area; }
+		if (res.status < 200 || res.status >= 300) {
+			(quiet ? console.log : console.warn)('[Goonbox] ' + label + ': HTTP ' + res.status + ' fuer ID', id);
+			return null;
 		}
-		if (best) goonboxCache.set(id, { url: best, expires: 0 });
-		return best;
+		try { return JSON.parse(res.responseText); }
+		catch {
+			console.warn('[Goonbox] ' + label + ': Antwort ist kein JSON fuer ID', id);
+			return null;
+		}
 	}
 
 	async function goonboxResolve(id, thumbUrl) {
-		let url = null;
+		const enc = encodeURIComponent(id);
+		const attempts = [
+			{ label: 'API', url: CONFIG.goonboxLegacyApiBase + enc, headers: { 'Accept': 'application/json' }, quiet: false }
+		];
 		if (CONFIG.goonboxApiKey) {
-			url = await goonboxFetch(id);
-		} else if (!goonboxKeyWarned) {
-			goonboxKeyWarned = true;
-			console.warn('[Goonbox] CONFIG.goonboxApiKey ist leer: nutze Seiten-Fallback (falls aktiv).');
+			attempts.push({
+				label: 'API v1', url: CONFIG.goonboxApiBase + enc, quiet: true,
+				headers: { 'Accept': 'application/json', 'Authorization': 'Bearer ' + CONFIG.goonboxApiKey }
+			});
 		}
-		if (!url && CONFIG.goonboxPageFallback) url = await goonboxFromPage(id, thumbUrl);
-		return url;
+		for (const a of attempts) {
+			const data = goonboxParse(await goonboxGet(a.url, a.headers), a.label, id, a.quiet);
+			if (!data) continue;
+			const hit = goonboxExtractUrl(data, thumbUrl);
+			if (!hit) {
+				console.warn('[Goonbox] ' + a.label + ': keine Original-URL fuer ID', id, JSON.stringify(data).slice(0, 600));
+				continue;
+			}
+			const url = cleanImageUrl(hit.url);
+			if (hit.derived && !(await goonboxLoadSize(url))) {
+				console.warn('[Goonbox] Abgeleitete URL nicht ladbar:', url);
+				continue;
+			}
+			goonboxCache.set(id, { url, expires: goonboxExtractExpiry(data) });
+			return url;
+		}
+		return null;
 	}
 
 	// Liefert die Full-Res-URL fuer einen goonbox.cr/img/XXXX Link.
 	//   1. src hat ein .md -> cleanImageUrl() reicht, kein API-Call
-	//   2. sonst API-Call (mit Cache, max. 4 parallel); bei jedem Fehler wird src zurueckgegeben
+	//   2. sonst API-Lookup (mit Cache, max. 4 parallel); bei jedem Fehler wird src zurueckgegeben
 	function getOriginalUrl(imgSrc, goonboxHref) {
 		const cleaned = cleanImageUrl(imgSrc);
 		if (cleaned !== imgSrc) return Promise.resolve(cleaned);
