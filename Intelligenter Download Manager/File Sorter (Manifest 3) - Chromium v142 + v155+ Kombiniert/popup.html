@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=500, height=350, initial-scale=1">
+  <meta name="viewport" content="width=500, height=410, initial-scale=1">
   <link rel="stylesheet" href="popup.css">
   <title>Download Manager</title>
 </head>
@@ -14,6 +14,17 @@
     <span class="toggle-label">Erweiterung aktiv</span>
     <label class="switch" title="Aktivieren/Deaktivieren">
       <input type="checkbox" id="toggle">
+      <span class="slider"></span>
+    </label>
+  </div>
+
+  <div class="toggle-container">
+    <div class="toggle-text">
+      <span class="toggle-label">Chrome 142 Modus</span>
+      <span class="toggle-sub">An = Chrome 142 (Userscript ch142: true). Aus = Chrome 155+ (ch142: false).</span>
+    </div>
+    <label class="switch" title="Zwischen Chrome 142 und Chrome 155+ wechseln">
+      <input type="checkbox" id="toggle142">
       <span class="slider"></span>
     </label>
   </div>
