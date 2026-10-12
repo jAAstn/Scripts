@@ -2,7 +2,7 @@
 // @name         Simpcity - QOL++
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      9.3
+// @version      9.4
 // @description  FastView mit Carousel-Navigation, Downloads, Link-Umbruch, Header-Collapse. Goonbox-API nur on-demand beim Klick (kein Seitenladen-Overhead).
 // @match        https://simpcity.cr/*
 // @connect      *
@@ -37,9 +37,14 @@
 		goonboxLinkPattern: /^https?:\/\/(?:[^\/]*\.)?goonbox\.cr\/img\/([A-Za-z0-9]+)/i,
 		goonboxApiBase: 'https://goonbox.cr/api/images/',
 		goonboxApiTimeout: 8000,
-		// Blob-Downloads: Quell-Host als "@@host@@" vor den Dateinamen setzen, damit die
-		// Ordner-Extension (Intelligenter Download Manager >= 2.6) den Host auch ohne
-		// echte URL erkennt. Auf false setzen, wenn die Extension nicht genutzt wird.
+		// Download-Variante umschalten:
+		//   true  = Download-Funktion aus v8.7 (nur GM_download, echte URL, kein Blob, kein Marker).
+		//           Gedacht fuer Chrome 142 und Download Manager v2.5.
+		//   false = Download-Funktion aus v9.3 (Browser-API mit XHR/Blob-Fallback und "@@host@@"-Marker).
+		//           Gedacht fuer Chrome 155+ und Download Manager v2.6.
+		ch142: true,
+		// Nur relevant bei ch142: false. Quell-Host als "@@host@@" vor den Dateinamen setzen, damit die
+		// Ordner-Extension (Intelligenter Download Manager >= 2.6) den Host bei Blob-Downloads erkennt.
 		hostMarker: true
 	};
 
@@ -94,7 +99,16 @@
 				return;
 			}
 		}
-		await saveFile(fullUrl, fileName);
+		if (CONFIG.ch142) {
+			// Variante v8.7: direkter GM_download-Aufruf, unveraendert uebernommen.
+			try {
+				await GM_download({ url: fullUrl, name: fileName, saveAs: false });
+			} catch (e) {
+			}
+		} else {
+			// Variante v9.3: Browser-API mit Fehlerbehandlung und XHR/Blob-Fallback.
+			await saveFile(fullUrl, fileName);
+		}
 	}
 
 	// ========== DOWNLOAD (Browser-API mit Fehlerbehandlung + Fallback) ==========
@@ -118,7 +132,7 @@
 	// Fallback: per GM_xmlhttpRequest holen (Referer + Cookies der Seite moeglich),
 	// dann ueber kurzlebigen Blob speichern. Wird NUR bei Fehler der Browser-API genutzt.
 	function withHostMarker(url, name) {
-		if (!CONFIG.hostMarker) return name;
+		if (CONFIG.ch142 || !CONFIG.hostMarker) return name; // Marker nur in der v9.3-Variante
 		try { return `@@${new URL(url).hostname.toLowerCase()}@@${name}`; }
 		catch { return name; }
 	}
