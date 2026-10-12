@@ -2,9 +2,10 @@
 // Intelligenter Download Manager – Popup UI
 // =============================================================================
 
-const STORAGE_KEYS = ["enabled", "specialDomains"];
+const STORAGE_KEYS = ["enabled", "specialDomains", "ch142"];
 
 const $toggle = document.getElementById("toggle");
+const $toggle142 = document.getElementById("toggle142");
 const $textarea = document.getElementById("domains");
 const $saveBtn = document.getElementById("saveBtn");
 const $hint = document.getElementById("validation-hint");
@@ -13,6 +14,7 @@ const $hint = document.getElementById("validation-hint");
 
 chrome.storage.sync.get(STORAGE_KEYS, (data) => {
   $toggle.checked = data.enabled !== false;
+  $toggle142.checked = data.ch142 !== false;
   $textarea.value = (data.specialDomains || []).join(", ");
 });
 
@@ -87,6 +89,21 @@ $toggle.addEventListener("change", () => {
       popupLog("Toggle fehlgeschlagen:", chrome.runtime.lastError || res);
       $toggle.checked = !desired; // Rollback
       showError("Status konnte nicht geändert werden.");
+    }
+  });
+});
+
+/**
+ * Wechselt zwischen Chrome-142-Modus (an) und Chrome-155+-Modus (aus).
+ * Bei Übertragungsfehlern den visuellen State zurücksetzen.
+ */
+$toggle142.addEventListener("change", () => {
+  const desired = $toggle142.checked;
+  chrome.runtime.sendMessage({ action: "toggleCh142", value: desired }, (res) => {
+    if (chrome.runtime.lastError || !res || res.status !== "ok") {
+      popupLog("Modus-Wechsel fehlgeschlagen:", chrome.runtime.lastError || res);
+      $toggle142.checked = !desired; // Rollback
+      showError("Modus konnte nicht geändert werden.");
     }
   });
 });

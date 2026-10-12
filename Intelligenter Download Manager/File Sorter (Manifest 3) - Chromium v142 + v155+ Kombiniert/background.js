@@ -2,7 +2,7 @@
 // Intelligenter Download Manager – Service Worker (MV3, ES Module)
 // =============================================================================
 
-import { globToRegex, flattenFolderMapping, sanitizeFilename } from "./utils.js";
+import { globToRegex, flattenFolderMapping, sanitizeFilename, parseHostMarker } from "./utils.js";
 
 // === Konfiguration & Konstanten =============================================
 
@@ -20,6 +20,7 @@ const CONFLICT_ACTION = "uniquify";
 const STORAGE_KEYS = {
   enabled: "enabled",
   specialDomains: "specialDomains",
+  ch142: "ch142",
 };
 
 // === State ================================================================
@@ -29,6 +30,13 @@ const State = {
   folderLookup: null,
   /** @type {boolean} */
   enabled: true,
+  /**
+   * Kompatibilitätsmodus:
+   *  true  = Chrome 142 / Userscript mit ch142: true (Verhalten wie v2.5, keine Blob-Marker).
+   *  false = Chrome 155+ / Userscript mit ch142: false (Blob-Downloads mit "@@host@@"-Marker).
+   * @type {boolean}
+   */
+  ch142: true,
   /** @type {RegExp[]} */
   domainPatterns: [],
 };
@@ -72,9 +80,10 @@ async function initialize() {
 function loadSettings() {
   return new Promise((resolve) => {
     chrome.storage.sync.get(
-      [STORAGE_KEYS.enabled, STORAGE_KEYS.specialDomains],
+      [STORAGE_KEYS.enabled, STORAGE_KEYS.specialDomains, STORAGE_KEYS.ch142],
       (data) => {
         State.enabled = data[STORAGE_KEYS.enabled] !== false;
+        State.ch142 = data[STORAGE_KEYS.ch142] !== false;
         const domains = data[STORAGE_KEYS.specialDomains] || [];
         State.domainPatterns = buildDomainPatterns(domains);
         log("Settings geladen:", State);
@@ -107,6 +116,9 @@ chrome.storage.onChanged.addListener((changes, area) => {
 
   if (changes[STORAGE_KEYS.enabled]) {
     State.enabled = changes[STORAGE_KEYS.enabled].newValue;
+  }
+  if (changes[STORAGE_KEYS.ch142]) {
+    State.ch142 = changes[STORAGE_KEYS.ch142].newValue !== false;
   }
   if (changes[STORAGE_KEYS.specialDomains]) {
     const newDomains = changes[STORAGE_KEYS.specialDomains].newValue || [];
@@ -193,32 +205,53 @@ async function handleDownload(downloadItem, suggest) {
     return;
   }
 
+  const url = downloadItem.finalUrl || downloadItem.url || "";
+  let baseFilename = sanitizeFilename(downloadItem.filename || "");
+
+  // Blob-Downloads (Userscript-Fallback): die URL enthält keinen Host mehr.
+  // Das Userscript schreibt ihn deshalb als Marker "@@host@@" in den Dateinamen.
+  // Im Chrome-142-Modus wird der Marker nicht ausgewertet (Verhalten wie v2.5).
+  const marker =
+    !State.ch142 && url.startsWith("blob:") ? parseHostMarker(baseFilename) : null;
+  let hostUrl = url;
+  if (marker) {
+    hostUrl = `https://${marker.host}/`;
+    baseFilename = marker.filename;
+    log(`Blob-Download mit Host-Marker '${marker.host}' erkannt.`);
+  }
+
+  // Standardverhalten – bei Marker wird dieser immer aus dem Namen entfernt.
+  const fallback = () => {
+    if (marker) {
+      suggest({ filename: marker.filename, conflictAction: CONFLICT_ACTION });
+    } else {
+      suggest();
+    }
+  };
+
   if (!State.enabled) {
     log("Extension ist deaktiviert -> Standard Download.");
-    suggest();
+    fallback();
     return;
   }
 
-  const url = downloadItem.finalUrl || downloadItem.url || "";
-  log(`Prüfe Download: ${url}`);
+  log(`Prüfe Download: ${hostUrl}`);
 
-  if (!isSpecialDomain(url)) {
+  if (!isSpecialDomain(hostUrl)) {
     log("Domain nicht in der Liste -> Standard Download.");
-    suggest();
+    fallback();
     return;
   }
 
-  const originalFilename = downloadItem.filename || "";
-  const baseFilename = sanitizeFilename(originalFilename);
   if (!baseFilename) {
-    suggest();
+    fallback();
     return;
   }
 
   const folder = determineFolder(baseFilename);
   if (!folder) {
     log(`Kein Ordner für Datei '${baseFilename}' gefunden -> Standard Download.`);
-    suggest();
+    fallback();
     return;
   }
 
@@ -233,6 +266,13 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg.action === "toggle") {
     chrome.storage.sync.set(
       { [STORAGE_KEYS.enabled]: msg.value },
+      () => sendResponse({ status: "ok" }),
+    );
+    return true;
+  }
+  if (msg.action === "toggleCh142") {
+    chrome.storage.sync.set(
+      { [STORAGE_KEYS.ch142]: msg.value },
       () => sendResponse({ status: "ok" }),
     );
     return true;
