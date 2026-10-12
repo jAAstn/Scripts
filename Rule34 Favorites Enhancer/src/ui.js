@@ -92,7 +92,7 @@ export function renderResultsToGalleryChunked(items = state.results, batchSize =
       // SKILL.md „Virtualize long lists": der Browser überspringt Layout/Paint
       // von Off-Screen-Items komplett (progressive Enhancement, ältere
       // Browser ignorieren es einfach).
-      outerSpan.style.contentVisibility    = 'auto';
+      //outerSpan.style.contentVisibility    = 'auto';
       outerSpan.style.containIntrinsicSize = 'auto 240px';
 
       const thumb = document.createElement('span');
@@ -277,7 +277,7 @@ export function createHeaderUI() {
   // ── Zweite Zeile: Export/Import (3a), Cache-Panel (2b/1b) ─────────────────
   const secondRow = document.createElement('div');
 		secondRow.style.position = "absolute";
-		secondRow.style.zIndex = "2147483647";
+		secondRow.style.zIndex = "2147482946";
 		secondRow.style.left = "100px";
 		secondRow.style.top = "12px"; 
 
@@ -380,7 +380,7 @@ export function createHeaderUI() {
   // Cache-Panel (eigene Zeile, ein-/ausklappbar)
   const cachePanel = document.createElement('div');
   cachePanel.id = 'r34-cache-panel';
-  cachePanel.style.cssText = "display:none;padding:6px 10px;border:1px solid #888;border-radius:4px;font-size:14px;background:rgb(0 0 0);max-width:640px;position:absolute;z-index:2147483647;left:308px;top:12px";
+  cachePanel.style.cssText = "display:none;padding:6px 10px;border:1px solid #888;border-radius:4px;font-size:14px;background:rgb(0 0 0);max-width:640px;position:absolute;z-index:2147482946;left:308px;top:12px";
   inputContainer.appendChild(cachePanel);
 
   // In Header einfügen – identisch zum Original

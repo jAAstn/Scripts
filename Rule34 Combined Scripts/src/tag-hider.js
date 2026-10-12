@@ -1,7 +1,7 @@
 import { getRoute, observers } from './core.js';
 import { normalizeTag, v2ToAst, astToText, walkTokens, parseRulesInput, compileRules, anyRuleMatches } from './parser.js';
 import { refreshBlacklistedSidebar } from './sidebar.js';
-import { TAG_CSS } from './css.js';
+import { TAG_CSS, WEBM_HIDE_CSS } from './css.js';
 
     // =========================================================================
     // MODUL: Tag Hider++ (integriert – kein Panel, kein Alt+P, kein Guard)
@@ -13,7 +13,9 @@ import { TAG_CSS } from './css.js';
         // Vorher gab es 3 Enable-Keys (r34th_enabled / _fav / _fav2), 2 Rules-Keys
         // (r34th_rules_v3 / _fav) plus Legacy-Keys (r34th_rules_v2, forbiddenTags,
         // enabled) – niemand wusste, was was ist. Jetzt alles in einem Objekt:
-        //   { enabled: { main, fav }, rules: { main, fav } }
+        //   { enabled: { main, fav }, rules: { main, fav }, showWebm: { main, fav } }
+        // showWebm = Ausnahme der Blacklist: true = webm/mp4/gif-Thumbs werden
+        // trotz aktiver Blacklist NICHT versteckt.
         // 'postview' (Post-Ansicht) und die eigene Favoriten-Seite sind HART aus
         // (isRouteLockedOff) und werden gar nicht erst gespeichert.
         const K = {
@@ -99,6 +101,11 @@ import { TAG_CSS } from './css.js';
                 if (!existing.enabled || typeof existing.enabled !== 'object') existing.enabled = { main: true, fav: true };
                 if (!Array.isArray(existing.rules.main)) existing.rules.main = [];
                 if (!Array.isArray(existing.rules.fav)) existing.rules.fav = [];
+                // showWebm kam später dazu – Bestandsconfigs bekommen hier die
+                // Ausnahme "webm wird mitversteckt" (also: Haken NICHT gesetzt).
+                if (!existing.showWebm || typeof existing.showWebm !== 'object') existing.showWebm = { main: false, fav: false };
+                existing.showWebm.main = existing.showWebm.main === true;
+                existing.showWebm.fav = existing.showWebm.fav === true;
                 return existing;
             }
             // --- Einmalige Migration der alten, verwirrenden Keys ---
@@ -111,6 +118,7 @@ import { TAG_CSS } from './css.js';
                     main: migrateRules(K.rulesV3, K.rulesLegacyV2, K.rulesLegacy, true),
                     fav: migrateRules(K.rulesV3Fav, null, null, false),
                 },
+                showWebm: { main: false, fav: false },
             };
             safeSet(K.config, migrated);
             [K.rulesV3, K.rulesV3Fav, K.rulesLegacyV2, K.rulesLegacy, K.enabled, K.enabledFav, K.enabledFav2, K.enabledPostview, K.enabledLegacy].forEach(safeDelete);
@@ -120,6 +128,21 @@ import { TAG_CSS } from './css.js';
         const rulesFor = (prof) => { const p = prof || profile(); if (!Array.isArray(config.rules[p])) config.rules[p] = []; return config.rules[p]; };
         const enabledFor = (prof) => config.enabled[prof] !== false;
         const setEnabledFor = (prof, val) => { config.enabled[prof] = val; saveConfig(); };
+        // Ausnahme: webm/mp4/gif-Thumbs trotz aktiver Blacklist anzeigen
+        const showWebmFor = (prof) => {
+            const p = prof || profile();
+            const s = config.showWebm;
+            return !!(s && typeof s === 'object' && s[p] === true);
+        };
+        const setShowWebmFor = (prof, val) => {
+            const p = prof || profile();
+            if (!config.showWebm || typeof config.showWebm !== 'object') config.showWebm = {};
+            config.showWebm[p] = val === true;
+            saveConfig();
+        };
+        // webm/mp4/gif werden nur mitversteckt, wenn die Blacklist wirklich aktiv
+        // ist UND die Ausnahme-Checkbox nicht gesetzt wurde.
+        const shouldHideWebm = () => enabled && !showWebmFor();
 
 
         const getTagsFromCookie = () => {
@@ -238,17 +261,25 @@ import { TAG_CSS } from './css.js';
             // (Post-Ansicht hat KEINE Regeln – deshalb nicht mehr 'Tags/Posts').
             const overlay = buildModal('Edit blacklist rules' + (prof === 'fav' ? ' — Favorites' : ' — Tags'), [
                 '<div class="hint">One rule per line (comma also accepted).<br>Whitespace / <code>&amp;</code> = AND, <code>|</code> = OR. Wildcards: <code>furry*</code> · Comments after <code>//</code>.</div>',
+                // Ausnahme der Blacklist: Häkchen = webm/mp4/gif-Thumbs werden
+                // trotz "Blacklist ON" ganz normal angezeigt.
+                '<label class="r34-check"><input type="checkbox" id="r34th-show-webm"> Show <b>webm</b>/mp4/gif thumbnails even while the blacklist is <b>active</b> (unticked = they are hidden together with the tag rules)</label>',
                 '<textarea id="r34th-rules-text"></textarea>',
             ].join(''), [
                 { label: 'Cancel' },
                 { label: 'Save', afterClose: (_, ov) => {
                     const ta = ov.querySelector('#r34th-rules-text');
+                    const cb = ov.querySelector('#r34th-show-webm');
+                    // Ausnahme im selben (eingefrorenen) Profil speichern
+                    setShowWebmFor(prof, !!(cb && cb.checked));
                     saveRules(parseRulesInput(ta ? ta.value : ''), prof);
                     reapply();
                 } },
             ]);
             const ta = overlay.querySelector('#r34th-rules-text');
             ta.value = rulesFor(prof).map(astToText).filter(Boolean).join('\n');
+            const cb = overlay.querySelector('#r34th-show-webm');
+            if (cb) cb.checked = showWebmFor(prof);
         };
         const openCookieDialog = () => {
             const prof = profile(); // Profil beim Öffnen einfrieren
@@ -347,6 +378,43 @@ import { TAG_CSS } from './css.js';
             });
             return n;
         };
+        // --- WEBM/MP4/GIF-THUMBS (an die Blacklist gekoppelt) ---
+        // Verhalten wie die Tags: "Blacklist ON🟢" blendet die Anim-Thumbs mit aus,
+        // "Blacklist OFF🔴" zeigt sie wieder normal. Abweichend vom ursprünglichen
+        // Standalone-Script wird hier NICHT aus dem DOM entfernt, sondern wie bei
+        // den Tag-Regeln über display:none ausgeblendet – nur so lässt sich der
+        // Zustand per Toggle/Ausnahme-Checkbox verlustfrei zurücksetzen.
+        const WEBM_IMG_SELECTOR = 'img.webm-thumb';
+        let webmStyleEl = null;
+        // Ziel-Element: auf Favoriten-Seiten steckt der Post in einem äußeren
+        // Wrapper-<span> (gleiche Logik wie bei den Tag-Regeln) – dort muss der
+        // Wrapper verschwinden, sonst bleibt eine Lücke im Grid.
+        const getWebmHideTarget = thumb => {
+            const parent = thumb.parentElement;
+            return (parent && !parent.classList.contains('image-list') && parent.tagName === 'SPAN') ? parent : thumb;
+        };
+        const syncWebmCss = () => {
+            if (!webmStyleEl) return;
+            const css = shouldHideWebm() ? WEBM_HIDE_CSS : '';
+            if (webmStyleEl.textContent !== css) webmStyleEl.textContent = css;
+        };
+        const ensureWebmStyle = () => {
+            if (!webmStyleEl || !webmStyleEl.isConnected) {
+                const root = document.head || document.documentElement;
+                if (!root) return;
+                webmStyleEl = document.createElement('style');
+                webmStyleEl.id = 'r34th-webm-hide';
+                root.appendChild(webmStyleEl);
+            }
+            syncWebmCss();
+        };
+        // true, wenn dieses Thumb wegen webm/mp4/gif versteckt wurde
+        const hideWebmThumb = thumb => {
+            if (!thumb || !shouldHideWebm()) return false;
+            if (!thumb.querySelector(WEBM_IMG_SELECTOR)) return false;
+            hideElement(getWebmHideTarget(thumb));
+            return true;
+        };
         const clearProcessedState = () => {
             document.querySelectorAll('[data-r34th-hider-processed="1"]').forEach(el => delete el.dataset[PROCESSED_ATTR]);
             document.querySelectorAll('script[data-r34th-hider-parsed]').forEach(script => {
@@ -362,6 +430,10 @@ import { TAG_CSS } from './css.js';
             for (let i = 0; i < thumbs.length; i++) {
                 const thumb = thumbs[i];
                 if (!thumb || !thumb.isConnected || thumb.dataset[PROCESSED_ATTR] === '1') continue;
+                // webm/mp4/gif zuerst und VOR der Tag-Prüfung: Anim-Thumbs haben
+                // nicht immer verwertbare Tags in alt/title und würden sonst per
+                // 'continue' komplett übersprungen.
+                if (hideWebmThumb(thumb)) { thumb.dataset[PROCESSED_ATTR] = '1'; continue; }
                 const postTags = getThumbTags(thumb, cache);
                 if (!postTags) continue;
                 thumb.dataset[PROCESSED_ATTR] = '1';
@@ -381,6 +453,9 @@ import { TAG_CSS } from './css.js';
                 if (!slot || slot.dataset[PROCESSED_ATTR] === '1') continue;
                 const id = getThumbId(slot);
                 if (!id) continue;
+                // webm/mp4/gif zuerst und VOR der Tag-Prüfung: Anim-Thumbs haben
+                // nicht immer verwertbare Tags in alt/title (siehe processListPage).
+                if (hideWebmThumb(slot)) { slot.dataset[PROCESSED_ATTR] = '1'; continue; }
                 const postTags = getThumbTags(slot, cache);
                 if (!postTags) continue;
                 slot.dataset[PROCESSED_ATTR] = '1';
@@ -425,6 +500,9 @@ import { TAG_CSS } from './css.js';
             viewCheck();
         };
         const reapply = () => {
+            // VOR restoreHiddenElements: das !important-CSS muss zuerst weg, sonst
+            // bleiben die Thumbs trotz wiederhergestelltem display:none unsichtbar.
+            syncWebmCss();
             restoreHiddenElements();
             clearProcessedState();
             const r = getRoute();
@@ -507,6 +585,7 @@ import { TAG_CSS } from './css.js';
             }
         };
         GM_addStyle(TAG_CSS);
+        ensureWebmStyle();
 
         return { getEnabled: () => enabled, toggle, reapply, processAll, openRules: openTagsEditor, openCookie: openCookieDialog, initObservers, reloadForRoute, isRouteLockedOff, getHiddenCount, updatePanelState };
     })();
