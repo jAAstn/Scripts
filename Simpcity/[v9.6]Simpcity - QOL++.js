@@ -2,7 +2,7 @@
 // @name         Simpcity - QOL++
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      9.5
+// @version      9.6
 // @description  FastView mit Carousel-Navigation, Downloads, Link-Umbruch, Header-Collapse. Goonbox-API nur on-demand beim Klick (kein Seitenladen-Overhead).
 // @match        https://simpcity.cr/*
 // @connect      *
@@ -38,6 +38,9 @@
 		goonboxApiBase: 'https://goonbox.cr/api/v1/images/',
 		// API-Key von goonbox.cr (Format gbx_...). Ohne Key wird die Thumbnail-URL verwendet.
 		goonboxApiKey: 'gbx_dZia9GDXMebjO1jwbxeF48SbQZWwanEzDATuPJcm',
+		// Zweiter Weg ohne API: Seite goonbox.cr/img/{id} laden und dort das groesste Bild suchen.
+		// Wird genutzt, wenn kein Key gesetzt ist oder die API keine Original-URL liefert.
+		goonboxPageFallback: true,
 		goonboxApiTimeout: 8000,
 		// Download-Variante umschalten:
 		//   true  = Download-Funktion aus v8.7 (nur GM_download, echte URL, kein Blob, kein Marker).
@@ -353,12 +356,24 @@
 	}
 
 	// Die genaue Antwortstruktur von /api/v1/images/{id} ist nicht dokumentiert, daher
-	// werden bekannte Pfade geprueft und danach ein Feld mit "original" im Namen gesucht.
+	// werden bekannte Pfade geprueft, danach Felder mit "original" im Namen (String oder
+	// Objekt mit URL darin) und zuletzt allgemeine URL-Felder ohne Thumbnail-Hinweis.
 	function goonboxExtractUrl(data) {
 		const direct = data?.image?.original_url ?? data?.data?.image?.original_url ??
-			  data?.data?.original_url ?? data?.original_url;
+			data?.data?.original_url ?? data?.original_url;
 		if (isHttpUrl(direct)) return direct;
-		return goonboxFindValue(data, /original/i, isHttpUrl);
+
+		const str = goonboxFindValue(data, /original/i, isHttpUrl);
+		if (str) return str;
+
+		const obj = goonboxFindValue(data, /original/i,
+			v => v && typeof v === 'object' && goonboxFindValue(v, /./, isHttpUrl));
+		if (obj) {
+			return goonboxFindValue(obj, /^(url|href|src|link)$/i, isHttpUrl) || goonboxFindValue(obj, /./, isHttpUrl);
+		}
+
+		return goonboxFindValue(data, /^(file_url|full_url|image_url|direct_url|download_url|url|src)$/i,
+			v => isHttpUrl(v) && !/thumb|small|preview|\.md\./i.test(v));
 	}
 
 	function goonboxExtractExpiry(data) {
@@ -398,7 +413,7 @@
 					}
 					const found = goonboxExtractUrl(data);
 					if (!found) {
-						console.warn('[Goonbox] Keine Original-URL in der Antwort. Top-Level-Felder:', Object.keys(data || {}), 'ID', id);
+						console.warn('[Goonbox] Keine Original-URL in der Antwort fuer ID', id, JSON.stringify(data).slice(0, 600));
 						return resolve(null);
 					}
 					const url = cleanImageUrl(found);
@@ -409,6 +424,91 @@
 				ontimeout: () => resolve(null)
 			});
 		});
+	}
+
+	// ---------- Fallback ohne API: Goonbox-Seite auswerten ----------
+	function goonboxLoadSize(url) {
+		return new Promise(resolve => {
+			const img = new Image();
+			img.onload = () => resolve(img.naturalWidth * img.naturalHeight || 0);
+			img.onerror = () => resolve(0);
+			setTimeout(() => resolve(0), 8000);
+			img.src = url;
+		});
+	}
+
+	function goonboxFetchPage(pageUrl) {
+		return new Promise(resolve => {
+			GM_xmlhttpRequest({
+				method: 'GET',
+				url: pageUrl,
+				timeout: CONFIG.goonboxApiTimeout,
+				headers: { 'Accept': 'text/html,application/xhtml+xml' },
+				onload: (res) => resolve(res.status >= 200 && res.status < 300 ? (res.responseText || '') : ''),
+				onerror: () => resolve(''),
+				ontimeout: () => resolve('')
+			});
+		});
+	}
+
+	// Sammelt Bild-URLs der Seite, die auf demselben CDN-Hauptdomain-Namen liegen wie das Thumbnail.
+	function goonboxCandidates(html, pageUrl, thumbUrl) {
+		const hostOf = u => { try { return new URL(u).hostname; } catch { return ''; } };
+		const root = hostOf(thumbUrl).split('.').slice(-2).join('.');
+		const found = new Set();
+		const add = (raw) => {
+			if (!raw) return;
+			let u = String(raw).replace(/&amp;/g, '&');
+			try { u = new URL(u, pageUrl).href; } catch { return; }
+			if (!/^https?:/i.test(u)) return;
+			const h = hostOf(u);
+			if (!root || (h !== root && !h.endsWith('.' + root))) return;
+			if (!/\.(jpe?g|png|webp|gif|avif)(\?|$)/i.test(u)) return;
+			found.add(cleanImageUrl(u));
+		};
+		const text = html.replace(/\\\//g, '/');
+		const doc = new DOMParser().parseFromString(text, 'text/html');
+		doc.querySelectorAll('meta[property="og:image"], meta[name="twitter:image"], link[rel="image_src"]')
+			.forEach(el => add(el.getAttribute('content') || el.getAttribute('href')));
+		doc.querySelectorAll('img').forEach(el => { add(el.getAttribute('src')); add(el.getAttribute('data-src')); });
+		doc.querySelectorAll('a[href]').forEach(el => add(el.getAttribute('href')));
+		(text.match(/https?:\/\/[^"'\s<>\\)]+?\.(?:jpe?g|png|webp|gif|avif)(?:\?[^"'\s<>\\)]*)?/gi) || []).forEach(add);
+		found.delete(thumbUrl);
+		found.delete(cleanImageUrl(thumbUrl));
+		return [...found];
+	}
+
+	// Waehlt unter den Kandidaten das Bild mit der groessten Flaeche; es muss groesser als das Thumbnail sein.
+	async function goonboxFromPage(id, thumbUrl) {
+		const pageUrl = 'https://goonbox.cr/img/' + encodeURIComponent(id);
+		const html = await goonboxFetchPage(pageUrl);
+		if (!html) {
+			console.warn('[Goonbox] Seite nicht ladbar:', pageUrl);
+			return null;
+		}
+		const cands = goonboxCandidates(html, pageUrl, thumbUrl).slice(0, 6);
+		console.log('[Goonbox] Seiten-Kandidaten fuer', id, cands);
+		if (!cands.length) return null;
+		let best = null;
+		let bestArea = await goonboxLoadSize(thumbUrl);
+		for (const u of cands) {
+			const area = await goonboxLoadSize(u);
+			if (area > bestArea) { best = u; bestArea = area; }
+		}
+		if (best) goonboxCache.set(id, { url: best, expires: 0 });
+		return best;
+	}
+
+	async function goonboxResolve(id, thumbUrl) {
+		let url = null;
+		if (CONFIG.goonboxApiKey) {
+			url = await goonboxFetch(id);
+		} else if (!goonboxKeyWarned) {
+			goonboxKeyWarned = true;
+			console.warn('[Goonbox] CONFIG.goonboxApiKey ist leer: nutze Seiten-Fallback (falls aktiv).');
+		}
+		if (!url && CONFIG.goonboxPageFallback) url = await goonboxFromPage(id, thumbUrl);
+		return url;
 	}
 
 	// Liefert die Full-Res-URL fuer einen goonbox.cr/img/XXXX Link.
@@ -425,17 +525,9 @@
 		const cached = goonboxCache.get(id);
 		if (cached && (!cached.expires || cached.expires > Date.now())) return Promise.resolve(cached.url);
 
-		if (!CONFIG.goonboxApiKey) {
-			if (!goonboxKeyWarned) {
-				goonboxKeyWarned = true;
-				console.warn('[Goonbox] CONFIG.goonboxApiKey ist leer: es wird nur die Thumbnail-URL verwendet.');
-			}
-			return Promise.resolve(imgSrc);
-		}
-
 		let pending = goonboxInflight.get(id);
 		if (!pending) {
-			pending = goonboxRun(() => goonboxFetch(id)).finally(() => goonboxInflight.delete(id));
+			pending = goonboxRun(() => goonboxResolve(id, imgSrc)).finally(() => goonboxInflight.delete(id));
 			goonboxInflight.set(id, pending);
 		}
 		return pending.then(url => url || imgSrc);
