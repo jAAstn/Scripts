@@ -1,0 +1,123 @@
+// core.js – PageType, gemeinsamer State und pure Helfer.
+// Der komplette modul-übergreifende Zustand lebt zentral im `state`-Objekt,
+// damit alle Module denselben Datenstand teilen (Ein-Datei-Verhalten).
+
+// ── Konstanten ──────────────────────────────────────────────────────────────
+export const DB_NAME = 'R34FavDB';
+export const STORE_NAME = 'favoritesStore';
+export const CACHE_VERSION = 3;
+
+// ── PageType ────────────────────────────────────────────────────────────────
+export const PageType = {
+  FAVORITE_VIEW: 'FAVORITE_VIEW',
+  POST_LIST:     'POST_LIST',
+  POST_VIEW:     'POST_VIEW',
+  UNKNOWN:       'UNKNOWN',
+};
+export function getPageType() {
+  const url = window.location.href;
+  if (url.includes('page=favorites&s=view&id=')) return PageType.FAVORITE_VIEW;
+  if (url.includes('page=post&s=list'))          return PageType.POST_LIST;
+  if (url.includes('page=post&s=view'))          return PageType.POST_VIEW;
+  return PageType.UNKNOWN;
+}
+export const pageType = getPageType();
+
+// ── Shared State ────────────────────────────────────────────────────────────
+export const state = {
+  allImages: [],
+  loadedImages: [],
+  images: undefined,
+  results: [],
+  allImageIds: new Set(),
+  resultIds: new Set(),
+  fromBack: false,
+  needScan: false,
+  fullScan: false,
+  actualFavCount: undefined,
+  prevFavCount: undefined,
+  appendLoadedSave: false,
+  prevUserId: undefined,
+  lastImageId: undefined,
+  userId: undefined,
+  borderFavs: true,
+  queueSaveTimeout: null,
+  removalQueueCache: new Set(),
+  additionalQueueCache: new Set(),
+  scanInProgress: false,
+  scanIncomplete: false,
+  failedScanPages: new Set(),
+  searchButton: null,
+  retryButton: null,
+  undoButton: null,
+  lastRemoved: null,
+  favCountOnLastUpdate: undefined,
+  indexedDbImagesPromise: null,
+};
+
+// ── Pure Helfer ─────────────────────────────────────────────────────────────
+export function getIdFromUrl() {
+  const url   = window.location.href;
+  const idx   = url.indexOf('id=');
+  if (idx === -1) return null;
+  const start = idx + 3;
+  const end   = url.indexOf('&', start);
+  return url.substring(start, end === -1 ? url.length : end);
+}
+export function getPostIdFromLink(link) {
+  if (!link) return null;
+  try {
+    return new URL(link, document.baseURI).searchParams.get('id');
+  } catch {
+    return link.match(/[?&]id=([^&]+)/)?.[1] || null;
+  }
+}
+export function getImageId(image) {
+  if (!image) return null;
+
+  const link = typeof image.link === 'string'
+  ? image.link
+  : image.closest?.('a[href]')?.href;
+  const linkedId = getPostIdFromLink(link);
+  if (linkedId) return String(linkedId);
+
+  // Cached entries already have their post ID as a plain data property.
+  if (!image.closest && image.id !== undefined && image.id !== null) {
+    const cachedId = String(image.id);
+    if (/^\d+$/.test(cachedId)) return cachedId;
+  }
+
+  return getThumbImgId(image);
+}
+export function getThumbImgId(img) {
+  const link = img?.closest?.('a[href]');
+  const postId = getPostIdFromLink(link?.href);
+  if (postId) return String(postId);
+
+  // Fallback für alte/ungewöhnliche Markup-Strukturen ohne Post-Link.
+  // Nur eine rein numerische ID akzeptieren; Query-Strings wie `v=...`
+  // dürfen nicht als Post-ID in den Cache gelangen.
+  const legacyId = img?.src?.split('?')[1];
+  return /^\d+$/.test(legacyId || '') ? legacyId : null;
+}
+export function parseStoredJson(value, fallback) {
+  if (!value || value === 'undefined') return fallback;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return fallback;
+  }
+}
+export function parseFavoriteCount(value) {
+  const digits = String(value ?? '').replace(/[^0-9]/g, '');
+  if (!digits) return null;
+  const count = Number(digits);
+  return Number.isSafeInteger(count) && count >= 0 ? count : null;
+}
+export function normalizeCacheImages(payload) {
+  if (Array.isArray(payload)) return payload.filter(image => image && image.id);
+  if (!payload || typeof payload !== 'object' || !Array.isArray(payload.images)) return [];
+  const version = Number(payload.version);
+  if (Number.isFinite(version) && version > CACHE_VERSION) return [];
+  return payload.images.filter(image => image && image.id);
+}
