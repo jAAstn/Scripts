@@ -5,7 +5,7 @@
 // Lauf: node test/parser.test.mjs
 globalThis.document = { location: { hostname: 'rule34.xxx' } };
 
-const { getBaseTag, parseTagsString, computeFit, debounce, escapeAttr, getPairSet, mergeTagsIntoList } = await import('../src/core.js');
+const { getBaseTag, parseTagsString, computeFit, debounce, escapeAttr, escapeHtml, getPairSet, mergeTagsIntoList } = await import('../src/core.js');
 const { getTagsHtml } = await import('../src/favorite-tags.js');
 const { parseSearchTokens, tokenMatchesDb, replaceTagInParsedList } = await import('../src/title-colors.js');
 
@@ -83,6 +83,12 @@ check('& und " escaped', escapeAttr('a&b"c'), 'a&amp;b&quot;c');
 check('Apostroph bleibt (doppelt-quotiertes Attribut)', escapeAttr("a'b"), "a'b");
 check('ohne Sonderzeichen', escapeAttr('azex'), 'azex');
 
+console.log('escapeHtml (v2.0.10):');
+check('<> escaped', escapeHtml('<b>x</b>'), '&lt;b&gt;x&lt;/b&gt;');
+check('& zuerst escaped', escapeHtml('a&<b>'), 'a&amp;&lt;b&gt;');
+check('" und escaped', escapeHtml('a"b'), 'a&quot;b');
+check("Apostroph escaped", escapeHtml("a'b"), 'a&#39;b');
+
 console.log('getPairSet (v2.0.8):');
 check('Pair-Tag → sortierte Mitglieder', getPairSet('(+kaistar+~+user:kaistar_+)'), ['kaistar', 'user:kaistar_']);
 check('umgekehrte Reihenfolge → gleiche sortierte Liste', getPairSet('(+user:kaistar_+~+kaistar+)'), ['kaistar', 'user:kaistar_']);
@@ -112,6 +118,34 @@ check('USER-Variante: keine Metadaten-Sortierung', userHtml.indexOf('rating:safe
 const mainHtmlSorted = getTagsHtml('main', ['azex', 'rating:safe']);
 check('main-Variante: Metadaten-Tags ans Ende', mainHtmlSorted.indexOf('rating:safe') > mainHtmlSorted.indexOf('azex'), true);
 check('Kommentar "//" beendet die Liste', getTagsHtml('main', ['azex', '//', 'foo']).includes('foo'), false);
+
+// v2.0.10: Der dritte Link (Tag-Suche) war bis hierher unescapt – sowohl im
+// href (Attribut-Breakout) als auch im Textinhalt (HTML-Injection).
+console.log('getTagsHtml – Tag-Link escaped (v2.0.10):');
+const xssHtml = getTagsHtml('main', ['a" onmouseover="alert(1)']);
+check('Anfuehrungszeichen im href escaped', xssHtml.includes('tags=a&quot;'), true);
+check('kein Attribut-Breakout (kein onmouseover= als Attribut)', /<a href="[^"]*" onmouseover=/.test(xssHtml), false);
+// Präzise Prüfung des Text-Knotens des Tag-SUCH-Links (des DRITTEN <a>).
+// Nicht per lastIndexOf('">'): der rohe '>' eines eingeschleusten Tags steht
+// INNERHALB eines Attributwerts und würde die Sufe verwirren. Stattdessen über
+// den bekannten Anker state.tagSearchLink lokalisieren – und weil escapeAttr
+// im href-Wert kein rohes '"' hinterlässt, ist dessen schließendes Anführungs-
+// zeichen eindeutig. Der Rest bis '</a>' ist der Text-Knoten.
+const tagTextOf = (html) => {
+    const hrefStart = html.indexOf('/index.php?page=post');
+    if (hrefStart < 0) return null;
+    const hrefEnd = html.indexOf('"', hrefStart);
+    const afterHref = html.slice(hrefEnd + 1);
+    return afterHref.slice(afterHref.indexOf('>') + 1).replace(/<\/a><\/span>$/, '');
+};
+const injectText = tagTextOf(getTagsHtml('main', ['<img src=x onerror=alert(1)>']));
+check('kein Roh-< im Text-Knoten (keine HTML-Injection)', injectText.includes('<'), false);
+check('kein Roh-" im Text-Knoten', injectText.includes('"'), false);
+check('HTML-Tag als escapeter Text vorhanden', injectText.includes('&lt;img src=x onerror=alert(1)&gt;'), true);
+const breakoutText = tagTextOf(xssHtml);
+check('Breakout-Tag: kein Roh-" im Text-Knoten', breakoutText.includes('"'), false);
+check('Breakout-Tag: onmouseover escapet', breakoutText.includes('&quot;'), true);
+check('harmloser Tag bleibt unverändert', tagTextOf(getTagsHtml('main', ['azex'])), 'azex');
 
 console.log('debounce:');
 (async () => {

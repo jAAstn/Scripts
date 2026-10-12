@@ -3,8 +3,14 @@
 // zentral im `state`-Objekt, damit alle Module denselben Datenstand teilen
 // (Ein-Datei-Verhalten). Die Einstellungen liegen separat in settings.js.
 
-// ── Site-Erkennung (identisch zum Original) ──────────────────────────────────
-const site = document.location.hostname.toLowerCase().replace('www.', '');
+// ── Site-Erkennung ───────────────────────────────────────────────────────────
+// v2.0.10: Anker im replace – vorher ersetzte .replace('www.', '') das erste
+// VORKOMMEN anywhere im Hostnamen, nicht nur ein Präfix: 'notwww.example.com'
+// wurde zu 'notexample.com' und 'www.www.example.com' zu 'www.example.com'.
+// Der Storage-Key (settings.favoriteTags[site]) ist der Hostname, ein
+// falscher Key bedeutet: Einstellungen und Favoriten-Tags landen unter einer
+// fremden Site und tauchen nie wieder auf.
+const site = document.location.hostname.toLowerCase().replace(/^www\./, '');
 
 // ── Shared State ─────────────────────────────────────────────────────────────
 // toolbarDOM/playerDOM werden von configureSites (sites.js) gesetzt;
@@ -54,10 +60,23 @@ export function isTyping() {
     return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
 }
 
-// Escaped einen Wert für ein doppelt-quotiertes HTML-Attribut (data-*).
-// Ersetzt den doppelten Inline-Replace der Favorite-Tag-Links (v2.0.7).
+// Escaped einen Wert für ein doppelt-quotiertes HTML-Attribut (data-*, href).
+// Reihenfolge ist relevant: & muss ZUERST escaped werden, sonst würden die
+// "&"-" in "&quot;"/"&amp;" doppelt escapt (v2.0.7).
 export function escapeAttr(value) {
     return String(value).replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+}
+
+// Escaped einen Wert für HTML-Textinhalt (zwischen > und <). Deckt zusätzlich
+// < und > ab, die in escapeAttr() bewusst fehlen (dort sind sie im Attribut-
+// Kontext unkritisch, im Textkontext nicht).
+export function escapeHtml(value) {
+    return String(value)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
 }
 
 // ── Pure Helfer (testbar) ────────────────────────────────────────────────────

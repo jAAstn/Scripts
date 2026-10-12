@@ -3,7 +3,7 @@
 // getTagsHtml()/getTagsHtmlUSER() als ~90 %-Duplikate (nur Storage-Key,
 // DOM-Präfix, Titel, Settings-Button, Listenfarbe und Tagtypen-Sortierung
 // unterschieden sich). Hier steuert `kind` genau diese Unterschiede.
-import { state, getParsedTagsFromInput, addGlobalStyle, escapeAttr, mergeTagsIntoList } from './core.js';
+import { state, getParsedTagsFromInput, addGlobalStyle, escapeAttr, escapeHtml, mergeTagsIntoList } from './core.js';
 import { settings } from './settings.js';
 import { FAVORITE_TAGS_CSS, FAVORITE_TAGS_USER_CSS } from './css.js';
 import { updateTitleColors } from './title-colors.js';
@@ -112,7 +112,11 @@ export function createFavoriteTagsPanel(kind) {
     });
 
     function renderList() {
-        const tags = tagSettings[state.site].split(' ').reverse();
+        // v2.0.10: /\s+/ statt split(' ') – die gespeicherte Liste kommt aus
+        // einem mehrzeiligen Textarea; Zeilenumbrüche/Tabs erzeugten sonst EINEN
+        // Tag mit eingebettetem Whitespace. Deckt sich jetzt mit dem Split in
+        // add-current (mergeTagsIntoList) und dem Pair-Dedup-Vergleich.
+        const tags = tagSettings[state.site].trim().split(/\s+/).filter(t => t).reverse();
         document.getElementById(`${prefix}-list`).innerHTML = getTagsHtml(kind, tags);
     }
 
@@ -144,7 +148,14 @@ export function getTagsHtml(kind, tags) {
             if (displayTag.startsWith("rating:") || displayTag.startsWith("score:") || displayTag.startsWith("user:") || displayTag.startsWith("id:") || displayTag.startsWith("date:") || displayTag.startsWith("status:") || displayTag.startsWith("size:")) tagtype = 10;
             const plusLink = `<a href="https://rule34.xxx/" data-add-tag="${escapeAttr(displayTag)}" ${color}>+</a>`;
             const minusLink = `<a href="https://rule34.xxx/" data-minus-tag="${escapeAttr(displayTag)}" ${color}>-</a>`;
-            const tagLink  = `<a href="${state.tagSearchLink}${displayTag}" ${color}>${displayTag}</a>`;
+            // v2.0.10: Der Tag-SUCH-Link (dritter Link) war bis hierher der
+            // einzige unescapte Pfad – sowohl im href (Attribut-Breakout bei ")
+            // als auch im Textinhalt (HTML-Injection bei <). Die +/- -Links waren
+            // seit v2.0.7 sicher, dieser Pfad blieb offen: ein Tag wie
+            // `a" onmouseover="…` oder `<img onerror=…>` aus der eigenen
+            // Favorite-Liste wurde ungefiltert in das DOM geschrieben.
+            // href: escapeAttr (doppelt-quotiertes Attribut), Text: escapeHtml.
+            const tagLink  = `<a href="${escapeAttr(state.tagSearchLink + displayTag)}" ${color}>${escapeHtml(displayTag)}</a>`;
             linksHTML.push({ html: `<span>${plusLink}&nbsp;${minusLink}&nbsp;${tagLink}</span>`, type: tagtype });
         }
     }

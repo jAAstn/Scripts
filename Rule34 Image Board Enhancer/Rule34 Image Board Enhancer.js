@@ -3,7 +3,7 @@
 // @description  Auto Resize images and video on multiple image boards and enlarges thumbnails on mouse hover and adds content type icons to them. Added Header Color Validation & Fixes.
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      2.0.9
+// @version      2.0.10
 // @match        https://rule34.xxx/index.php*
 // @match        https://*.rule34.xxx/index.php*
 // @grant        GM.setValue
@@ -19,7 +19,7 @@
 
 (() => {
   // src/core.js
-  var site = document.location.hostname.toLowerCase().replace("www.", "");
+  var site = document.location.hostname.toLowerCase().replace(/^www\./, "");
   var state = {
     site,
     toolbarDOM: ".sidebar form",
@@ -57,6 +57,9 @@
   }
   function escapeAttr(value) {
     return String(value).replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+  }
+  function escapeHtml(value) {
+    return String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
   function getBaseTag(tag) {
     if (/^\(\+.+\+~.+\+\)$/.test(tag)) {
@@ -172,24 +175,11 @@
   };
   var settings = { ...DEFAULT_SETTINGS };
   async function loadSettings() {
-    settings.resizeImageToFit = await GM.getValue("resizeImageToFit", DEFAULT_SETTINGS.resizeImageToFit);
-    settings.resizeVideoToFit = await GM.getValue("resizeVideoToFit", DEFAULT_SETTINGS.resizeVideoToFit);
-    settings.autoplayVideos = await GM.getValue("autoplayVideos", DEFAULT_SETTINGS.autoplayVideos);
-    settings.autoScrollToContent = await GM.getValue("autoScrollToContent", DEFAULT_SETTINGS.autoScrollToContent);
-    settings.updateWithWindowResize = await GM.getValue("updateWithWindowResize", DEFAULT_SETTINGS.updateWithWindowResize);
-    settings.updateScrollOnWindowResize = await GM.getValue("updateScrollOnWindowResize", DEFAULT_SETTINGS.updateScrollOnWindowResize);
-    settings.showFitButton = await GM.getValue("showFitButton", DEFAULT_SETTINGS.showFitButton);
-    settings.showScrollButton = await GM.getValue("showScrollButton", DEFAULT_SETTINGS.showScrollButton);
-    settings.removeFluid = await GM.getValue("removeFluid", DEFAULT_SETTINGS.removeFluid);
-    settings.videoVolume = await GM.getValue("videoVolume", DEFAULT_SETTINGS.videoVolume);
-    settings.alwaysShowScrollbars = await GM.getValue("alwaysShowScrollbars", DEFAULT_SETTINGS.alwaysShowScrollbars);
-    settings.resizeButton = await GM.getValue("resizeButton", DEFAULT_SETTINGS.resizeButton);
-    settings.scrollButton = await GM.getValue("scrollButton", DEFAULT_SETTINGS.scrollButton);
-    settings.showFavoriteTags = await GM.getValue("showFavoriteTags", DEFAULT_SETTINGS.showFavoriteTags);
-    settings.favoriteTags = await GM.getValue("favoriteTags", DEFAULT_SETTINGS.favoriteTags);
-    settings.showFavoriteTagsUSER = await GM.getValue("showFavoriteTagsUSER", DEFAULT_SETTINGS.showFavoriteTagsUSER);
-    settings.favoriteTagsUSER = await GM.getValue("favoriteTagsUSER", DEFAULT_SETTINGS.favoriteTagsUSER);
-    settings.customSites = await GM.getValue("customSites", DEFAULT_SETTINGS.customSites);
+    const KEYS = Object.keys(DEFAULT_SETTINGS);
+    const values = await Promise.all(KEYS.map((key) => GM.getValue(key, DEFAULT_SETTINGS[key])));
+    KEYS.forEach((key, i) => {
+      settings[key] = values[i];
+    });
   }
 
   // src/sites.js
@@ -201,6 +191,10 @@
     } else if (settings.customSites[state.site]) {
       const obj = settings.customSites[state.site];
       if (obj.toolbarDOM) state.toolbarDOM = obj.toolbarDOM;
+      if (obj.containerDOM) state.containerDOM = obj.containerDOM;
+      if (obj.imageDOM) state.imageDOM = obj.imageDOM;
+      if (obj.thumbnailDOM) state.thumbnailDOM = obj.thumbnailDOM;
+      if (obj.playerDOM) state.playerDOM = obj.playerDOM;
       document.body.insertAdjacentHTML("beforeend", "<button id='ibenhancerDeleteConfigButton' style='position: absolute; top: 0px; right: 0px; z-index: 9999999; color: black; background-color: whitesmoke; font-size: 12px;'>Delete site config.</button>");
       document.getElementById("ibenhancerDeleteConfigButton").addEventListener("click", deleteSiteConfig);
     } else {
@@ -210,8 +204,16 @@
     }
   }
   function addSiteConfig() {
-    const config = JSON.parse(prompt("Enter config in JSON format.", '{"toolbarDOM": ".sidebar form", "containerDOM": "#content", "imageDOM": "#image", "thumbnailDOM": ".thumb" }'));
-    if (!config || Object.keys(config).length === 0) {
+    const raw = prompt("Enter config in JSON format.", '{"toolbarDOM": ".sidebar form", "containerDOM": "#content", "imageDOM": "#image", "thumbnailDOM": ".thumb" }');
+    if (raw === null) return;
+    let config;
+    try {
+      config = JSON.parse(raw);
+    } catch (e) {
+      if (debugMode) console.warn("ibe: invalid site config JSON", e);
+      config = null;
+    }
+    if (!config || typeof config !== "object" || Array.isArray(config) || Object.keys(config).length === 0) {
       alert("Config not valid.");
     } else {
       settings.customSites[state.site] = config;
@@ -239,11 +241,12 @@
     currentWindowWidth = document.documentElement.clientWidth;
     currentWindowHeight = document.documentElement.clientHeight;
     const sidebar = document.querySelector(".sidebar") || document.querySelector("#tag-sidebar");
-    if (sidebar && sidebar.offsetParent !== null) {
+    if (sidebar && sidebar.getClientRects().length > 0) {
       const style = window.getComputedStyle(sidebar);
       const outerWidth = sidebar.offsetWidth + parseFloat(style.marginLeft) + parseFloat(style.marginRight);
       currentWindowWidth = currentWindowWidth - outerWidth - 20;
     }
+    if (!Number.isFinite(currentWindowWidth)) currentWindowWidth = document.documentElement.clientWidth;
     if (currentWindowWidth !== 0 && currentWindowHeight !== 0) {
       currentWindowAspect = currentWindowWidth / currentWindowHeight;
     }
@@ -564,7 +567,6 @@
     }
     const { inputEl, value: rawInput } = readTagsInput(changed);
     if (!inputEl) {
-      lastSeenInputs.clear && lastSeenInputs.clear();
       return;
     }
     for (const inp of inputsNow) {
@@ -723,7 +725,7 @@
       setTimeout(() => document.getElementById(prefix).classList.remove("edit"), 0);
     });
     function renderList() {
-      const tags = tagSettings[state.site].split(" ").reverse();
+      const tags = tagSettings[state.site].trim().split(/\s+/).filter((t) => t).reverse();
       document.getElementById(`${prefix}-list`).innerHTML = getTagsHtml(kind, tags);
     }
     renderList();
@@ -746,7 +748,7 @@
         if (displayTag.startsWith("rating:") || displayTag.startsWith("score:") || displayTag.startsWith("user:") || displayTag.startsWith("id:") || displayTag.startsWith("date:") || displayTag.startsWith("status:") || displayTag.startsWith("size:")) tagtype = 10;
         const plusLink = `<a href="https://rule34.xxx/" data-add-tag="${escapeAttr(displayTag)}" ${color}>+</a>`;
         const minusLink = `<a href="https://rule34.xxx/" data-minus-tag="${escapeAttr(displayTag)}" ${color}>-</a>`;
-        const tagLink = `<a href="${state.tagSearchLink}${displayTag}" ${color}>${displayTag}</a>`;
+        const tagLink = `<a href="${escapeAttr(state.tagSearchLink + displayTag)}" ${color}>${escapeHtml(displayTag)}</a>`;
         linksHTML.push({ html: `<span>${plusLink}&nbsp;${minusLink}&nbsp;${tagLink}</span>`, type: tagtype });
       }
     }
@@ -857,8 +859,11 @@
     GM.setValue("autoplayVideos", document.getElementById("autoplayVideosCheckbox").checked);
     GM.setValue("autoScrollToContent", document.getElementById("autoScrollToContentCheckbox").checked);
     GM.setValue("removeFluid", document.getElementById("removeFluidCheckbox").checked);
-    GM.setValue("videoVolume", parseFloat(document.getElementById("videoVolumeInput").value));
     GM.setValue("alwaysShowScrollbars", document.getElementById("alwaysShowScrollbarsCheckbox").checked);
+    const volRaw = document.getElementById("videoVolumeInput").value;
+    const vol = parseFloat(volRaw);
+    const volSafe = Number.isFinite(vol) ? Math.min(1, Math.max(0, vol)) : settings.videoVolume;
+    GM.setValue("videoVolume", volSafe);
     settings.showFavoriteTags["draw"] = document.getElementById("showFavoriteTagsCheckbox").checked;
     GM.setValue("showFavoriteTags", settings.showFavoriteTags);
     settings.showFavoriteTagsUSER["draw"] = document.getElementById("showFavoriteTagsUSERCheckbox").checked;

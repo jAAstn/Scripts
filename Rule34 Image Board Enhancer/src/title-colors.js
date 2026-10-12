@@ -180,8 +180,10 @@ export function updateTitleColors() {
 
     const { inputEl, value: rawInput } = readTagsInput(changed);
     if (!inputEl) {
-        // Eingaben sind weg: Tracking zurücksetzen.
-        lastSeenInputs.clear && lastSeenInputs.clear();
+        // Kein Tracking nötig: lastSeenInputs ist eine WeakMap, ihre Einträge
+        // verschwinden mit den Input-Elementen selbst. (v2.0.9 versuchte hier
+        // lastSeenInputs.clear() – WeakMap hat keine clear()-Methode, der
+        // Aufruf war toter Code und wurde in v2.0.10 entfernt.)
         return;
     }
 

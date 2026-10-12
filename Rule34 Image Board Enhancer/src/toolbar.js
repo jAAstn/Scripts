@@ -126,8 +126,16 @@ function saveSettings() {
     GM.setValue('autoplayVideos', document.getElementById('autoplayVideosCheckbox').checked);
     GM.setValue('autoScrollToContent', document.getElementById('autoScrollToContentCheckbox').checked);
     GM.setValue('removeFluid', document.getElementById('removeFluidCheckbox').checked);
-    GM.setValue('videoVolume', parseFloat(document.getElementById('videoVolumeInput').value));
     GM.setValue('alwaysShowScrollbars', document.getElementById('alwaysShowScrollbarsCheckbox').checked);
+    // v2.0.10: parseFloat auf ein leeres/ungültiges Feld ergibt NaN, und
+    // `video.volume = NaN` wirft in enhanceContent() (media.js) einen
+    // TypeError – das Script bricht beim nächsten Laden mitten im Init ab.
+    // Auf [0,1] klemmen und NaN auf das gespeicherte Default zurückfallen
+    // lassen, statt einen unbrauchbaren Wert zu persistieren.
+    const volRaw = document.getElementById('videoVolumeInput').value;
+    const vol = parseFloat(volRaw);
+    const volSafe = Number.isFinite(vol) ? Math.min(1, Math.max(0, vol)) : settings.videoVolume;
+    GM.setValue('videoVolume', volSafe);
     settings.showFavoriteTags['draw'] = document.getElementById('showFavoriteTagsCheckbox').checked;
     GM.setValue('showFavoriteTags', settings.showFavoriteTags);
     settings.showFavoriteTagsUSER['draw'] = document.getElementById('showFavoriteTagsUSERCheckbox').checked;

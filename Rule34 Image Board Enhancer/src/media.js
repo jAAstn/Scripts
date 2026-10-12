@@ -20,11 +20,22 @@ function getWindowProps() {
     currentWindowHeight = document.documentElement.clientHeight;
     const sidebar = document.querySelector('.sidebar') || document.querySelector('#tag-sidebar');
 
-    if (sidebar && sidebar.offsetParent !== null) { // Prüft auf is:visible
+    // v2.0.10: Sichtbarkeit nicht mehr über offsetParent, sondern über
+    // getClientRects(). offsetParent ist auch für position:fixed-Elemente null
+    // (der offsetParent ist der nearest positioned Vorfahre – bei fixed gibt es
+    // keinen) – eine fixed/modal-artig gelagerte Sidebar wurde daher als
+    // unsichtbar gewertet und ihre Breite NICHT abgezogen: das Bild wurde
+    // entsprechend zu groß gefittet. getClientRects() ist leer genau dann,
+    // wenn das Element nicht gerendert wird (display:none, size:0, hidden).
+    if (sidebar && sidebar.getClientRects().length > 0) {
         const style = window.getComputedStyle(sidebar);
         const outerWidth = sidebar.offsetWidth + parseFloat(style.marginLeft) + parseFloat(style.marginRight);
         currentWindowWidth = currentWindowWidth - outerWidth - 20;
     }
+    // v2.0.10: NaN-Guard – parseFloat('auto')/fehlende Margen ergibt NaN und
+    // poisons currentWindowWidth für den Rest der Sitzung (Aspect → NaN →
+    // computeFit → null → gar kein Resize mehr).
+    if (!Number.isFinite(currentWindowWidth)) currentWindowWidth = document.documentElement.clientWidth;
     if (currentWindowWidth !== 0 && currentWindowHeight !== 0) {
         currentWindowAspect = currentWindowWidth / currentWindowHeight;
     }

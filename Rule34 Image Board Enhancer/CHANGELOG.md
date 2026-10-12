@@ -67,6 +67,75 @@ saveSettings-Persistenz (Fix 5).
 **Betroffen:** core.js, title-colors.js, favorite-tags.js, init.js, media.js,
 toolbar.js; @version 2.0.7.
 
+## v2.0.10 – Sicherheits-Härtung der Ausgangsbasis (7 Befunde)
+
+**Ziel:** Statische Review des Modul-Splits. Der v2.0.5-Abschnitt listete die
+„bekannten Schwachstellen“ des Originals — die v2.0.7–2.0.9-Runden haben die
+dort genannten abgearbeitet. Diese Runde behandelt das, was dabei übrig blieb
+bzw. neu hinzukam: ein ungesicherter Rendering-Pfad, eine halb implementierte
+Konfiguration und drei Robustheits-Bugs.
+
+**Sicherheit:**
+1. **Tag-SUCH-Link war unescapt (favorite-tags.js):** `getTagsHtml()` escapte seit
+   v2.0.7 die `+`/`−`-Links über `escapeAttr` — der **dritte Link (Tag-Suche) blieb
+   aber ungefiltert**, sowohl im `href` als auch im Textinhalt. Ein Tag wie
+   `a" onmouseover="alert(1)` brach aus dem `href`-Attribut aus, `<img src=x
+   onerror=…>` wurde als HTML injiziert. Betroffen war jede gespeicherte
+   Favorite-Tag-Liste (eigener Storage, aber auch importierbar/geteilt). Fix:
+   `escapeAttr()` für den href, neuer Helfer `escapeHtml()` für den Textknoten.
+2. **JSON.parse ohne try/catch (sites.js):** Ungültiges JSON im Setup-Prompt warf
+   einen ungehandelten `SyntaxError` und brach `init()` ab, statt
+   „Config not valid.“ zu zeigen. Arrays/Primitive werden jetzt abgewiesen,
+   `prompt`-Cancel (`null`) führt zu keinem Alert.
+3. **NaN-Lautstärke brach das Init (toolbar.js):** `parseFloat('')` ergab `NaN`,
+   das persistiert wurde — beim nächsten Laden warf `video.volume = NaN` in
+   `enhanceContent()` einen `TypeError` und riss das halbe Script mit. `saveSettings()`
+   klemmt jetzt auf `[0,1]` und fällt bei ungültiger Eingabe auf den gespeicherten Wert zurück.
+
+**Korrektheit:**
+4. **Custom-Site-Config wurde ignoriert (sites.js):** `configureSites()` las von der
+   gespeicherten Config nur `toolbarDOM`. Der Setup-Prompt fragt aber
+   `containerDOM`/`imageDOM`/`thumbnailDOM` mit ab — sie wurden nie in `state`
+   übernommen. Auf jedem Board außer rule34.xxx blieb damit garantiert der
+   Default-Selektor stehen und das Bild wurde nie gefunden, während die
+   gespeicherte Config den Eindruck eines wirkungslosen Setups machte. Jetzt
+   werden alle fünf Felder (inkl. `playerDOM`) übernommen.
+5. **Site-Erkennung ersetzte `www.` anywhere (core.js):** `.replace('www.', '')`
+   ohne Anker traf das erste Vorkommen im gesamten Hostnamen: `notwww.example.com`
+   → `notexample.com`. Da der Hostname der Storage-Key für Favoriten-Tags und
+   Custom-Sites ist, landeten die Daten unter einem fremden Key und waren
+   danach nicht mehr auffindbar. Jetzt `/^www\./`.
+6. **Sichtbarkeits-Check `offsetParent` (media.js):** `offsetParent` ist auch für
+   `position:fixed`-Elemente `null`. Eine fixed/modal-artig gelagerte Sidebar
+   wurde dadurch als unsichtbar gewertet, ihre Breite **nicht** abgezogen und das
+   Bild entsprechend zu groß gefittet. Jetzt `getClientRects().length > 0`
+   (leer genau bei `display:none`/Größe 0). Zusätzlich NaN-Guard: `parseFloat('auto')`
+   bei Margen vergiftete `currentWindowWidth` für den Rest der Sitzung.
+7. **Mehrzeilige Favorite-Liste (favorite-tags.js):** `renderList()` splittete mit
+   `split(' ')` — die Liste stammt aber aus einem mehrzeiligen Textarea, Zeilenumbrüche
+   und Tabs wurden zu *einem* Tag mit eingebettetem Whitespace verschmolzen
+   (`mergeTagsIntoList` nutzte schon korrekt `/\s+/`). Vereinheitlicht.
+
+**Aufräumarbeiten:**
+- **Toter Code (title-colors.js):** `lastSeenInputs.clear && lastSeenInputs.clear()` —
+  `WeakMap` hat keine `clear()`-Methode; der Aufruf konnte nie laufen und ist
+  ersatzlos (Einträge verschwinden ohnehin mit den Elementen).
+- **17 sequentielle `await GM.getValue(...)` (settings.js):** Summe aller
+  Storage-Latenzen blockierte den Start von `init()` bei jedem Seitenaufruf.
+  Jetzt ein `Promise.all` über `Object.keys(DEFAULT_SETTINGS)` — langsamste Latenz
+  statt Summe, und die Zuweisungen leiten sich automatisch von `DEFAULT_SETTINGS` ab
+  (kein Auseinanderlaufen mehr).
+
+**Tests:** 83 Unit-Tests (+12): `escapeHtml` (4) und die XSS-Regression am
+Tag-Link (7, inkl. Präzisionsprüfung des Text-Knotens und `&`-Escaping-Reihenfolge).
+12 Smoke-Flows (+3): Custom-Site-Selektoren (mit Board, auf dem die Defaults
+nicht matchen), Video-Volume (NaN/Klemmung) und `position:fixed`-Sidebar-Fit.
+Alle drei neuen Smoke-Flows sind mutationsgeprüft: mit zurückgedrehtem Fix
+schlagen sie fehl.
+
+**Betroffen:** core.js, favorite-tags.js, sites.js, toolbar.js, media.js,
+title-colors.js, settings.js; @version 2.0.10.
+
 ## v2.0.9 – Pair-Dedup auch für die „+“-Links in den Such-Input
 
 **Ziel:** Das reihenfolge-egal-Pair-Matching aus v2.0.8 (Favoriten-Speichern) auch auf die

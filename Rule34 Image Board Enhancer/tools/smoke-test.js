@@ -63,7 +63,12 @@ try {
 // favoriteTags/favoriteTagsUSER sind Komfort-Shorthands. `video: true` baut
 // eine Video-Post-Seite (kein #image, dafür #content video) für die
 // Media-Fit-Flows (v2.0.8).
-function makeEnv({ favoriteTags, favoriteTagsUSER, gm = {}, video = false } = {}) {
+// v2.0.10: `customSelectors: true` modelliert ein Board, auf dem die DEFAULT-
+// Selektoren NICHT matchen (das Bild liegt nur unter '.my-content .my-image',
+// Thumbnails unter '.my-thumb'). Ohne diesen Schalter liefert der Mock das Bild
+// unter '#content #image' UND '.my-content .my-image' – der Test könnte dann
+// nicht unterscheiden, ob die Custom-Config angewandt wurde (Mutationstest!).
+function makeEnv({ favoriteTags, favoriteTagsUSER, gm = {}, video = false, hostname = 'rule34.xxx', customSelectors = false } = {}) {
     const registry = new Map();     // id → Element (via insertAdjacentHTML registriert)
     const gmStore = new Map();
     const elements = [];            // alle erzeugten Elemente
@@ -99,6 +104,10 @@ function makeEnv({ favoriteTags, favoriteTagsUSER, gm = {}, video = false } = {}
             insertAdjacentHTML() { registerHtmlIds(arguments[1]); },
             contains() { return false; },
             getBoundingClientRect() { return { left: 0, top: 0, right: 0, bottom: 0 }; },
+            // v2.0.10: Default = gerendert (1 Rect). Die Sidebar überschreibt das
+            // explizit auf [] (unsichtbar), damit die Fit-Tests unverändert
+            // 1000px Fensterbreite sehen.
+            getClientRects() { return [{ left: 0, top: 0, right: 0, bottom: 0 }]; },
         };
         elements.push(el);
         return el;
@@ -122,14 +131,19 @@ function makeEnv({ favoriteTags, favoriteTagsUSER, gm = {}, video = false } = {}
     const imageEl = video ? null : mkEl('IMG');
     const videoEl = video ? mkEl('VIDEO') : null;
     const toolbarTarget = mkEl('DIV');       // .sidebar > div (nach configureSites)
-    const sidebarEl = mkEl('DIV');           // .sidebar (offsetParent null → unsichtbar)
+    // v2.0.10: Sichtbarkeit wird über getClientRects() geprüft (nicht offsetParent,
+    // das auch bei position:fixed null ist). Default: KEINE Rects = unsichtbar,
+    // damit die Fensterbreite wie bisher nicht um die Sidebar reduziert wird
+    // (die Fit-Tests erwarten 1000px Fensterbreite → 800x800 Fit).
+    const sidebarEl = mkEl('DIV');           // .sidebar (unsichtbar)
+    sidebarEl.getClientRects = () => [];
     const inputEl = mkEl('INPUT');
     inputEl.name = 'tags';
     inputEl.value = '';
 
     const location = {
         href: 'https://rule34.xxx/index.php?page=post&s=view&id=123',
-        hostname: 'rule34.xxx',
+        hostname,
         origin: 'https://rule34.xxx',
         reload() {},
     };
@@ -144,13 +158,25 @@ function makeEnv({ favoriteTags, favoriteTagsUSER, gm = {}, video = false } = {}
         createElement: (tag) => mkEl(tag),
         getElementById,
         querySelector: (sel) => {
+            // v2.0.10: Auf einem Custom-Selector-Board matchen die Defaults NICHT.
             switch (sel) {
-                case '#content #image': return video ? null : imageEl;
-                case '#content video': return video ? videoEl : null;
+                case '#content #image': return customSelectors ? null : (video ? null : imageEl);
+                case '#content video': return customSelectors ? null : (video ? videoEl : null);
                 case '.sidebar > div': return toolbarTarget;
                 case '.sidebar': return sidebarEl;
                 case '#tag-sidebar': return null;
                 case 'input[name="tags"]': return inputEl;
+                case '.thumb': return customSelectors ? null : mkEl('IMG');
+                // v2.0.10: Custom-Site-Selektoren des runCustomSiteSelectorsFlow.
+                // Das Bild existiert NUR unter '.my-content .my-image' – findet
+                // createToolbar() es über den Default '#content #image', ist der
+                // Fix kaputt (die Toolbar entstünde nicht).
+                case '.my-content .my-image': return video ? null : imageEl;
+                case '.my-content video': return video ? videoEl : null;
+                case '.my-toolbar': return toolbarTarget;
+                // Thumbnail-Treffer: nötig, damit createToolbar() die Toolbar
+                // überhaupt anlegt (image || video || thumb).
+                case '.my-thumb': return mkEl('IMG');
                 case '#ibenhancer-favorite-tags > details > summary': return mkEl();
                 case '#ibenhancerUSER-favorite-tags > details > summary': return mkEl();
                 default: return null;
@@ -192,6 +218,9 @@ function makeEnv({ favoriteTags, favoriteTagsUSER, gm = {}, video = false } = {}
         get inputEl() { return inputEl; },
         get imageEl() { return imageEl; },
         get videoEl() { return videoEl; },
+        // v2.0.10: Für den fixed-Sidebar-Flow (Sichtbarkeits-Check).
+        get sidebarEl() { return sidebarEl; },
+        get toolbarTarget() { return toolbarTarget; },
         elements, registry, gmStore, docListeners, winListeners,
     };
 }
@@ -514,6 +543,124 @@ async function runPairInputFlow() {
     });
 }
 
+// ── Custom-Site-Config (v2.0.10): ALLE Selektoren werden angewandt ─────────
+// Regression: der Setup-Prompt fragt containerDOM/imageDOM/thumbnailDOM ab,
+// configureSites() übernahm aber nur toolbarDOM → auf fremden Boards blieben
+// die Defaults stehen und das Bild wurde nie gefunden.
+// WICHTIG: Hostname != rule34.xxx – configureSites() hat für rule34.xxx einen
+// hartkodierten Sonderfall, der VOR der customSites-Prüfung greift und die
+// Config komplett umgehen würde. Genau das prüft dieser Test mit.
+async function runCustomSiteSelectorsFlow() {
+    const cfg = {
+        toolbarDOM: '.my-toolbar',
+        containerDOM: '.my-content',
+        imageDOM: '.my-image',
+        thumbnailDOM: '.my-thumb',
+    };
+    const HOST = 'otherboard.example';
+    const env = makeEnv({
+        gm: { customSites: { [HOST]: cfg } },
+        hostname: HOST,
+        customSelectors: true,
+    });
+    return withEnv(env, async () => {
+        vm.runInThisContext(fs.readFileSync(BUILT, 'utf8'), { filename: BUILT });
+        await new Promise(r => setTimeout(r, 150));
+
+        const problems = [];
+        // Bei gesetzter customSites-Config muss der Delete-Button erscheinen
+        // (der Setup-Button nur, wenn KEINE Config existiert).
+        if (!env.hasId('ibenhancerDeleteConfigButton')) problems.push('Delete-Button fehlt (customSites-Config nicht erkannt)');
+        if (env.hasId('ibenhancerSetupButton')) problems.push('Setup-Button erscheint trotz vorhandener Config');
+        // Und die Toolbar muss unter dem CUSTOM-Selektor sitzen, nicht beim Default.
+        if (!env.registry.has('ibenhancer')) problems.push('Toolbar nicht erzeugt (imageDOM-Default passt nicht zur Custom-Config)');
+        return problems.length ? 'FEHLER: ' + problems.join('; ')
+            : 'OK – Custom-Site-Config: alle Selektoren angewandt (imageDOM/custom statt Default), Delete-Button aktiv';
+    });
+}
+
+// ── Video-Volume (v2.0.10): NaN aus leerem Input darf nicht persistiert ─────
+// Regression: parseFloat('') = NaN → `video.volume = NaN` wirft beim nächsten
+// Laden einen TypeError und bricht init() ab. saveSettings() klemmt jetzt.
+async function runVolumeNaNFlow() {
+    const env = makeEnv({ gm: { videoVolume: 0.5 } });
+    return withEnv(env, async () => {
+        vm.runInThisContext(fs.readFileSync(BUILT, 'utf8'), { filename: BUILT });
+        await waitFor(() => env.hasId('ibenhancerSettingsSave'), 3000, 'Settings-Modal');
+
+        const problems = [];
+        const saveBtn = env.getElementById('ibenhancerSettingsSave');
+        const volInput = env.getElementById('videoVolumeInput');
+        if (!saveBtn || !saveBtn.listeners || !saveBtn.listeners.click) {
+            problems.push('saveSettings-Listener fehlt');
+        } else if (!volInput) {
+            problems.push('videoVolumeInput fehlt');
+        } else {
+            // 1) Leeres Feld → darf NICHT NaN persistieren
+            volInput.value = '';
+            saveBtn.listeners.click();
+            const v1 = env.gmStore.get('videoVolume');
+            if (!Number.isFinite(v1)) problems.push(`Leeres Feld persistiert ${v1} (erwartet: endlicher Wert, Fallback 0.5)`);
+            if (v1 !== 0.5) problems.push(`Leeres Feld: videoVolume=${v1} (erwartet Fallback 0.5)`);
+
+            // 2) Out-of-Range → geklemmt
+            volInput.value = '5';
+            saveBtn.listeners.click();
+            if (env.gmStore.get('videoVolume') !== 1) problems.push(`Wert 5 nicht auf 1 geklemmt: ${env.gmStore.get('videoVolume')}`);
+
+            // 3) Negativ → geklemmt
+            volInput.value = '-3';
+            saveBtn.listeners.click();
+            if (env.gmStore.get('videoVolume') !== 0) problems.push(`Wert -3 nicht auf 0 geklemmt: ${env.gmStore.get('videoVolume')}`);
+
+            // 4) Gültiger Wert bleibt unangetastet
+            volInput.value = '0.25';
+            saveBtn.listeners.click();
+            if (env.gmStore.get('videoVolume') !== 0.25) problems.push(`Gültiger Wert verändert: ${env.gmStore.get('videoVolume')}`);
+        }
+        return problems.length ? 'FEHLER: ' + problems.join('; ')
+            : 'OK – videoVolume: NaN abgefangen, Out-of-Range geklemmt, gültige Werte unverändert';
+    });
+}
+
+// ── Sidebar-Sichtbarkeit (v2.0.10): position:fixed wird korrekt erkannt ────
+// Regression: offsetParent ist auch für position:fixed-Elemente null, eine
+// fixed Sidebar wurde als unsichtbar gewertet und ihre Breite NICHT abgezogen
+// → Bild zu groß gefittet. getClientRects() ist der korrekte Check.
+async function runFixedSidebarFitFlow() {
+    // Fenster 1000x800, Sidebar 200px breit + 0px Margen.
+    // Erwartung: 1000 - 200 - 20 = 780 nutzbare Breite → Aspect 780/800 = 0.975.
+    // Bild 1000x1000 (Aspect 1) → windowAspect < contentAspect → Else-Zweig:
+    // Breite begrenzt → { width: 780, height: 780 }.
+    const env = makeEnv({ gm: { resizeImageToFit: true, autoScrollToContent: false } });
+    env.document.documentElement.clientWidth = 1000;
+    env.document.documentElement.clientHeight = 800;
+    env.imageEl.naturalWidth = 1000;
+    env.imageEl.naturalHeight = 1000;
+    // position:fixed simulieren: offsetParent === null, aber GERENDERT
+    // (getClientRects() liefert Rects). Das ist genau der Fall, den der
+    // offsetParent-Check fälschlich als "unsichtbar" wertete.
+    env.sidebarEl.offsetParent = null;
+    env.sidebarEl.offsetWidth = 200;
+    env.sidebarEl.getClientRects = () => [{ left: 0, top: 0, right: 200, bottom: 800 }];
+
+    return withEnv(env, async () => {
+        vm.runInThisContext(fs.readFileSync(BUILT, 'utf8'), { filename: BUILT });
+        await waitFor(() => env.hasId('ibenhancer'), 3000, 'Toolbar');
+        // getContentProps + fitContent über den Tastatur-Shortcut auslösen.
+        env.document.activeElement = null;
+        env.docListeners.keyup({ code: 'BracketLeft' });
+        await waitFor(() => env.imageEl.width !== 0, 2000, 'Fit mit fixed Sidebar');
+
+        const problems = [];
+        if (env.imageEl.width !== 780) {
+            problems.push(`fixed-Sidebar nicht abgezogen: width=${env.imageEl.width} (erwartet 780 = 1000-200-20)`);
+        }
+        return problems.length ? 'FEHLER: ' + problems.join('; ')
+            : 'OK – position:fixed-Sidebar wird als sichtbar erkannt und in der Breite abgezogen (780x780)';
+    });
+}
+
 // ── Main ─────────────────────────────────────────────────────────────────────
 (async () => {
     const results = {};
@@ -545,6 +692,9 @@ async function runPairInputFlow() {
         ['Media-Fit (v2.0.8)', runMediaFitFlow],
         ['Pair-Dedup (v2.0.8)', runPairDedupFlow],
         ['Pair-Input (v2.0.9)', runPairInputFlow],
+        ['Custom-Site-Selektoren (v2.0.10)', runCustomSiteSelectorsFlow],
+        ['Video-Volume (v2.0.10)', runVolumeNaNFlow],
+        ['Fixed-Sidebar (v2.0.10)', runFixedSidebarFitFlow],
     ];
     let allFlowsOk = true;
     for (const [name, fn] of flows) {

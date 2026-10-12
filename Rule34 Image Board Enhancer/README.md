@@ -14,8 +14,8 @@ npm install          # einmalig – holt esbuild + ESLint (Dev-Dependencies)
 npm run build              # überschreibt Rule34 Image Board Enhancer.js und erhöht danach
                            # automatisch die letzte Versionskomponente (2.0.5 → 2.0.6 → …)
 npm run build -- --no-bump # baut, ohne die Version zu erhöhen (lokales Testen)
-npm run test:parser        # Unit-Tests für die pure Helfer (36 Fälle, ohne DOM/GM)
-npm run test:smoke   # Mock-Browser-Test: Bundle vs. Git-Stand + UI-Flow
+npm run test:parser        # Unit-Tests für die pure Helfer (83 Fälle, ohne DOM/GM)
+npm run test:smoke   # Mock-Browser-Test: Bundle vs. Git-Stand + UI-Flow (12 Flows)
 npm run test:imports # prüft, ob alle Modul-Imports vollständig sind
 npm run lint         # ESLint – eslint:recommended + eqeqeq
 ```
