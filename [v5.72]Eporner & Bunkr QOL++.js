@@ -2,7 +2,7 @@
 // @name         Eporner & Bunkr QOL++
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      5.71
+// @version      5.72
 // @description  Enhances Eporner and Bunkr with auto-unmute, UI fixes, auto-show related, favicon changing, fullscreen exit scrolling, filtering of low-res/VR content, and improved watch later buttons.
 // @include      *://*.eporner.com/*
 // @include      *://bunkr.*/*
@@ -49,6 +49,11 @@
 		BUNKR_SCROLL_OFFSET: 77,
 
 		BLOCKED_EXTENSIONS: ['.00', '.part', '.f4v', '.gif'],
+		BLOCKED_PATTERNS: [
+			/\.part\d+\.(rar|zip|7z|tar|gz|rev)$/i,  // *.part1.rar, *.part02.zip, ...
+			/\.r\d{2,3}$/i,                          // altes RAR-Volume: *.r00, *.r01 …
+			/\.z\d{2,3}$/i                           // Split-ZIP: *.z01, *.z02 …
+		],
 
 		// Profil, dessen Upload-Eintraege komplett verschwinden sollen
 		HIDE_PROFILE_ENTRIES: { 'TrunkSSJ': '.streameventsday' },
@@ -1085,7 +1090,8 @@
 				];
 				return candidates.some(raw => {
 					const name = filenameFrom(raw).toLowerCase();
-					return CONFIG.BLOCKED_EXTENSIONS.some(ext => name.endsWith(ext));
+					if (CONFIG.BLOCKED_EXTENSIONS.some(ext => name.endsWith(ext))) return true;
+					return (CONFIG.BLOCKED_PATTERNS || []).some(re => re.test(name));
 				});
 			};
 
@@ -1170,6 +1176,28 @@
 })();
 
 /*
+  5.71 -> 5.72
+  - Feature: Blockierte Endungen um Split-/Volume-Archive erweitert. Bisher
+    matchte endsWith('.part') nur Dateinamen, die exakt auf ".part" enden -
+    *.part1.rar, *.part2.zip etc. liefen durch, weil deren letzte Endung
+    ".rar"/".zip" ist.
+  - Aenderung (1/2): Neue Config-Option BLOCKED_PATTERNS als Liste von
+    RegExp-Patterns. Vorbefuellt mit:
+    /\.part\d+\.(rar|zip|7z|tar|gz|rev)$/i   (*.part1.rar, *.part02.zip, ...)
+    /\.r\d{2,3}$/i                           (altes RAR-Volume: *.r00, *.r01 ...)
+    /\.z\d{2,3}$/i                           (Split-ZIP: *.z01, *.z02 ...)
+  - Aenderung (2/2): isBlocked() prueft jetzt zweistufig - erst wie bisher
+    ueber BLOCKED_EXTENSIONS (endsWith), danach zusaetzlich ueber
+    BLOCKED_PATTERNS (regex.test). Fallback "|| []", falls die Option in
+    einer aelteren Config noch fehlt.
+  - Unveraendert: filenameFrom(), Kandidaten-Reihenfolge (title/data-name,
+    href, img-src), debounce/MutationObserver-Logik und die Selektoren fuer
+    /a/ (grid-images) bzw. related-files-grid.
+  - Hinweis: Reine Endungspruefung kann das letzte Volume eines RAR-Splits
+    (nur ".rar", ohne ".partN") nicht erkennen; das wird weiterhin nur
+    ueber die .partN-Geschwister erfasst.
+  - Versionsheader auf 5.72 angehoben.
+
   5.7 -> 5.71
   - BUG: Auf /best-playlists/ (und allen anderen Seiten mit Playlist-Kacheln)
     verschwanden die Playlists. Ursache: Playlist-Kacheln haben die Klasse
