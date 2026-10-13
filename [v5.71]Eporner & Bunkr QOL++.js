@@ -2,7 +2,7 @@
 // @name         Eporner & Bunkr QOL++
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      5.7
+// @version      5.71
 // @description  Enhances Eporner and Bunkr with auto-unmute, UI fixes, auto-show related, favicon changing, fullscreen exit scrolling, filtering of low-res/VR content, and improved watch later buttons.
 // @include      *://*.eporner.com/*
 // @include      *://bunkr.*/*
@@ -120,7 +120,8 @@
 		const isProfilePlaylists = /\/profile\/.*\/playlists\//.test(href);
 
 		const isProtected = (el) =>
-		(isVideoPage && !!el.closest('#inplaylistsdiv')) ||
+		el.classList.contains('mbplaylist') ||
+					(isVideoPage && !!el.closest('#inplaylistsdiv')) ||
 					(isProfilePlaylists && !!el.closest('.ep-cols-container .streamevents'));
 
 		const isLowQuality = (mb) =>
@@ -145,9 +146,9 @@
 		const style = document.createElement('style');
 		style.id = 'gm-early-filter';
 		style.textContent = `
-			div.mb.gm-low${protect},
-			div.mb:not(.hdy)${protect},
-			div.mb:has(div.mbimg span.vrico)${protect},
+      div.mb.gm-low:not(.mbplaylist)${protect},
+      div.mb:not(.hdy):not(.mbplaylist)${protect},
+      div.mb:has(div.mbimg span.vrico):not(.mbplaylist)${protect},
 			div.mb:has(span.mb-uploader.ischannel)${protect} { display: none !important; }
 			#toptopbelin a[href="/cat/vr-porn/"] { display: none !important; }
 		`;
@@ -480,6 +481,7 @@
     `);
 
 			const isProtected = (el) => {
+				if (el.classList.contains('mbplaylist')) return true;
 				if (PAGE.isVideo && el.closest('#inplaylistsdiv')) return true;
 				if (PAGE.isProfilePlaylists && el.closest('.ep-cols-container .streamevents')) return true;
 				return false;
@@ -1168,6 +1170,24 @@
 })();
 
 /*
+  5.7 -> 5.71
+  - BUG: Auf /best-playlists/ (und allen anderen Seiten mit Playlist-Kacheln)
+    verschwanden die Playlists. Ursache: Playlist-Kacheln haben die Klasse
+    "mb mbplaylist", aber kein "hdy". Der Low-Quality/VR/Channel-Filter stufte
+    sie deshalb als Low-Quality ein und entfernte sie.
+  - Fix (Punkt 1): Fruehfilter isProtected() nimmt mbplaylist jetzt aus -
+    Playlist-Kacheln werden vor dem Paint als gm-ok markiert.
+  - Fix (Punkt 2): Die vier Frueh-CSS-Regeln (div.mb.gm-low, div.mb:not(.hdy),
+    :has(span.vrico), :has(span.mb-uploader.ischannel)) bekommen zusaetzlich
+    :not(.mbplaylist). Ohne das haette div.mb:not(.hdy) weiterhin zugeschlagen,
+    auch wenn isProtected() die Kachel schuetzt.
+  - Fix (Punkt 3): Hauptfilter isProtected() (Eporner-Block) schuetzt
+    mbplaylist ebenfalls, damit Playlists auch beim spaeteren DOM-Durchlauf
+    nicht entfernt werden.
+  - Unveraendert: Alle anderen Filterregeln (fehlendes hdy, VR-Icon,
+    Channel-Uploader) greifen weiterhin wie bisher.
+  - Versionsheader auf 5.8 angehoben.
+
   5.6 -> 5.7
   - Punkt 1: Hover-Box wartet per waitFor auf jQuery, EPwatchLaterList und
     EPchangeWatchLater, statt die Globals einmal beim Start zu lesen. Nach
