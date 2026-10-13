@@ -2,9 +2,9 @@
 // @name         Eporner & Bunkr QOL++
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      5.6
+// @version      5.7
 // @description  Enhances Eporner and Bunkr with auto-unmute, UI fixes, auto-show related, favicon changing, fullscreen exit scrolling, filtering of low-res/VR content, and improved watch later buttons.
-// @include        *://*.eporner.com/*
+// @include      *://*.eporner.com/*
 // @include      *://bunkr.*/*
 // @include      *://balbums.*/*
 // @run-at       document-start
@@ -41,11 +41,13 @@
 		UNMUTE_RETRY_MS: 300,
 		UNMUTE_VOLUME: 0.5,        // ersetzt die kaputte currentVolume-Variable
 
+		// Wie lange auf ajax3.js (jQuery, EPwatchLaterList, ...) gewartet wird
+		PAGE_LIBS_TIMEOUT_MS: 15000,
+
 		// Abstand beim Scrollen zurueck zum Player (Header-/Ad-Hoehe)
 		EPORNER_SCROLL_OFFSET: 40,
 		BUNKR_SCROLL_OFFSET: 77,
 
-		// Blocked_EXTENSIONS: ['.rar', '.zip', '.7z', '.00', '.part', '.f4v', '.gif'],
 		BLOCKED_EXTENSIONS: ['.00', '.part', '.f4v', '.gif'],
 
 		// Profil, dessen Upload-Eintraege komplett verschwinden sollen
@@ -55,12 +57,12 @@
 		// on/off = Button-Text im Zustand "drin" bzw. "nicht drin".
 		// Reihenfolge = Reihenfolge der Buttons auf der Seite.
 		WATCH_LATER_LISTS: [
-			{ id: 'stl-fav',               on: '💛 In Favorites',    off: '🔝 Add to Favorites' },
-			{ id: 'stl-wl',                on: '💾 In Watch-Later',  off: '➕ Add to Watch-Later' },
-			{ id: 'stl-pl-1848755499',     on: '📥 In Downloaded',   off: '✅ Add to Downloaded' },
-			{ id: 'stl-pl-1850259227',     on: '💯 In pf',           off: '⚠️ Add to pf' },
-			{ id: 'stl-pl-1851218539',     on: '👀 In Web',          off: '🔥 Add to Web' },
-			{ id: 'stl-pl-1850564436',     on: '🈯 In JAV',          off: '🟦 Add to JAV' }
+			{ id: 'stl-fav',           on: '💛 In Favorites',   off: '🔝 Add to Favorites' },
+			{ id: 'stl-wl',            on: '💾 In Watch-Later', off: '➕ Add to Watch-Later' },
+			{ id: 'stl-pl-1848755499', on: '📥 In Downloaded',  off: '✅ Add to Downloaded' },
+			{ id: 'stl-pl-1850259227', on: '💯 In pf',          off: '⚠️ Add to pf' },
+			{ id: 'stl-pl-1851218539', on: '👀 In Web',         off: '🔥 Add to Web' },
+			{ id: 'stl-pl-1850564436', on: '🈯 In JAV',         off: '🟦 Add to JAV' }
 		],
 
 		FAVICON_MAP: [
@@ -73,7 +75,7 @@
 	};
 
 	// =============================================================================
-	// PERSISTENTE SETTINGS (die GM_*-Grants wurden deklariert, aber nie benutzt)
+	// PERSISTENTE SETTINGS
 	// =============================================================================
 	const STATE_KEY = 'epbunkr-state-v1';
 	const store = {
@@ -111,6 +113,7 @@
 	// Loesung: Jeder div.mb ist unsichtbar, bis ein Frueh-Observer ihn in einer
 	// Mikrotask (also vor dem naechsten Paint) klassifiziert. Geprueft wird mit
 	// denselben Regeln wie im Hauptfilter, geschuetzte Bereiche bleiben sichtbar.
+	// (Blitzer ist vorerst zurueckgestellt.)
 	if (isOn('lowQualityFilter') && /(^|\.)eporner\.com$/.test(location.hostname)) {
 		const href = location.href;
 		const isVideoPage = href.includes('/video-');
@@ -133,8 +136,7 @@
 		(document.head || document.documentElement).appendChild(pendingStyle);
 		setTimeout(() => pendingStyle.remove(), 3000);
 
-		// Zusaetzliche CSS-Regeln als Sicherheitsnetz (z. B. VR-Span oder Channel-Tag
-		// kommen erst nach dem Thumb ins DOM; :has() greift dann trotzdem).
+		// Zusaetzliche CSS-Regeln als Sicherheitsnetz.
 		const protect = [
 			isVideoPage ? ':not(#inplaylistsdiv *)' : '',
 			isProfilePlaylists ? ':not(.ep-cols-container .streamevents *)' : ''
@@ -162,14 +164,11 @@
 
 		const scan = (node) => {
 			if (node.nodeType !== 1) return;
-			// Kind-Knoten (z. B. nachtraeglich eingefuegter VR-Span) -> zum Thumb hochgehen.
 			const mb = node.closest('div.mb');
 			if (mb) classify(mb);
 			node.querySelectorAll?.('div.mb').forEach(classify);
 		};
 
-		// Laeuft bei document-start: sieht auch den Parser-Aufbau und jeden neu
-		// eingefuegten Thumb, bevor der Browser zeichnet.
 		new MutationObserver((mutations) => {
 			for (const m of mutations) {
 				if (m.type === 'attributes') scan(m.target);
@@ -188,12 +187,10 @@
 		// =============================================================================
 		const debounce = (fn, delay = CONFIG.DEBOUNCE_DELAY) => {
 			let timer;
-			const wrapped = (...args) => {
+			return (...args) => {
 				clearTimeout(timer);
 				timer = setTimeout(() => fn(...args), delay);
 			};
-			wrapped.cancel = () => clearTimeout(timer);
-			return wrapped;
 		};
 
 		/**
@@ -208,12 +205,12 @@
 			(document.head || document.documentElement).appendChild(style);
 		};
 
-		/** Pollt, bis predicate(el) true liefert. Gibt eine cancel()-Funktion zurueck. */
+		/** Pollt, bis predicate() truthy liefert oder der Timeout greift. */
 		const waitFor = (predicate, { timeout = 5000, interval = 100 } = {}) => {
 			let tries = Math.ceil(timeout / interval);
 			const id = setInterval(() => {
-				const el = predicate();
-				if (el || --tries <= 0) clearInterval(id);
+				const ok = predicate();
+				if (ok || --tries <= 0) clearInterval(id);
 			}, interval);
 			return () => clearInterval(id);
 		};
@@ -225,15 +222,45 @@
 		const collectRoots = (addedNodes) =>
 		Array.from(addedNodes || []).filter(isQueryable);
 
-		const HREF = location.href;
+		// =============================================================================
+		// GEMEINSAMER MUTATION-OBSERVER (Dispatcher)
+		// =============================================================================
+		// Statt pro Feature einen eigenen Observer auf <body> zu haengen, gibt es genau
+		// einen. Handler melden sich mit onMutations() an und bekommen dieselben
+		// Mutationen. Die Funktion liefert eine Abmeldefunktion zurueck.
+		const mutationHandlers = new Set();
+		const onMutations = (fn) => {
+			mutationHandlers.add(fn);
+			return () => mutationHandlers.delete(fn);
+		};
+		new MutationObserver((mutations) => {
+			// Kopie, weil Handler sich waehrend des Durchlaufs abmelden koennen.
+			for (const fn of [...mutationHandlers]) {
+				try { fn(mutations); } catch (err) { console.error('[EP/Bunkr QOL] Handler-Fehler:', err); }
+			}
+		}).observe(document.body, { childList: true, subtree: true });
+
+		// =============================================================================
+		// SEITENERKENNUNG (ueber URL-Objekt, nicht includes() auf der Roh-URL)
+		// =============================================================================
+		// Hinweis: Wird einmal pro Seitenaufruf berechnet. Eporner laedt Videos
+		// komplett neu, daher reicht das.
+		const pageUrl = new URL(location.href);
+		const PAGE = {
+			host: pageUrl.hostname,
+			path: pageUrl.pathname,
+			isEporner: /(^|\.)eporner\.com$/.test(pageUrl.hostname),
+			isBunkr: pageUrl.hostname.includes('bunkr.')
+		};
+		PAGE.isVideo = PAGE.isEporner && PAGE.path.startsWith('/video-');
+		PAGE.isHdPorn = PAGE.isEporner && PAGE.path.startsWith('/hd-porn');
+		PAGE.isProfilePlaylists = PAGE.isEporner && /^\/profile\/[^/]+\/playlists\//.test(PAGE.path);
+		PAGE.isBunkrFilePage = PAGE.isBunkr && (PAGE.path.startsWith('/a/') || PAGE.path.startsWith('/f/'));
 
 		// =============================================================================
 		// EPORNER: AUTO-PLAY & VIDEOJS
 		// =============================================================================
-		const isEpornerVideoPage = (HREF.includes('eporner.com/video') && !HREF.includes('eporner.com/profile/'))
-		|| HREF.includes('eporner.com/hd-porn');
-
-		if (isOn('autoUnmute') && isEpornerVideoPage) {
+		if (isOn('autoUnmute') && (PAGE.isVideo || PAGE.isHdPorn)) {
 			const getPlayer = () => {
 				const vjs = unsafeWindow.videojs;
 				if (typeof vjs !== 'function') return null;
@@ -245,12 +272,7 @@
 			};
 
 			// EIN Zustand pro Player, damit startPlayback() exakt einmal laeuft.
-			// Ohne diese Sperre rief der MutationObserver bei praktisch jeder
-			// Seitenmutation (Werbung, Kommentare, verwandte Videos) startPlayback()
-			// erneut auf: muted(true) + play() wurden dauernd wiederholt. Symptome:
-			// "Video bleibt stumm" (unmutePlayer war danach ein No-op) und "Klick auf
-			// Pause startet es wieder und mutet wieder".
-			// Achtung: ein videojs-Player ist KEIN DOM-Element -> kein dataset.
+			// Ein videojs-Player ist KEIN DOM-Element -> kein dataset, daher WeakSet.
 			const handled = new WeakSet();
 			const unmuted = new WeakSet();
 
@@ -268,10 +290,6 @@
 			};
 
 			// Setzt Lautstaerke + unmute, idempotent (playing kann mehrfach feuern).
-			// Raeumt die Interaktions-Listener in JEDEM Zweig auf: bei einem zweiten
-			// 'playing' kehrt die Funktion sofort zurueck - bliebe clearInteraction
-			// danach aus, wuerde der naechste Klick weiterhin als Startsignal
-			// missverstanden und das Video mit muted(true)+play() zurueckholen.
 			const unmutePlayer = (player) => {
 				if (!player) return;
 				clearInteractionListeners();
@@ -283,9 +301,7 @@
 
 			const startPlayback = (player) => {
 				if (!player) return false;
-				// Laeuft dieser Player bereits? Dann NICHTS mehr anfassen - insbesondere
-				// kein muted(true) und kein play(), sonst hebt jeder spaetere Observer-
-				// oder Interaktions-Trigger den Zustand des Nutzers wieder auf.
+				// Laeuft dieser Player bereits? Dann NICHTS mehr anfassen.
 				if (handled.has(player)) return true;
 				handled.add(player);
 
@@ -305,13 +321,10 @@
 				return true;
 			};
 
-			// Reagiert auf eine echte Nutzeraktion. Kein muted(true) hier: bei einer
-			// Nutzergeste ist play() auch mit Ton erlaubt, und ein erneutes Stumm-
-			// schalten war genau das, was einen Pause-Klick unmoeglich gemacht hat.
+			// Reagiert auf eine echte Nutzeraktion. Kein muted(true) hier.
 			function onUserInteraction() {
 				clearInteractionListeners();
 				const player = getPlayer();
-				// Laufen die Player schon mit Ton? Dann gehoert der Klick dem Nutzer.
 				if (!player || unmuted.has(player)) return;
 				const playPromise = player.play();
 				if (playPromise && typeof playPromise.then === 'function') {
@@ -330,17 +343,23 @@
 				}
 			}, CONFIG.UNMUTE_RETRY_MS);
 
-			// Auf SPA-Navigation achten: neuer Player, gleiche Seite.
-			new MutationObserver(debounce(() => {
+			// Beobachtung nur, bis der Player gestartet ist. Danach meldet sich der
+			// Handler ab und laeuft nicht mehr bei jeder Seitenmutation.
+			let unsubscribeUnmute = null;
+			const checkPlayer = debounce(() => {
 				if (!document.getElementById('EPvideo')) return;
-				startPlayback(getPlayer());
-			}, CONFIG.OBSERVER_DELAY)).observe(document.body, { childList: true, subtree: true });
+				if (startPlayback(getPlayer()) && unsubscribeUnmute) {
+					unsubscribeUnmute();
+					unsubscribeUnmute = null;
+				}
+			}, CONFIG.OBSERVER_DELAY);
+			unsubscribeUnmute = onMutations(() => checkPlayer());
 		}
 
 		// =============================================================================
 		// EPORNER: RELATED VIDEOS ANZEIGEN
 		// =============================================================================
-		if (isOn('showAllRelated') && HREF.includes('eporner.com/video')) {
+		if (isOn('showAllRelated') && PAGE.isVideo) {
 			const showAllRelated = () => {
 				const relatedDiv = document.getElementById('relateddiv');
 				if (relatedDiv) relatedDiv.classList.add('relatedshowall');
@@ -361,7 +380,6 @@
 		const createFullscreenScrollHandler = (selector, offset) => {
 			let userScrolled = false;
 			const markScrolled = () => { userScrolled = true; };
-			// Sobald der Nutzer selbst scrollt, darf der Auto-Scroll nicht mehr dazwischenfunken.
 			window.addEventListener('wheel', markScrolled, { passive: true, once: true });
 			window.addEventListener('touchmove', markScrolled, { passive: true, once: true });
 			window.addEventListener('keydown', markScrolled, { once: true });
@@ -379,10 +397,7 @@
 				window.scrollTo({ top: scrollY, behavior: 'smooth' });
 			};
 
-			// NUR noch beim Verlassen von Fullscreen zurueckscrollen - das war das
-			// gewuenschte Verhalten. Der frueher hier haengende MutationObserver feuerte
-			// bei JEDER DOM-Aenderung (Thumbnails/Werbung beim Scrollen) und riss die
-			// Seite staendig zum Player zurueck.
+			// NUR beim Verlassen von Fullscreen zurueckscrollen.
 			document.addEventListener('fullscreenchange', () => {
 				if (!document.fullscreenElement) {
 					setTimeout(() => scrollToTarget(true), 50);
@@ -392,12 +407,10 @@
 			// Erster Layout-Aufbau: nur solange der Nutzer noch nicht selbst gescrollt hat.
 			setTimeout(() => scrollToTarget(), 100);
 			setTimeout(() => scrollToTarget(), 800);
-
-			// KEIN MutationObserver mehr.
 		};
 
-		if (HREF.includes('eporner.com/video')) createFullscreenScrollHandler('video', CONFIG.EPORNER_SCROLL_OFFSET);
-		if (HREF.includes('bunkr.')) createFullscreenScrollHandler('video, img.relative.z-20', CONFIG.BUNKR_SCROLL_OFFSET);
+		if (PAGE.isVideo) createFullscreenScrollHandler('video', CONFIG.EPORNER_SCROLL_OFFSET);
+		if (PAGE.isBunkr) createFullscreenScrollHandler('video, img.relative.z-20', CONFIG.BUNKR_SCROLL_OFFSET);
 
 		// =============================================================================
 		// FAVICON
@@ -407,8 +420,6 @@
 
 		/**
 	 * Setzt das Favicon, indem es das href des vorhandenen <link> ueberschreibt.
-	 * Vorher: alle Icon-Links entfernen und neu anlegen -> Flackern, erneuter
-	 * Request und apple-touch-icon (iOS) wurde mitgeloescht.
 	 */
 		const setFavicon = (iconDataUri) => {
 			const links = Array.from(document.querySelectorAll('link[rel~="icon"]'));
@@ -428,24 +439,25 @@
 			(document.head || document.documentElement).appendChild(link);
 		};
 
-		if (HREF.includes('eporner.com') || bunkerRegex.test(HREF) || balbumsRegex.test(HREF)) {
+		const pageUrlForFavicon = location.href;
+		if (PAGE.isEporner || bunkerRegex.test(pageUrlForFavicon) || balbumsRegex.test(pageUrlForFavicon)) {
 			const matchedIcon = CONFIG.FAVICON_MAP.find(entry =>
-																									(entry.match && HREF === entry.match) ||
-																									(entry.include && HREF.includes(entry.include))
+																									(entry.match && pageUrlForFavicon === entry.match) ||
+																									(entry.include && pageUrlForFavicon.includes(entry.include))
 																								 );
 
 			if (matchedIcon) {
 				let applying = false;
 				const apply = () => {
-					if (applying) return;          // nicht in die eigene Mutation laufen
+					if (applying) return;
 					applying = true;
 					setFavicon(matchedIcon.icon);
 					applying = false;
 				};
 				apply();
 
-				// balbums/setzt das Favicon spaeter selbst -> beobachten und erneut setzen.
-				if (balbumsRegex.test(HREF)) {
+				// balbums setzt das Favicon spaeter selbst -> beobachten und erneut setzen.
+				if (balbumsRegex.test(pageUrlForFavicon)) {
 					new MutationObserver(() => {
 						const current = document.querySelector('link[data-gm-favicon]');
 						if (!current || current.getAttribute('href') !== matchedIcon.icon) apply();
@@ -462,28 +474,19 @@
 		// =============================================================================
 		// FILTER: LOW-QUALITY & VR (Eporner) & VR -> HD BTN (Hauptseite)
 		// =============================================================================
-		if (isOn('lowQualityFilter') && HREF.includes('eporner.com')) {
-			// 1. CSS EINMALIG global -> verhindert das Flackern des VR-Links vor dem JS.
+		if (isOn('lowQualityFilter') && PAGE.isEporner) {
 			addStyle('custom-eporner-style', `
       #toptopbelin a[href="/cat/vr-porn/"] { display: none !important; }
     `);
 
-			const isVideoPage = HREF.includes('/video-');
-			// Regex prueft auf /profile/IRGENDWAS/playlists/
-			const isProfilePlaylistsPage = /\/profile\/.*\/playlists\//.test(HREF);
-
 			const isProtected = (el) => {
-				// 1. Schutz fuer Playlisten auf einer Video-Seite
-				if (isVideoPage && el.closest('#inplaylistsdiv')) return true;
-				// 2. Schutz fuer Playlisten auf der Profil-Seite
-				if (isProfilePlaylistsPage && el.closest('.ep-cols-container .streamevents')) return true;
+				if (PAGE.isVideo && el.closest('#inplaylistsdiv')) return true;
+				if (PAGE.isProfilePlaylists && el.closest('.ep-cols-container .streamevents')) return true;
 				return false;
 			};
 
 			/**
-     * Baut neben dem (versteckten) VR-Link einen echten HD-Link ein, statt den
-     * href umzuschreiben. Vorher: Link bekam 'hd-ready' + sichtbar - wenn Eporner
-     * die Navigation neu rendert, war der Zustand wieder weg.
+     * Baut neben dem (versteckten) VR-Link einen echten HD-Link ein.
      */
 			const fixVrNavLink = () => {
 				const vrLink = document.querySelector('#toptopbelin a[href="/cat/vr-porn/"]');
@@ -499,9 +502,9 @@
 			};
 
 			const isLowQuality = (mb) => {
-				if (!mb.classList.contains('hdy')) return true;                       // kein HD-Badge
-				if (mb.querySelector('div.mbimg span.vrico')) return true;            // VR
-				if (mb.querySelector('span.mb-uploader.ischannel')) return true;       // Channel-Upload
+				if (!mb.classList.contains('hdy')) return true;
+				if (mb.querySelector('div.mbimg span.vrico')) return true;
+				if (mb.querySelector('span.mb-uploader.ischannel')) return true;
 				return false;
 			};
 
@@ -523,9 +526,7 @@
 				root.querySelectorAll('div.streameventsday.showAll').forEach(container => {
 					if (container.dataset.gmChecked === '1') return;
 					container.dataset.gmChecked = '1';
-					// Auf der Profil-Playlist-Seite nicht loeschen: geschuetzte Playlisten
-					// haben kein '.hdy' und der Container waere sonst faelschlich "leer".
-					if (isProfilePlaylistsPage && container.closest('.ep-cols-container')) return;
+					if (PAGE.isProfilePlaylists && container.closest('.ep-cols-container')) return;
 					if (!container.querySelector('div.mb.hdy')) container.remove();
 				});
 			};
@@ -533,27 +534,25 @@
 			// Kompletter Durchlauf beim Laden.
 			processRoot(document);
 
-			// Danach inkrementell nur die tatsaechlich neu eingefuegten Knoten, gebuendelt
-			// ueber einen Debounce (Scrollen laedt Dutzende Thumbnails nach).
+			// Danach inkrementell nur die neu eingefuegten Knoten, gebuendelt ueber Debounce.
 			let pendingRoots = [];
-
 			const flush = debounce(() => {
 				const roots = pendingRoots;
 				pendingRoots = [];
 				roots.forEach(processRoot);
 			}, CONFIG.FILTER_DEBOUNCE_DELAY);
 
-			new MutationObserver((mutations) => {
+			onMutations((mutations) => {
 				for (const m of mutations) pendingRoots.push(...collectRoots(m.addedNodes));
 				if (pendingRoots.length === 0) return;
 				flush();
-			}).observe(document.body, { childList: true, subtree: true });
+			});
 		}
 
 		// =============================================================================
 		// WATCH LATER BUTTONS (Eporner Video-Seite)
 		// =============================================================================
-		if (isOn('watchLaterButtons') && (HREF.includes('eporner.com/video-') || HREF.includes('eporner.com/hd-porn'))) {
+		if (isOn('watchLaterButtons') && (PAGE.isVideo || PAGE.isHdPorn)) {
 			const LISTS = CONFIG.WATCH_LATER_LISTS;
 			const listById = (id) => LISTS.find(l => l.id === id);
 
@@ -578,14 +577,8 @@
 				// ------------------------------------------------------------------------
 				// Modal-Handling
 				//
-				// Eporner hat das "Save to..."-Modal ausgetauscht: Die alten Klassen
-				// (#simplemodal-overlay / .simplemodal-container) gibt es nicht mehr,
-				// deshalb griff das display:none aus dem CSS nicht mehr und das Modal,
-				// das wir zum Befuellen einmal anklicken, blieb einfach offen.
-				//
-				// Neue Strategie:
-				//   1. Modal nur anklicken, wenn die Checkboxen nicht schon im DOM liegen
-				//      (das neue Modal ist evtl. dauerhaft gerendert -> gar kein Klick).
+				// Eporner hat das "Save to..."-Modal ausgetauscht. Strategie:
+				//   1. Modal nur anklicken, wenn die Checkboxen nicht schon im DOM liegen.
 				//   2. Nach dem Bauen der Buttons das Modal ueber den eigenen X-Button
 				//      bzw. Escape schliessen lassen.
 				//   3. Klappt das nicht: Modal generisch finden und per Inline-Style
@@ -606,8 +599,6 @@
 					const anchor = document.querySelector('#stl-wl, #stl-fav, input[id^="stl-pl-"]');
 					if (!anchor) return null;
 
-					// Panel: naechster Vorfahre mit modal/popup/dialog im Namen,
-					// sonst naechster positionierter Vorfahre.
 					let panel = anchor.closest('[class*="modal" i], [class*="popup" i], [class*="dialog" i]');
 					if (!panel) {
 						let el = anchor.parentElement;
@@ -619,9 +610,6 @@
 					}
 					if (!panel) return null;
 
-					// Overlay: aeusserster fixierter Vollbild-Vorfahre (Backdrop). Aufsteigen
-					// stoppen, wenn der Kandidat echten Seitencode enthaelt (dann ist es
-					// kein Modal-Overlay mehr, sondern ein Seiten-Wrapper).
 					let overlay = panel;
 					let p = panel.parentElement;
 					while (p && p !== document.body) {
@@ -633,7 +621,6 @@
 						p = p.parentElement;
 					}
 
-					// Manche Modals legen die Abdunklung als eigenes Element NEBEN das Panel.
 					const extras = [];
 					for (const sib of overlay.parentElement?.children || []) {
 						if (sib === overlay || overlay.contains(sib) || sib.contains(overlay)) continue;
@@ -652,11 +639,10 @@
 					);
 					for (const btn of candidates) {
 						const r = btn.getBoundingClientRect();
-						if (r.width > 64 || r.height > 64) continue; // nur kleine X-Elemente
+						if (r.width > 64 || r.height > 64) continue;
 						btn.click();
 						return true;
 					}
-					// X als Text-Zeichen (✕, ×, ...) als Rueckfallebene
 					for (const el of panel.querySelectorAll('button, span, i, div')) {
 						if (el.childElementCount) continue;
 						const t = (el.textContent || '').trim();
@@ -675,7 +661,6 @@
 				};
 
 				const legacyHideSaveModal = () => {
-					// Fallback fuer das alte simplemodal (falls Eporner zurueckwechselt).
 					const oldContainer = document.querySelector('.simplemodal-container');
 					if (oldContainer) {
 						oldContainer.style.setProperty('display', 'none', 'important');
@@ -685,18 +670,14 @@
 					}
 
 					const modal = findSaveModal();
-					if (!modal) { pressEscape(); return; }        // gar nicht (mehr) da
+					if (!modal) { pressEscape(); return; }
 					if (!isShown(modal.panel) && !isShown(modal.overlay) && !modal.extras.some(isShown)) {
-						return;                                     // schon geschlossen
+						return;
 					}
 
-					// 1. Versuch: seiteneigener X-Button ...
 					if (tryCloseButton(modal.panel)) return;
-
-					// 2. Versuch: Escape (viele Eigenbau-Modals hoeren darauf) ...
 					pressEscape();
 
-					// 3. Falls beides nichts bringt: hart verstecken.
 					setTimeout(() => {
 						const again = findSaveModal();
 						if (!again) return;
@@ -714,11 +695,9 @@
 				};
 
 				// ------------------------------------------------------------------------
-				// Lautloses Befuellen: Solange wir das Modal selbst zum Auslesen der
-				// Checkboxen oeffnen, ist #EPmodal-overlay per CSS unsichtbar
-				// (visibility/opacity, NICHT display:none - die Seite soll normal damit
-				// arbeiten koennen). Danach wird es ueber die seiteneigene Close-Funktion
-				// regulaer geschlossen und die Sperre wieder entfernt.
+				// Lautloses Befuellen: Solange wir das Modal zum Auslesen der Checkboxen
+				// oeffnen, ist #EPmodal-overlay per CSS unsichtbar (visibility/opacity,
+				// NICHT display:none).
 				// ------------------------------------------------------------------------
 				const silentStyle = document.createElement('style');
 				silentStyle.id = 'gm-silent-save-modal';
@@ -744,7 +723,6 @@
 				};
 
 				const hideSaveModal = () => {
-					// Modal wurde nicht von uns geoeffnet -> alte Logik genuegt.
 					if (!silentStyle.isConnected) { legacyHideSaveModal(); return; }
 
 					let tries = 0;
@@ -754,7 +732,6 @@
 							setTimeout(releaseSilent, 60);
 							return;
 						}
-						// Overlay evtl. noch nicht gerendert -> kurz weiter versuchen (~1s).
 						if (++tries < 40) { setTimeout(attempt, 25); return; }
 						releaseSilent();
 						legacyHideSaveModal();
@@ -762,19 +739,8 @@
 					attempt();
 				};
 
-				// Modal nur oeffnen, wenn die Checkboxen nicht schon im DOM liegen.
-				if (!document.querySelector('#stl-wl, #stl-fav, input[id^="stl-pl-"]')) {
-					(document.head || document.documentElement).appendChild(silentStyle);
-					saveSpan.click();
-				}
-
-				// Klickt der User selbst auf den Button, sofort freigeben.
-				saveSpan.addEventListener('click', (e) => { if (e.isTrusted) releaseSilent(); }, true);
-
-				// Die Farbe wird INLINE gesetzt, nicht per Klasse. Grund: '.added' ist
-				// bei Eporner ein Klassenname der Seite selbst. Sobald die Seite ihre
-				// eigenen Playlist-Knoepfe neu rendert, landet '.added' auch auf unseren
-				// Spans und die Seiten-CSS faerbt sie gruen - unabhaengig vom Zustand.
+				// Die Farbe wird INLINE gesetzt, nicht per Klasse ('.added' ist ein
+				// Klassenname der Seite selbst).
 				const setColor = (button, isChecked) => {
 					const color = isChecked ? ON_COLOR : OFF_COLOR;
 					button.style.setProperty('background', color, 'important');
@@ -797,8 +763,7 @@
 					syncButton(checkbox, button, labels);
 					insertAfter.parentNode.insertBefore(button, insertAfter.nextSibling);
 
-					// Checkbox bei jedem Zugriff neu suchen - Eporner rendert das Modal
-					// nach einem Klick evtl. neu, eine alte Referenz zeigt dann ins Leere.
+					// Checkbox bei jedem Zugriff neu suchen - Eporner rendert das Modal evtl. neu.
 					const liveCheckbox = () => document.getElementById(checkbox.id) || checkbox;
 
 					let syncTimer;
@@ -820,43 +785,16 @@
 					return { on: `✅ In ${text}`, off: `➕ Add to ${text}` };
 				};
 
+				const checkboxesPresent = () => !!document.querySelector('#stl-wl, #stl-fav, input[id^="stl-pl-"]');
+
 				let built = false;
-
-				// Sofort reagieren, sobald die Checkboxen im DOM auftauchen (statt auf den
-				// naechsten 100ms-Poll zu warten) - so ist das Modal gar nicht erst sichtbar.
-				const checkboxObserver = new MutationObserver(() => {
-					if (!built && document.querySelector('#stl-wl, #stl-fav, input[id^="stl-pl-"]')) {
-						checkboxObserver.disconnect();
-						buildButtons();
-					}
-				});
-
-				const cancelWait = waitFor(() => {
-					const found = document.querySelector('#stl-wl, #stl-fav, input[id^="stl-pl-"]');
-					if (found) buildButtons();
-					return found;
-				}, { timeout: 5000, interval: 100 });
-
-				if (!built) {
-					checkboxObserver.observe(document.documentElement, { childList: true, subtree: true });
-					setTimeout(() => checkboxObserver.disconnect(), 6000);
-				}
-
-				// Sicherheitsnetz: scheitert das Befuellen, Modal nach 6s trotzdem zu.
-				setTimeout(() => { if (!built) { hideSaveModal(); releaseSilent(); } }, 6000);
+				let unsubscribeBuild = null;
 
 				function buildButtons() {
-					if (built) return true;
-					built = true;
-					cancelWait();
-					checkboxObserver.disconnect();
-
-					// Bekannte Listen in der Reihenfolge aus CONFIG.
 					const known = LISTS
 					.map(l => ({ cb: document.getElementById(l.id), labels: { on: l.on, off: l.off } }))
 					.filter(entry => entry.cb);
 
-					// Unbekannte Playlists (nicht in CONFIG) bekommen Labels aus dem Text.
 					const unknown = Array.from(document.querySelectorAll('input[id^="stl-pl-"]'))
 					.filter(cb => !listById(cb.id))
 					.map(cb => ({ cb, labels: inferLabels(cb) }));
@@ -867,81 +805,136 @@
 						lastBtn = createButton(cb, btnId, labels, lastBtn) || lastBtn;
 					});
 
-					// Modal wieder schliessen - das machte frueher das display:none-CSS.
 					hideSaveModal();
 
-					// Klick auf den Original-Button: eigenes Verstecken aufheben, die
-					// Seite oeffnet das Modal dann selbst wieder normal.
 					saveSpan.addEventListener('click', () => {
 						releaseSilent();
 						restoreSaveModal();
-						// alter simplemodal-Fallback: per Inline-Style sichtbar machen
 						document.querySelector('#simplemodal-overlay')?.style.setProperty('display', 'block', 'important');
 						document.querySelector('.simplemodal-container')?.style.setProperty('display', 'block', 'important');
 					});
-					return true;
 				}
+
+				/** Baut die Buttons genau einmal, sobald die Checkboxen da sind. */
+				const tryBuild = () => {
+					if (built) return true;
+					if (!checkboxesPresent()) return false;
+					built = true;
+					unsubscribeBuild?.();
+					buildButtons();
+					return true;
+				};
+
+				// Modal nur oeffnen, wenn die Checkboxen nicht schon im DOM liegen.
+				if (!checkboxesPresent()) {
+					(document.head || document.documentElement).appendChild(silentStyle);
+					saveSpan.click();
+				}
+
+				// Klickt der User selbst auf den Button, sofort freigeben.
+				saveSpan.addEventListener('click', (e) => { if (e.isTrusted) releaseSilent(); }, true);
+
+				// Sofort reagieren, sobald die Checkboxen im DOM auftauchen.
+				unsubscribeBuild = onMutations(() => tryBuild());
+				tryBuild();
+				waitFor(tryBuild, { timeout: 5000, interval: 100 });
+
+				// Sicherheitsnetz: scheitert das Befuellen, Modal nach 6s trotzdem zu
+				// und der Beobachter wird abgemeldet.
+				setTimeout(() => {
+					unsubscribeBuild?.();
+					if (!built) { hideSaveModal(); releaseSilent(); }
+				}, 6000);
 			}
 		}
 
 		// =============================================================================
 		// WATCH LATER HOVER (Eporner Thumbnails)
 		// =============================================================================
-		if (isOn('watchLaterHover') && HREF.includes('eporner.com')) {
-			const { jQuery: $, EPwatchLaterList, EPt, EPchangeWatchLater, EPcheckVideos } = unsafeWindow;
+		// Wartet, bis ajax3.js (jQuery, EPwatchLaterList, EPchangeWatchLater) geladen
+		// ist, statt die Globals einmal beim Start zu lesen.
+		if (isOn('watchLaterHover') && PAGE.isEporner) {
+			const initWatchLaterHover = (uw) => {
+				const $ = uw.jQuery;
+				const list = uw.EPwatchLaterList;
+				const changeWatchLater = uw.EPchangeWatchLater;
+				const checkVideos = uw.EPcheckVideos;
+				const t = (s) => (typeof uw.EPt === 'function' ? uw.EPt(s) : s);
 
-			if ($ && EPwatchLaterList && EPchangeWatchLater) {
-				// CSS-Regel fuer den Hover-Effekt einmalig in den Head laden.
 				addStyle('ep-custom-hover-css', `
         .mb .watchlater {
             opacity: 0;
             transition: opacity 0.15s ease-in-out;
-            /* Wichtig, damit unsichtbare Boxen keine Klicks abfangen: */
             pointer-events: none;
         }
         .mb:hover .watchlater {
             opacity: 1;
             pointer-events: auto;
         }
+        .mb .watchlater.pending { opacity: 0.5 !important; }
+        .mb .watchlater.failed  { outline: 2px solid #ae0000; }
       `);
 
-				const isInWatchLater = (videoId) => typeof EPwatchLaterList[`v${videoId}`] !== 'undefined';
-
 				const createWatchLaterBox = (element) => {
-					// id und dataset.id sind Pflicht - vorher griff's auf 'vundefined'.
 					const videoId = element.dataset.id;
 					if (!element.id || !videoId || element.querySelector('.watchlater')) return;
 
-					let isAdded = isInWatchLater(videoId);
+					const key = `v${videoId}`;
+					let added = typeof list[key] !== 'undefined';
+					let busy = false;
 
 					const box = $(`
-                <div class="watchlater ${isAdded ? 'added' : ''}">
-                    <span>${isAdded ? EPt('Added') : EPt('Watch later')}</span><i></i>
+                <div class="watchlater">
+                    <span></span><i></i>
                 </div>
             `);
 
+					// Anzeige nur aus dem tatsaechlichen Zustand ableiten.
+					const render = () => {
+						box.toggleClass('added', added);
+						box.find('span').text(t(added ? 'Added' : 'Watch later'));
+					};
+					render();
+
 					box.on('click', (e) => {
-						e.preventDefault(); // verhindert unerwartetes Scrollen/Navigieren
+						e.preventDefault();
 						e.stopPropagation();
+						if (busy) return;
 
-						EPchangeWatchLater(videoId, isAdded ? 0 : 1);
-						isAdded = !isAdded;
-						if (isAdded) EPwatchLaterList[`v${videoId}`] = true;
-						else delete EPwatchLaterList[`v${videoId}`];
+						const next = !added;
+						busy = true;
+						box.addClass('pending');
 
-						box.toggleClass('added', isAdded);
-						box.find('span').text(isAdded ? EPt('Added') : EPt('Watch later'));
+						const finish = (ok) => {
+							busy = false;
+							box.removeClass('pending');
+							if (ok) {
+								added = next;
+								if (added) list[key] = true;
+								else delete list[key];
+								render();
+							} else {
+								box.addClass('failed');
+								setTimeout(() => box.removeClass('failed'), 2000);
+							}
+						};
+
+						const req = changeWatchLater(videoId, next ? 1 : 0);
+						if (req && typeof req.done === 'function' && typeof req.fail === 'function') {
+							// jQuery-Request: Zustand erst nach Erfolg uebernehmen.
+							req.done(() => finish(true)).fail(() => finish(false));
+						} else {
+							// Kein Request-Objekt -> Ergebnis nicht pruefbar.
+							console.warn('[Eporner] EPchangeWatchLater liefert kein Promise, Ergebnis nicht geprueft');
+							finish(true);
+						}
 					});
 
 					$(element).find('.mbimg').append(box);
 					element.dataset.gmWlBox = '1';
 				};
 
-				const handleNewRoots = (mutations) => {
-					const roots = new Set();
-					mutations.forEach(m => collectRoots(m.addedNodes).forEach(n => roots.add(n)));
-					if (roots.size === 0) return;
-
+				const addBoxes = (roots) => {
 					let sawNewThumb = false;
 					roots.forEach(root => {
 						const thumbs = [];
@@ -955,30 +948,57 @@
 					});
 
 					// EPcheckVideos ist teuer -> nur aufrufen, wenn wirklich neue Thumbs kamen.
-					if (sawNewThumb && typeof EPcheckVideos === 'function') EPcheckVideos();
+					if (sawNewThumb && typeof checkVideos === 'function') checkVideos();
 				};
 
-				const sweep = (mutations) => handleNewRoots(
-					mutations && mutations.length ? mutations : [{ addedNodes: [document.body] }]
-				);
+				// Debounce wie beim Filter. Eigene .watchlater-Boxen werden ignoriert,
+				// sonst wuerde das Einfuegen der Box selbst einen neuen Durchlauf ausloesen.
+				const pendingRoots = new Set();
+				const flushRoots = debounce(() => {
+					const roots = [...pendingRoots];
+					pendingRoots.clear();
+					addBoxes(roots);
+				}, CONFIG.FILTER_DEBOUNCE_DELAY);
 
-				sweep();
-				new MutationObserver(sweep).observe(document.body, { childList: true, subtree: true });
-			}
+				onMutations((mutations) => {
+					let changed = false;
+					for (const m of mutations) {
+						for (const n of collectRoots(m.addedNodes)) {
+							if (n.classList?.contains('watchlater')) continue;
+							pendingRoots.add(n);
+							changed = true;
+						}
+					}
+					if (changed) flushRoots();
+				});
+
+				addBoxes([document.body]);
+			};
+
+			let ready = false;
+			waitFor(() => {
+				const uw = unsafeWindow;
+				if (!uw.jQuery || !uw.EPwatchLaterList || !uw.EPchangeWatchLater) return false;
+				ready = true;
+				initWatchLaterHover(uw);
+				return true;
+			}, { timeout: CONFIG.PAGE_LIBS_TIMEOUT_MS, interval: 200 });
+
+			setTimeout(() => {
+				if (!ready) console.warn('[Eporner] Watch-Later-Hover: ajax3.js nicht geladen, Feature inaktiv');
+			}, CONFIG.PAGE_LIBS_TIMEOUT_MS);
 		}
 
 		// =============================================================================
 		// UPLOAD DATE ANZEIGEN (Eporner)
 		// =============================================================================
-		if (isOn('uploadDate') && HREF.includes('eporner.com/video-')) {
+		if (isOn('uploadDate') && PAGE.isVideo) {
 			const CLOCK_ICON = `<svg width="16" height="16" viewBox="0 0 24 24" style="margin-right: 4px; fill: #999;">
             <path d="M19 3h-1V1h-2v2H8V1H6v2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V9h14v10zm0-12H5V5h14v2zM7 11h10v2H7zm0 4h10v2H7zm0 4h10v2H7z"/>
         </svg>`;
 
 			/**
-     * Vorher wurde der JSON-Text mit .replace(/\\+/g, '\\\\') "bereinigt" - das
-     * verdoppelt jeden Backslash und zerstoert damit gueltige Escapes.
-     * Also: erst roh parsen, dann @graph, dann Regex als letzte Rettung.
+     * Erst roh parsen, dann @graph, dann Regex als letzte Rettung.
      */
 			const readUploadDate = (raw) => {
 				if (!raw) return null;
@@ -998,8 +1018,7 @@
 				return match ? match[1] : null;
 			};
 
-			// Alle JSON-LD-Bloecke durchgehen: die Seite hat oft mehrere, der erste
-			// muss nicht der mit uploadDate sein.
+			// Alle JSON-LD-Bloecke durchgehen: der erste muss nicht der mit uploadDate sein.
 			let uploadDate = null;
 			for (const node of document.querySelectorAll('script[type="application/ld+json"]')) {
 				uploadDate = readUploadDate(node.textContent);
@@ -1026,7 +1045,6 @@
 							const dateSpan = document.createElement('span');
 							dateSpan.className = 'upload-date-span';
 							dateSpan.style.cssText = 'margin-left: 10px; color: #999; font-size: 12px; display: inline-flex; align-items: center; vertical-align: middle;';
-							// textContent statt innerHTML - keine Template-Zeichen aus der Seite.
 							dateSpan.insertAdjacentHTML('afterbegin', CLOCK_ICON);
 							dateSpan.appendChild(document.createTextNode(` ${formatted}`));
 							lastQuality.parentNode.insertBefore(dateSpan, lastQuality.nextSibling);
@@ -1051,7 +1069,7 @@
 		// =============================================================================
 		// BUNKR: DATEIEN FILTERN
 		// =============================================================================
-		if (isOn('bunkrFilter') && HREF.includes('bunkr.') && (HREF.includes('/a/') || HREF.includes('/f/'))) {
+		if (isOn('bunkrFilter') && PAGE.isBunkrFilePage) {
 			/** Nur die echte Endung des Dateinamens pruefen, nicht irgendein Substring. */
 			const filenameFrom = (value) => {
 				if (!value) return '';
@@ -1069,11 +1087,11 @@
 				});
 			};
 
-			const filterRoot = (root) => {
-				const selector = HREF.includes('/a/')
-					? 'main > div.grid.grid-images > div'
-					: '#related-files-grid > div';
+			const selector = PAGE.path.startsWith('/a/')
+				? 'main > div.grid.grid-images > div'
+				: '#related-files-grid > div';
 
+			const filterRoot = (root) => {
 				const items = [];
 				if (root.nodeType === 1 && root.matches?.(selector)) items.push(root);
 				root.querySelectorAll(selector).forEach(el => items.push(el));
@@ -1085,9 +1103,7 @@
 				});
 			};
 
-			// debounce() behaelt nur die Argumente des LETZTEN Aufrufs -> frueher gingen
-			// Roots aus frueheren Mutationen verloren (pending wurde schon geleert).
-			// Jetzt sammelt pending bis zum Debounce-Ende, der Callback leert es erst dann.
+			// Roots sammeln, bis der Debounce ablaeuft. Der Callback leert die Menge erst dort.
 			const pending = new Set();
 			const sweep = debounce(() => {
 				const roots = Array.from(pending);
@@ -1097,18 +1113,21 @@
 
 			filterRoot(document);
 
-			new MutationObserver((mutations) => {
+			onMutations((mutations) => {
 				let changed = false;
 				mutations.forEach(m => collectRoots(m.addedNodes).forEach(n => { pending.add(n); changed = true; }));
 				if (changed) sweep();
-			}).observe(document.body, { childList: true, subtree: true });
+			});
 		}
 
 		// =============================================================================
 		// EPORNER: PROFIL-FILTER (z. B. TrunkSSJ)
 		// =============================================================================
 		for (const [profile, selector] of Object.entries(CONFIG.HIDE_PROFILE_ENTRIES)) {
-			if (!HREF.includes(`eporner.com/profile/${profile}`)) continue;
+			// Exakt auf /profile/NAME bzw. /profile/NAME/... pruefen, nicht per includes().
+			const profileRoot = `/profile/${profile}`;
+			const onThisProfile = PAGE.path === profileRoot || PAGE.path.startsWith(`${profileRoot}/`);
+			if (!PAGE.isEporner || !onThisProfile) continue;
 
 			const removeEntries = () => {
 				document.querySelectorAll(selector).forEach(item => {
@@ -1118,24 +1137,13 @@
 
 			removeEntries();
 
-			// Nur triggern, wenn wirklich neue Elemente hinzugefuegt wurden - sonst
-			// feuert der Observer auch bei jedem eigenen remove().
-			// debounce() reicht nur die Argumente des letzten Aufrufs durch. War das ein
-			// reiner remove()-Batch, wurde ein davor liegender add-Batch nie verarbeitet.
-			// Daher: Flag im Observer setzen, der Debounce wertet nur das Flag aus.
-			let dirty = false;
-			const runRemoval = debounce(() => {
-				if (!dirty) return;
-				dirty = false;
-				removeEntries();
-			}, 250);
+			// Der Debounce laeuft ohne Argumente. Nur ein Flag/Trigger reicht, weil
+			// removeEntries() immer die komplette Seite prueft.
+			const runRemoval = debounce(removeEntries, 250);
 
-			new MutationObserver((mutations) => {
-				if (mutations.some(m => m.addedNodes.length > 0)) {
-					dirty = true;
-					runRemoval();
-				}
-			}).observe(document.body, { childList: true, subtree: true });
+			onMutations((mutations) => {
+				if (mutations.some(m => m.addedNodes.length > 0)) runRemoval();
+			});
 		}
 
 		// =============================================================================
@@ -1160,7 +1168,35 @@
 })();
 
 /*
-  5.5 -> 5.6
+  5.6 -> 5.7
+  - Punkt 1: Hover-Box wartet per waitFor auf jQuery, EPwatchLaterList und
+    EPchangeWatchLater, statt die Globals einmal beim Start zu lesen. Nach
+    15s ohne ajax3.js gibt es eine Konsolenwarnung.
+  - Punkt 6: Ein gemeinsamer MutationObserver auf document.body (onMutations-
+    Dispatcher). Alle Features (Filter, Profil, Hover, Auto-Unmute, Watch-Later-
+    Buttons, Bunkr) haengen sich dort an, statt eigene Observer anzulegen.
+    Handler laufen einzeln abgesichert und koennen sich abmelden.
+  - Punkt 7: Auto-Unmute beobachtet nur, bis der Player gestartet ist, und
+    meldet sich danach ab. Bei SPA-Wechsel des Players ohne Reload greift das
+    nicht erneut (Eporner laedt Videos normalerweise komplett neu).
+  - Punkt 8: Hover-Box laeuft ueber Debounce (wie der Filter). Eigene
+    .watchlater-Boxen werden ignoriert, damit das Einfuegen keinen Durchlauf
+    ausloest.
+  - Punkt 10: Seitenerkennung ueber URL-Objekt (hostname/pathname) statt
+    includes() auf der Roh-URL. /video- und /hd-porn werden exakt geprueft.
+    Profil-Filter matcht nur exakt auf /profile/NAME (nicht mehr auf z. B.
+    /profile/NAME2). Hinweis: Die Seitenerkennung ist pro Seitenaufruf statisch.
+  - Punkt 11: Hover-Box zeigt den Zustand erst nach Erfolg des Requests an
+    (jQuery-Promise done/fail). Waehrend des Requests gedimmt, bei Fehler kurz rot
+    umrandet. Einschraenkung: Ohne Promise-Rueckgabe wird ohne Pruefung
+    uebernommen (Warnung in der Konsole). HTTP 200 mit Fehlertext gilt als Erfolg.
+  - Aufraeumen: debounce.cancel entfernt (nirgends genutzt), auskommentierte
+    BLOCKED_EXTENSIONS-Zeile entfernt, Changelog wieder am Dateiende.
+  - Versionsheader auf 5.7 angehoben.
+  - Unveraendert: Fruehfilter (gm-early-filter / gm-early-pending), Blitzer
+    vorerst zurueckgestellt.
+
+		  5.5 -> 5.6
   - Aufraeumen: addStyles() und addStyleOnce() zu einer Funktion addStyle(id, css)
     zusammengelegt. GM_addStyle-Grant entfernt (fehlt in manchen Managern).
   - Favicon-Daten: Base64 nur noch einmal in ICONS definiert, FAVICON_MAP
