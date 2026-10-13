@@ -647,6 +647,7 @@
       scheduled = true;
       requestAnimationFrame(() => {
         scheduled = false;
+        hideProfileReelTiles();
         hideProfileReelCells();
         hideVideos(document);
         cleanupPosts();
