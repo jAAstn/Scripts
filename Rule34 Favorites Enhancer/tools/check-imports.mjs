@@ -6,7 +6,7 @@ import fs from 'node:fs';
 
 const EXPORTS = {
     'core.js': ['DB_NAME', 'STORE_NAME', 'CACHE_VERSION', 'PageType', 'getPageType', 'pageType', 'state', 'getIdFromUrl', 'getPostIdFromLink', 'getImageId', 'getThumbImgId', 'parseStoredJson', 'parseFavoriteCount', 'normalizeCacheImages'],
-    'storage.js': ['openDB', 'idbSet', 'idbGet', 'idbDelete', 'loadAllImagesFromIndexedDB', 'saveAllImagesToIndexedDB', 'loadSavedData', 'loadSavedUserId', 'getStoredQueue', 'getRemovalQueue', 'clearRemovalQueue', 'addToRemovalQueue', 'removeFromRemovalQueue', 'getAdditionalQueue', 'clearAdditionalQueue', 'addToAdditionalQueue', 'removeFromAdditionalQueue', 'saveQueuesDebounced'],
+    'storage.js': ['openDB', 'idbSet', 'idbGet', 'idbDelete', 'loadAllImagesFromIndexedDB', 'saveAllImagesToIndexedDB', 'collectStorageSnapshot', 'restoreStorageSnapshot', 'loadSavedData', 'loadSavedUserId', 'getStoredQueue', 'getRemovalQueue', 'clearRemovalQueue', 'addToRemovalQueue', 'removeFromRemovalQueue', 'getAdditionalQueue', 'clearAdditionalQueue', 'addToAdditionalQueue', 'removeFromAdditionalQueue', 'saveQueuesDebounced'],
     'api.js': ['getFavoritesCount', 'fetchFavoritesPage', 'addFavorite', 'removeFavorite', 'enrichPostMetadata', 'isAbortError', 'buildOfficialPostUrl', 'fetchPostMetadata', 'pickPostMetadata', 'selectEnrichmentCandidates'],
     'config.js': ['API_CONFIG', 'hasApiCredentials'],
     'ui.js': ['displayScanStatus', 'createHeaderUI', 'renderResultsToGalleryChunked', 'getFilteredResults', 'applyCurrentFiltersAndRender', 'updateNewButtonState', 'refreshCacheInfo'],

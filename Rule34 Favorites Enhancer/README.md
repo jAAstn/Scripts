@@ -22,7 +22,10 @@
 - **Diff-Modus** – „New (n)“-Button zeigt nur Favoriten, die beim letzten Scan neu
   hinzukamen (Ein/Aus schaltbar).
 - **Export / Import** – Favoriten-Cache als JSON-Datei sichern und wiederherstellen.
-  Import lädt die Daten **direkt** (kein erneuter Scan nötig).
+  Der Export enthält zusätzlich einen **Storage-Snapshot** (`storage`-Feld): die
+  Script-eigenen localStorage-Keys (`prevFavCount`, `userId`, Queues, Einstellungen)
+  und den Session-Cookie `user_id`. Der Import restauriert beides – kein manuelles
+  Übertragen der Anmeldung nötig. Import lädt die Daten **direkt** (kein erneuter Scan nötig).
 - **Auto-Scan** – optionales Hintergrund-Polling (Aus / 5 Min / 15 Min) über das
   Cache-Panel; bei neuen Favoriten startet ein Incremental-Scan.
 - **Cache-Info-Panel** – zeigt Bildanzahl + letztes Scan-Datum, mit Buttons

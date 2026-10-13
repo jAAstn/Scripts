@@ -140,6 +140,41 @@ export async function saveAllImagesToIndexedDB() {
   }
 }
 
+// ── localStorage + Cookie Snapshot (Export/Import) ─────────────────────────
+// Alle Keys, die das Script selbst anlegt (Queues, Einstellungen, userId),
+// plus der rule34-Session-Cookie `user_id`. Fremde Keys bleiben unberührt.
+const SNAPSHOT_LS_KEYS = ['removalQueue', 'additionalQueue', 'fromBack', 'prevFavCount', 'userId', 'borderFavs'];
+const SNAPSHOT_COOKIE_NAMES = ['user_id'];
+
+export function collectStorageSnapshot() {
+  const snapshot = {};
+  for (const key of SNAPSHOT_LS_KEYS) {
+    const value = localStorage.getItem(key);
+    if (value !== null) snapshot[key] = value;
+  }
+  const cookies = document.cookie ? Object.fromEntries(
+    document.cookie.split(';').map(c => c.trim()).filter(Boolean).map(c => {
+      const i = c.indexOf('=');
+      return [c.slice(0, i), c.slice(i + 1)];
+    }),
+  ) : {};
+  for (const name of SNAPSHOT_COOKIE_NAMES) {
+    if (cookies[name] !== undefined) snapshot[name] = cookies[name];
+  }
+  return snapshot;
+}
+
+export function restoreStorageSnapshot(snapshot) {
+  if (!snapshot || typeof snapshot !== 'object') return;
+  for (const [key, value] of Object.entries(snapshot)) {
+    if (key === 'user_id') {
+      document.cookie = `user_id=${value}; path=/; domain=.rule34.xxx; max-age=31536000; SameSite=Lax`;
+    } else if (SNAPSHOT_LS_KEYS.includes(key)) {
+      localStorage.setItem(key, String(value));
+    }
+  }
+}
+
 // ── Gespeicherte Einstellungen ──────────────────────────────────────────────
 export function loadSavedData() {
   const savedborderFavs = localStorage.getItem('borderFavs');

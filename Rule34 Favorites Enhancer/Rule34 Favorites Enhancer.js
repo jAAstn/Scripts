@@ -2,7 +2,7 @@
 // @name         Rule34 Favorites Enhancer
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      4.31
+// @version      4.32
 // @description  Favoriten hervorheben, alle laden & sortieren (Score/Random) – direkt in der rule34-Galerie
 // @match        https://rule34.xxx/index.php?page=post&s=list*
 // @match        https://rule34.xxx/index.php?page=post&s=view&id=*
@@ -264,6 +264,35 @@
     } catch (e) {
       console.error("Speichern in IndexedDB fehlgeschlagen:", e);
       throw e;
+    }
+  }
+  var SNAPSHOT_LS_KEYS = ["removalQueue", "additionalQueue", "fromBack", "prevFavCount", "userId", "borderFavs"];
+  var SNAPSHOT_COOKIE_NAMES = ["user_id"];
+  function collectStorageSnapshot() {
+    const snapshot = {};
+    for (const key of SNAPSHOT_LS_KEYS) {
+      const value = localStorage.getItem(key);
+      if (value !== null) snapshot[key] = value;
+    }
+    const cookies = document.cookie ? Object.fromEntries(
+      document.cookie.split(";").map((c) => c.trim()).filter(Boolean).map((c) => {
+        const i = c.indexOf("=");
+        return [c.slice(0, i), c.slice(i + 1)];
+      })
+    ) : {};
+    for (const name of SNAPSHOT_COOKIE_NAMES) {
+      if (cookies[name] !== void 0) snapshot[name] = cookies[name];
+    }
+    return snapshot;
+  }
+  function restoreStorageSnapshot(snapshot) {
+    if (!snapshot || typeof snapshot !== "object") return;
+    for (const [key, value] of Object.entries(snapshot)) {
+      if (key === "user_id") {
+        document.cookie = `user_id=${value}; path=/; domain=.rule34.xxx; max-age=31536000; SameSite=Lax`;
+      } else if (SNAPSHOT_LS_KEYS.includes(key)) {
+        localStorage.setItem(key, String(value));
+      }
     }
   }
   function loadSavedData() {
@@ -854,7 +883,6 @@
         outerSpan.style.alignSelf = "flex-start";
         outerSpan.style.display = "grid";
         outerSpan.style.gridTemplateRows = "auto 10px";
-        outerSpan.style.contentVisibility = "auto";
         outerSpan.style.containIntrinsicSize = "auto 240px";
         const thumb = document.createElement("span");
         thumb.className = "thumb";
@@ -1004,11 +1032,11 @@
     inputContainer.appendChild(newBtn);
     const secondRow = document.createElement("div");
     secondRow.style.position = "absolute";
-    secondRow.style.zIndex = "2147483647";
+    secondRow.style.zIndex = "2147482946";
     secondRow.style.left = "100px";
     secondRow.style.top = "12px";
     const exportBtn = createActionButton({ label: "Export", color: "#3f8a54", hoverColor: "#336e44", marginRight: null, marginLeft: "0", display: "inline-block" });
-    exportBtn.title = "Favoriten-Cache als JSON exportieren";
+    exportBtn.title = "Favoriten-Cache als JSON exportieren (inkl. localStorage & Cookie user_id)";
     exportBtn.style.fontSize = "14px";
     exportBtn.style.padding = "2px 6px";
     exportBtn.onclick = async () => {
@@ -1017,6 +1045,7 @@
         alert("Cache ist leer \u2013 nichts zu exportieren.");
         return;
       }
+      payload.storage = collectStorageSnapshot();
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -1052,6 +1081,7 @@
           };
           await idbSet("allImagesPayload", payload);
           state.indexedDbImagesPromise = null;
+          restoreStorageSnapshot(data.storage);
           const normalized = images.filter((img) => img && img.id);
           state.loadedImages = normalized;
           state.allImages = normalized;
@@ -1092,7 +1122,7 @@
     inputContainer.appendChild(secondRow);
     const cachePanel = document.createElement("div");
     cachePanel.id = "r34-cache-panel";
-    cachePanel.style.cssText = "display:none;padding:6px 10px;border:1px solid #888;border-radius:4px;font-size:14px;background:rgb(0 0 0);max-width:640px;position:absolute;z-index:2147483647;left:308px;top:12px";
+    cachePanel.style.cssText = "display:none;padding:6px 10px;border:1px solid #888;border-radius:4px;font-size:14px;background:rgb(0 0 0);max-width:640px;position:absolute;z-index:2147482946;left:308px;top:12px";
     inputContainer.appendChild(cachePanel);
     header.insertBefore(inputContainer, navbar.nextSibling);
   }

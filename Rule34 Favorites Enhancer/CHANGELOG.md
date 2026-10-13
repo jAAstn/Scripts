@@ -31,6 +31,21 @@
 
 ---
 
+## v4.32 – Export/Import mit Storage-Snapshot
+
+- **Export:** Die JSON-Datei enthält neben dem Favoriten-Cache jetzt ein
+  `storage`-Feld: die Script-eigenen localStorage-Keys (`removalQueue`,
+  `additionalQueue`, `fromBack`, `prevFavCount`, `userId`, `borderFavs`) und den
+  Session-Cookie `user_id`. Fremde Keys/Cookies bleiben draußen.
+- **Import:** Der Snapshot wird restauriert – localStorage-Keys werden
+  zurückgeschrieben, `user_id` als Cookie auf `.rule34.xxx` gesetzt. Ein Import
+  auf frischem Browser-Profil ist damit ohne manuelle Anmeldung lauffähig.
+- `collectStorageSnapshot()`/`restoreStorageSnapshot()` in `storage.js`;
+  fehlendes `storage`-Feld in alten Exporten ist unkritisch (Import überspringt
+  den Restore).
+
+---
+
 ## v4.31 – Metadaten ehrlich machen, Scans abbrechbar, kein Reload nach Scan
 
 **Review aus einem frischen Chat-Kontext. Die zentrale API-Schicht aus v4.30 war

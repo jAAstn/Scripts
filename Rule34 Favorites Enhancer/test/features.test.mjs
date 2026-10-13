@@ -29,6 +29,7 @@ mockStore.set('borderFavs', 'false');
 const { state } = await import('../src/core.js');
 const { extractImagesAndTags } = await import('../src/scan.js');
 const { getFilteredResults } = await import('../src/ui.js');
+const { collectStorageSnapshot, restoreStorageSnapshot } = await import('../src/storage.js');
 
 let pass = 0, fail = 0;
 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -113,6 +114,31 @@ check('leeres newSinceLastScan → alles (auch aktiv)', (() => {
   state.newSinceLastScan = new Set(['2', '3']);
   return r;
 })(), ['1', '2', '3']);
+
+// ── Storage-Snapshot (Export/Import) ────────────────────────────────────────
+console.log('Storage-Snapshot (collectStorageSnapshot/restoreStorageSnapshot):');
+mockStore.clear();
+mockStore.set('prevFavCount', '50');
+mockStore.set('userId', '"1234"');
+mockStore.set('borderFavs', 'false');
+mockStore.set('fremderKey', 'bleibt draußen');
+document.cookie = 'user_id=abc123; other=xyz';
+const snap = collectStorageSnapshot();
+check('Script-Keys erfasst', [snap.prevFavCount, snap.userId, snap.borderFavs], ['50', '"1234"', 'false']);
+check('Fremder Key ignoriert', 'fremderKey' in snap, false);
+check('Cookie user_id erfasst', snap.user_id, 'abc123');
+check('Fremder Cookie ignoriert', 'other' in snap, false);
+mockStore.clear();
+document.cookie = 'user_id=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/';
+check('Restore schreibt Keys zurück', (() => {
+  restoreStorageSnapshot(snap);
+  return [mockStore.get('prevFavCount'), mockStore.get('userId'), mockStore.get('borderFavs')];
+})(), ['50', '"1234"', 'false']);
+check('Restore setzt Cookie', document.cookie.includes('user_id=abc123'), true);
+check('Restore ignoriert fremde Keys', mockStore.has('fremderKey'), false);
+check('Restore ohne Snapshot ist No-Op', (() => { restoreStorageSnapshot(null); return true; })(), true);
+mockStore.clear();
+document.cookie = '';
 
 console.log(`\nErgebnis: ${pass} bestanden, ${fail} fehlgeschlagen`);
 process.exit(fail === 0 ? 0 : 1);

@@ -2,7 +2,7 @@
 // v4.29: Tag-Filter entfernt (Feld + Awesomplete + Tags im Cache) – geblieben
 // sind Sortierung, Scan, Diff-Modus, Export/Import und Cache-Panel/Auto-Scan.
 import { state, CACHE_VERSION, parseStoredJson } from './core.js';
-import { idbGet, idbSet, idbDelete, getRemovalQueue, removeFromAdditionalQueue, addToRemovalQueue, removeFromRemovalQueue } from './storage.js';
+import { idbGet, idbSet, idbDelete, getRemovalQueue, removeFromAdditionalQueue, addToRemovalQueue, removeFromRemovalQueue, collectStorageSnapshot, restoreStorageSnapshot } from './storage.js';
 import { addFavorite, removeFavorite } from './api.js';
 import { scan, retryFailedPages, applyAutoScanSetting, cancelScan } from './scan.js';
 
@@ -283,7 +283,7 @@ export function createHeaderUI() {
 
   // Export (3a): Favoriten-Cache als JSON-Datei herunterladen.
   const exportBtn = createActionButton({ label: 'Export', color: '#3f8a54', hoverColor: '#336e44', marginRight: null, marginLeft: '0', display: 'inline-block' });
-  exportBtn.title = 'Favoriten-Cache als JSON exportieren';
+  exportBtn.title = 'Favoriten-Cache als JSON exportieren (inkl. localStorage & Cookie user_id)';
   exportBtn.style.fontSize = '14px';
   exportBtn.style.padding  = '2px 6px';
   exportBtn.onclick = async () => {
@@ -292,6 +292,7 @@ export function createHeaderUI() {
       alert('Cache ist leer – nichts zu exportieren.');
       return;
     }
+    payload.storage = collectStorageSnapshot();
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url  = URL.createObjectURL(blob);
     const a    = document.createElement('a');
@@ -329,6 +330,8 @@ export function createHeaderUI() {
         };
         await idbSet('allImagesPayload', payload);
         state.indexedDbImagesPromise = null; // Cache-Promise invalidieren
+
+        restoreStorageSnapshot(data.storage);
 
         // Cache direkt in den State laden + rendern – KEIN erneuter Scan nötig.
         const normalized = images.filter(img => img && img.id);

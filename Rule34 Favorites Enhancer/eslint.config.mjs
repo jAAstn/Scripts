@@ -36,7 +36,7 @@ export default [
         languageOptions: {
             ecmaVersion: 'latest',
             sourceType: 'module',
-            globals: { ...globals.node },
+            globals: { ...globals.node, document: 'readonly' }, // Tests stubben Browser-Globals auf globalThis
         },
         rules: {
             eqeqeq: ['error', 'always'],
