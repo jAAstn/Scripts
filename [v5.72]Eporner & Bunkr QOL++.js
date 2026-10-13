@@ -51,6 +51,7 @@
 		BLOCKED_EXTENSIONS: ['.00', '.part', '.f4v', '.gif'],
 		BLOCKED_PATTERNS: [
 			/\.part\d+\.(rar|zip|7z|tar|gz|rev)$/i,  // *.part1.rar, *.part02.zip, ...
+			/\.\d{3}$/i,                             // *.001, *.002, *.003 ... (HJSplit/7-Zip)
 			/\.r\d{2,3}$/i,                          // altes RAR-Volume: *.r00, *.r01 …
 			/\.z\d{2,3}$/i                           // Split-ZIP: *.z01, *.z02 …
 		],
@@ -1184,6 +1185,7 @@
   - Aenderung (1/2): Neue Config-Option BLOCKED_PATTERNS als Liste von
     RegExp-Patterns. Vorbefuellt mit:
     /\.part\d+\.(rar|zip|7z|tar|gz|rev)$/i   (*.part1.rar, *.part02.zip, ...)
+    /\.\d{3}$/i                              (HJSplit/7-Zip: *.001, *.002, ...)
     /\.r\d{2,3}$/i                           (altes RAR-Volume: *.r00, *.r01 ...)
     /\.z\d{2,3}$/i                           (Split-ZIP: *.z01, *.z02 ...)
   - Aenderung (2/2): isBlocked() prueft jetzt zweistufig - erst wie bisher
