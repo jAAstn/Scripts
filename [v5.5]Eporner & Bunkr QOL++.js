@@ -2,7 +2,7 @@
 // @name         Eporner & Bunkr QOL++
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      5.4
+// @version      5.5
 // @description  Enhances Eporner and Bunkr with auto-unmute, UI fixes, auto-show related, favicon changing, fullscreen exit scrolling, filtering of low-res/VR content, and improved watch later buttons.
 // @include      *://*.eporner.com*
 // @include      *://bunkr.*/*
@@ -17,6 +17,17 @@
 // @icon         https://cdn-icons-png.flaticon.com/512/3998/3998861.png
 // ==/UserScript==
 /*
+  5.4 -> 5.5
+  - BUG: Low-Quality/VR/Channel-Thumbs blitzten nach dem Laden kurz auf (~1ms),
+    bevor sie ausgeblendet wurden. Ursache: Die Frueh-CSS-Regeln griffen nicht
+    fuer alle Thumbs (z. B. Klassen oder Kind-Elemente kamen erst spaeter ins DOM),
+    und das JS-Entfernen lief erst nach DOMContentLoaded.
+    Fix: Frueh-Observer (document-start) klassifiziert jeden div.mb in einer
+    Mikrotask, also vor dem Paint. Unklassifizierte Thumbs sind bis dahin
+    unsichtbar (visibility). Geschuetzte Bereiche (Playlisten) bleiben sichtbar.
+    Sicherheitsnetz: Die Sperre faellt nach 3s automatisch weg.
+  - Versionsheader auf 5.5 angehoben.
+
   5.3 -> 5.4
   - BUG: Bunkr-Filter verlor Knoten. debounce() reicht nur die Argumente des
     LETZTEN Aufrufs durch, pending wurde aber schon vor dem Debounce geleert ->
@@ -178,34 +189,81 @@
 	};
 
 	// =============================================================================
-	// FRUEH-CSS (document-start): Low-Quality/VR/Channel-Thumbs sofort verstecken
+	// FRUEH-FILTER (document-start): Low-Quality/VR/Channel-Thumbs vor dem Paint
 	// =============================================================================
-	// Das JS-Filtern weiter unten entfernt die Thumbs erst nach dem Rendern bzw.
-	// nach dem Debounce -> sie blitzten kurz auf. Mit CSS ab document-start sind sie
-	// nie sichtbar; das JS raeumt sie spaeter nur noch aus dem DOM.
-	// Geschuetzte Bereiche (Playlisten) werden per :not() ausgenommen - identisch
-	// zu isProtected() im Filter.
+	// Problem: Das JS-Filtern lief erst nach DOMContentLoaded bzw. debounced und
+	// entfernte Thumbs zu spaet -> sie blitzten kurz auf.
+	// Loesung: Jeder div.mb ist unsichtbar, bis ein Frueh-Observer ihn in einer
+	// Mikrotask (also vor dem naechsten Paint) klassifiziert. Geprueft wird mit
+	// denselben Regeln wie im Hauptfilter, geschuetzte Bereiche bleiben sichtbar.
 	if (isOn('lowQualityFilter') && /(^|\.)eporner\.com$/.test(location.hostname)) {
-		const earlyIsVideoPage = location.href.includes('/video-');
-		const earlyIsProfilePlaylists = /\/profile\/.*\/playlists\//.test(location.href);
-		let protect = '';
-		if (earlyIsVideoPage) protect += ':not(#inplaylistsdiv *)';
-		if (earlyIsProfilePlaylists) protect += ':not(.ep-cols-container .streamevents *)';
+		const href = location.href;
+		const isVideoPage = href.includes('/video-');
+		const isProfilePlaylists = /\/profile\/.*\/playlists\//.test(href);
 
-		const hideSelectors = [
-			`div.mb:not(.hdy)${protect}`,
-			`div.mb:has(div.mbimg span.vrico)${protect}`,
-			`div.mb:has(span.mb-uploader.ischannel)${protect}`
-		].join(',\n');
+		const isProtected = (el) =>
+		(isVideoPage && !!el.closest('#inplaylistsdiv')) ||
+					(isProfilePlaylists && !!el.closest('.ep-cols-container .streamevents'));
 
-		const earlyCss = `
-			${hideSelectors} { display: none !important; }
+		const isLowQuality = (mb) =>
+		!mb.classList.contains('hdy') ||
+					!!mb.querySelector('div.mbimg span.vrico') ||
+					!!mb.querySelector('span.mb-uploader.ischannel');
+
+		// Sichtbarkeits-Sperre bis zur Klassifizierung. Nach 3s wieder aufheben,
+		// falls der Observer aus irgendeinem Grund nichts markiert hat.
+		const pendingStyle = document.createElement('style');
+		pendingStyle.id = 'gm-early-pending';
+		pendingStyle.textContent = 'div.mb:not(.gm-ok):not(.gm-low) { visibility: hidden !important; }';
+		(document.head || document.documentElement).appendChild(pendingStyle);
+		setTimeout(() => pendingStyle.remove(), 3000);
+
+		// Zusaetzliche CSS-Regeln als Sicherheitsnetz (z. B. VR-Span oder Channel-Tag
+		// kommen erst nach dem Thumb ins DOM; :has() greift dann trotzdem).
+		const protect = [
+			isVideoPage ? ':not(#inplaylistsdiv *)' : '',
+			isProfilePlaylists ? ':not(.ep-cols-container .streamevents *)' : ''
+		].join('');
+
+		const style = document.createElement('style');
+		style.id = 'gm-early-filter';
+		style.textContent = `
+			div.mb.gm-low${protect},
+			div.mb:not(.hdy)${protect},
+			div.mb:has(div.mbimg span.vrico)${protect},
+			div.mb:has(span.mb-uploader.ischannel)${protect} { display: none !important; }
 			#toptopbelin a[href="/cat/vr-porn/"] { display: none !important; }
 		`;
-		const earlyStyle = document.createElement('style');
-		earlyStyle.id = 'gm-early-filter';
-		earlyStyle.textContent = earlyCss;
-		(document.head || document.documentElement).appendChild(earlyStyle);
+		(document.head || document.documentElement).appendChild(style);
+
+		const classify = (mb) => {
+			if (mb.classList.contains('gm-ok') || mb.classList.contains('gm-low')) return;
+			if (isProtected(mb) || !isLowQuality(mb)) {
+				mb.classList.add('gm-ok');
+			} else {
+				mb.classList.add('gm-low');
+			}
+		};
+
+		const scan = (node) => {
+			if (node.nodeType !== 1) return;
+			// Kind-Knoten (z. B. nachtraeglich eingefuegter VR-Span) -> zum Thumb hochgehen.
+			const mb = node.closest('div.mb');
+			if (mb) classify(mb);
+			node.querySelectorAll?.('div.mb').forEach(classify);
+		};
+
+		// Laeuft bei document-start: sieht auch den Parser-Aufbau und jeden neu
+		// eingefuegten Thumb, bevor der Browser zeichnet.
+		new MutationObserver((mutations) => {
+			for (const m of mutations) {
+				if (m.type === 'attributes') scan(m.target);
+				else m.addedNodes.forEach(scan);
+			}
+		}).observe(document.documentElement, {
+			childList: true,
+			subtree: true
+		});
 	}
 
 	const main = () => {
