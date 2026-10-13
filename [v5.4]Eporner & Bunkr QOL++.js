@@ -2,11 +2,11 @@
 // @name         Eporner & Bunkr QOL++
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      5.3
+// @version      5.4
 // @description  Enhances Eporner and Bunkr with auto-unmute, UI fixes, auto-show related, favicon changing, fullscreen exit scrolling, filtering of low-res/VR content, and improved watch later buttons.
-// @include      *://*eporner.com*
-// @include      *://bunkr.*
-// @include      *://balbums.*
+// @include      *://*.eporner.com*
+// @include      *://bunkr.*/*
+// @include      *://balbums.*/*
 // @run-at       document-start
 // @tag          Eigene Scripts
 // @grant        unsafeWindow
@@ -17,13 +17,35 @@
 // @icon         https://cdn-icons-png.flaticon.com/512/3998/3998861.png
 // ==/UserScript==
 /*
+  5.3 -> 5.4
+  - BUG: Bunkr-Filter verlor Knoten. debounce() reicht nur die Argumente des
+    LETZTEN Aufrufs durch, pending wurde aber schon vor dem Debounce geleert ->
+    Roots frueherer Mutationen gingen verloren. Jetzt sammelt pending bis zum
+    Debounce-Ende, der Callback leert es erst dort.
+  - BUG: Profil-Filter (TrunkSSJ) hatte dasselbe Problem. War der letzte Batch
+    ein reiner remove()-Batch (durch den eigenen Filter), wurde ein davor
+    liegender add-Batch nie verarbeitet. Fix: dirty-Flag im Observer, der
+    Debounce wertet nur das Flag aus.
+  - Menue-Schalter aktiviert: registerToggle() war auskommentiert, obwohl der
+    5.0-Changelog Persistenz und Menue versprach. Alle 7 Module sind jetzt ueber
+    das Tampermonkey-Menue schaltbar (Reload noetig).
+  - Low-Quality/VR/Channel-Thumbs werden per Frueh-CSS ab document-start
+    versteckt, bevor das JS sie entfernt (kein kurzes Aufblitzen mehr).
+    Geschuetzte Playlist-Bereiche sind per :not() ausgenommen (wie isProtected).
+    Dafuer: @run-at document-start; der Rest des Scripts laeuft in main() und
+    startet bei DOMContentLoaded.
+  - @include *://*eporner.com* ersetzt durch @match *://*.eporner.com/*
+    (matchte vorher jede URL, die 'eporner.com' irgendwo enthielt).
+    Bunkr/Balbums bleiben @include (kein Wildcard-TLD in @match), nur mit /*.
+  - Versionsheader auf 5.4 angehoben.
+
   5.21 -> 5.3
   - Umstellung auf @run-at document-start für flackerfreien Start.
   - Früh-CSS injiziert Low-Quality/VR/Channel-Thumbs sofort beim Laden aus.
   - Bunkr-Filter Debounce-Fix (gesammelte Roots gehen nicht mehr verloren).
   - Profil-Filter MutationObserver mit State-Flag abgesichert.
   - Vollständige Kapselung der Hauptlogik in main() via DOMContentLoaded.
-  
+
   5.1 -> 5.21
   - BUG: Save-to-Modal blitzte nach dem Laden kurz auf. Das Script oeffnet das
     Modal, um die Checkboxen auszulesen, und schliesst es danach wieder. Dieser
@@ -96,29 +118,36 @@
 	const CONFIG = {
 		DEBOUNCE_DELAY: 150,
 		OBSERVER_DELAY: 200,
+		// Abhaengige Beobachter brauchen etwas Luft, sonst feuern sie pro Thumb.
 		FILTER_DEBOUNCE_DELAY: 120,
 
+		// Auto-Unmute (Eporner)
 		UNMUTE_MAX_ATTEMPTS: 20,
 		UNMUTE_RETRY_MS: 300,
-		UNMUTE_VOLUME: 0.5,
+		UNMUTE_VOLUME: 0.5,        // ersetzt die kaputte currentVolume-Variable
 
+		// Abstand beim Scrollen zurueck zum Player (Header-/Ad-Hoehe)
 		EPORNER_SCROLL_OFFSET: 40,
 		BUNKR_SCROLL_OFFSET: 77,
 
+		// Blocked_EXTENSIONS: ['.rar', '.zip', '.7z', '.00', '.part', '.f4v', '.gif'],
 		BLOCKED_EXTENSIONS: ['.00', '.part', '.f4v', '.gif'],
+
+		// Profil, dessen Upload-Eintraege komplett verschwinden sollen
 		HIDE_PROFILE_ENTRIES: { 'TrunkSSJ': '.streameventsday' },
 
 		FAVICON_MAP: [
 			{ match: 'https://www.eporner.com/', icon: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAAAclBMVEUAAQUAAgwAAxAABRsAByMACCYACzkAD0wAF2wAG4MAHYsAIqQAJK40Ub88PDxgYGBgYmp1dXV1idOoqKioqrGotOO/v7+/x+W/yOvP1vDQ0NDQ0dXQ1vDY2NjY2d7Y3fPf39/g4ODv7+/39/f6+vr///9PNI2MAAAAdElEQVQ4y2PgIQAYBpsCCVUwEOfGpUAeokCWhZACZjwKlISFhQXxKZBiZGdn58CngBmfL6iiQFlaRpKXh4A3BTgJKODH5wsVRUUFPrzeZGBlZeUa2HCgXIGSiKioEKGQlGMnO0VBE60YTgU8bExgwDbIsh4A9Z454jwX9RoAAAAASUVORK5CYII=' },
 			{ include: 'www.eporner.com/profile/', icon: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAAAclBMVEUAAQUAAgwAAxAABRsAByMACCYACzkAD0wAF2wAG4MAHYsAIqQAJK40Ub88PDxgYGBgYmp1dXV1idOoqKioqrGotOO/v7+/x+W/yOvP1vDQ0NDQ0dXQ1vDY2NjY2d7Y3fPf39/g4ODv7+/39/f6+vr///9PNI2MAAAAdElEQVQ4y2PgIQAYBpsCCVUwEOfGpUAeokCWhZACZjwKlISFhQXxKZBiZGdn58CngBmfL6iiQFlaRpKXh4A3BTgJKODH5wsVRUUFPrzeZGBlZeUa2HCgXIGSiKioEKGQlGMnO0VBE60YTgU8bExgwDbIsh4A9Z454jwX9RoAAAAASUVORK5CYII=' },
 			{ include: 'www.eporner.com/pornstar/', icon: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAAAAABWESUoAAAAd0lEQVQ4y2OwIgAYBpuCc//B4Iw5LgUPIQpu8BBSwIlHwfsVK1aU4lNwgUVSUlIFnwJOfL6gioLvl27fSrYi4M1kHQIKEvD54teDB/dt8HqTiZeXV39gw4FyBe9X79kzlVBI3pIkO0VBE+1+nAqshFnBQHiQZT0ABPs+0AnS0Y4AAAAASUVORK5CYII=' },
+
 			{ include: 'bunkr', icon: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAMAAACdt4HsAAAAPFBMVEUAAADX/0DV/zrT/zzW/z3V/zrT/zzU/zvU/zvU/zvT/zrU/zrU/zvU/zrU/zvU/zrT/zvT/zoKCgvU/zpB9TALAAAAEnRSTlMAIDBAUGBvcJ+gr7C/z9Df7/DOMGIbAAAAp0lEQVRYw+2Xyw6DMAwEx20gBAoN9f//aw99CHEq2Uurek657EiJYskLD6wfr/4x89gbW2zwwwwbRVe9gZreeW+kE/PuCeDUnvdqwEUQeIGzSxhFE2SqJpjQ8j6rAg9BCL5acHuyP4fgvwQxC/EPQhCzEIIfFSxafmFSl+2srvumFg6tcRTA1vb8agBJrH168YTUdIs1bcp3w0uWXX/P04E/uUz5Fb8DgpslUI6PJuYAAAAASUVORK5CYII=' },
 			{ include: 'balbums', icon: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAMAAACdt4HsAAAAPFBMVEUAAADX/0DV/zrT/zzW/z3V/zrT/zzU/zvU/zvU/zvT/zrU/zrU/zvU/zrU/zvU/zrT/zvT/zoKCgvU/zpB9TALAAAAEnRSTlMAIDBAUGBvcJ+gr7C/z9Df7/DOMGIbAAAAp0lEQVRYw+2Xyw6DMAwEx20gBAoN9f//aw99CHEq2Uurek657EiJYskLD6wfr/4x89gbW2zwwwwbRVe9gZreeW+kE/PuCeDUnvdqwEUQeIGzSxhFE2SqJpjQ8j6rAg9BCL5acHuyP4fgvwQxC/EPQhCzEIIfFSxafmFSl+2srvumFg6tcRTA1vb8agBJrH168YTUdIs1bcp3w0uWXX/P04E/uUz5Fb8DgpslUI6PJuYAAAAASUVORK5CYII=' }
 		]
 	};
 
 	// =============================================================================
-	// PERSISTENTE SETTINGS
+	// PERSISTENTE SETTINGS (die GM_*-Grants wurden deklariert, aber nie benutzt)
 	// =============================================================================
 	const STATE_KEY = 'epbunkr-state-v1';
 	const store = {
@@ -131,12 +160,12 @@
 			}
 		},
 		write(key, value) {
-			try { GM_setValue(key, value); } catch { /* Tampermonkey blockiert */ }
+			try { GM_setValue(key, value); } catch { /* Tampermonkey blockiert Schreiben */ }
 		}
 	};
 
 	const STATE = Object.assign({}, store.read(STATE_KEY, {}));
-	const isOn = (key) => STATE[key] !== false;
+	const isOn = (key) => STATE[key] !== false;   // Default: an
 	const setOn = (key, value) => { STATE[key] = value; store.write(STATE_KEY, STATE); };
 
 	const registerToggle = (key, label) => {
@@ -149,19 +178,26 @@
 	};
 
 	// =============================================================================
-	// FRÜH-CSS (document-start): Low-Quality/VR/Channel-Thumbs sofort verstecken
+	// FRUEH-CSS (document-start): Low-Quality/VR/Channel-Thumbs sofort verstecken
 	// =============================================================================
+	// Das JS-Filtern weiter unten entfernt die Thumbs erst nach dem Rendern bzw.
+	// nach dem Debounce -> sie blitzten kurz auf. Mit CSS ab document-start sind sie
+	// nie sichtbar; das JS raeumt sie spaeter nur noch aus dem DOM.
+	// Geschuetzte Bereiche (Playlisten) werden per :not() ausgenommen - identisch
+	// zu isProtected() im Filter.
 	if (isOn('lowQualityFilter') && /(^|\.)eporner\.com$/.test(location.hostname)) {
 		const earlyIsVideoPage = location.href.includes('/video-');
 		const earlyIsProfilePlaylists = /\/profile\/.*\/playlists\//.test(location.href);
 		let protect = '';
 		if (earlyIsVideoPage) protect += ':not(#inplaylistsdiv *)';
 		if (earlyIsProfilePlaylists) protect += ':not(.ep-cols-container .streamevents *)';
+
 		const hideSelectors = [
 			`div.mb:not(.hdy)${protect}`,
 			`div.mb:has(div.mbimg span.vrico)${protect}`,
 			`div.mb:has(span.mb-uploader.ischannel)${protect}`
 		].join(',\n');
+
 		const earlyCss = `
 			${hideSelectors} { display: none !important; }
 			#toptopbelin a[href="/cat/vr-porn/"] { display: none !important; }
@@ -173,6 +209,7 @@
 	}
 
 	const main = () => {
+
 		// =============================================================================
 		// UTILITY FUNKTIONEN
 		// =============================================================================
@@ -188,6 +225,7 @@
 
 		const addStyles = (css) => GM_addStyle(css);
 
+		/** addStyles()-Wrapper, der doppelte IDs unterbindet. */
 		const addStyleOnce = (id, css) => {
 			if (document.getElementById(id)) return;
 			const style = document.createElement('style');
@@ -196,6 +234,7 @@
 			(document.head || document.documentElement).appendChild(style);
 		};
 
+		/** Pollt, bis predicate(el) true liefert. Gibt eine cancel()-Funktion zurueck. */
 		const waitFor = (predicate, { timeout = 5000, interval = 100 } = {}) => {
 			let tries = Math.ceil(timeout / interval);
 			const id = setInterval(() => {
@@ -205,8 +244,12 @@
 			return () => clearInterval(id);
 		};
 
+		/** nodeType-Kurzcheck fuer Element / Document / DocumentFragment. */
 		const isQueryable = (node) => !!node && (node.nodeType === 1 || node.nodeType === 9 || node.nodeType === 11);
-		const collectRoots = (addedNodes) => Array.from(addedNodes || []).filter(isQueryable);
+
+		/** Sammelt die Knoten aus addedNodes, die selbst durch querySelectorAll passen. */
+		const collectRoots = (addedNodes) =>
+		Array.from(addedNodes || []).filter(isQueryable);
 
 		const HREF = location.href;
 
@@ -220,9 +263,20 @@
 			const getPlayer = () => {
 				const vjs = unsafeWindow.videojs;
 				if (typeof vjs !== 'function') return null;
-				try { return vjs('EPvideo') || null; } catch { return null; }
+				try {
+					return vjs('EPvideo') || null;
+				} catch {
+					return null;
+				}
 			};
 
+			// EIN Zustand pro Player, damit startPlayback() exakt einmal laeuft.
+			// Ohne diese Sperre rief der MutationObserver bei praktisch jeder
+			// Seitenmutation (Werbung, Kommentare, verwandte Videos) startPlayback()
+			// erneut auf: muted(true) + play() wurden dauernd wiederholt. Symptome:
+			// "Video bleibt stumm" (unmutePlayer war danach ein No-op) und "Klick auf
+			// Pause startet es wieder und mutet wieder".
+			// Achtung: ein videojs-Player ist KEIN DOM-Element -> kein dataset.
 			const handled = new WeakSet();
 			const unmuted = new WeakSet();
 
@@ -239,6 +293,11 @@
 				window.addEventListener('keydown', onUserInteraction, { once: true });
 			};
 
+			// Setzt Lautstaerke + unmute, idempotent (playing kann mehrfach feuern).
+			// Raeumt die Interaktions-Listener in JEDEM Zweig auf: bei einem zweiten
+			// 'playing' kehrt die Funktion sofort zurueck - bliebe clearInteraction
+			// danach aus, wuerde der naechste Klick weiterhin als Startsignal
+			// missverstanden und das Video mit muted(true)+play() zurueckholen.
 			const unmutePlayer = (player) => {
 				if (!player) return;
 				clearInteractionListeners();
@@ -250,9 +309,13 @@
 
 			const startPlayback = (player) => {
 				if (!player) return false;
+				// Laeuft dieser Player bereits? Dann NICHTS mehr anfassen - insbesondere
+				// kein muted(true) und kein play(), sonst hebt jeder spaetere Observer-
+				// oder Interaktions-Trigger den Zustand des Nutzers wieder auf.
 				if (handled.has(player)) return true;
 				handled.add(player);
 
+				// Autoplay ist nur mit Ton erlaubt -> erst stummschalten, dann laufen lassen.
 				player.muted(true);
 				player.one('playing', () => unmutePlayer(player));
 
@@ -260,14 +323,21 @@
 				if (playPromise && typeof playPromise.then === 'function') {
 					playPromise
 					.then(() => unmutePlayer(player))
-					.catch(() => bindInteractionListeners());
+					.catch(() => {
+						// Autoplay geblockt: erster Klick/Tastendruck startet es mit Ton.
+						bindInteractionListeners();
+					});
 				}
 				return true;
 			};
 
+			// Reagiert auf eine echte Nutzeraktion. Kein muted(true) hier: bei einer
+			// Nutzergeste ist play() auch mit Ton erlaubt, und ein erneutes Stumm-
+			// schalten war genau das, was einen Pause-Klick unmoeglich gemacht hat.
 			function onUserInteraction() {
 				clearInteractionListeners();
 				const player = getPlayer();
+				// Laufen die Player schon mit Ton? Dann gehoert der Klick dem Nutzer.
 				if (!player || unmuted.has(player)) return;
 				const playPromise = player.play();
 				if (playPromise && typeof playPromise.then === 'function') {
@@ -286,6 +356,7 @@
 				}
 			}, CONFIG.UNMUTE_RETRY_MS);
 
+			// Auf SPA-Navigation achten: neuer Player, gleiche Seite.
 			new MutationObserver(debounce(() => {
 				if (!document.getElementById('EPvideo')) return;
 				startPlayback(getPlayer());
@@ -303,6 +374,7 @@
 				if (moreRelated) moreRelated.style.display = 'none';
 			};
 			showAllRelated();
+			// Nach dem ersten Rendern kann #relateddiv spaeter erst erscheinen.
 			waitFor(() => {
 				showAllRelated();
 				return document.getElementById('relateddiv');
@@ -315,6 +387,7 @@
 		const createFullscreenScrollHandler = (selector, offset) => {
 			let userScrolled = false;
 			const markScrolled = () => { userScrolled = true; };
+			// Sobald der Nutzer selbst scrollt, darf der Auto-Scroll nicht mehr dazwischenfunken.
 			window.addEventListener('wheel', markScrolled, { passive: true, once: true });
 			window.addEventListener('touchmove', markScrolled, { passive: true, once: true });
 			window.addEventListener('keydown', markScrolled, { once: true });
@@ -332,14 +405,21 @@
 				window.scrollTo({ top: scrollY, behavior: 'smooth' });
 			};
 
+			// NUR noch beim Verlassen von Fullscreen zurueckscrollen - das war das
+			// gewuenschte Verhalten. Der frueher hier haengende MutationObserver feuerte
+			// bei JEDER DOM-Aenderung (Thumbnails/Werbung beim Scrollen) und riss die
+			// Seite staendig zum Player zurueck.
 			document.addEventListener('fullscreenchange', () => {
 				if (!document.fullscreenElement) {
 					setTimeout(() => scrollToTarget(true), 50);
 				}
 			});
 
+			// Erster Layout-Aufbau: nur solange der Nutzer noch nicht selbst gescrollt hat.
 			setTimeout(() => scrollToTarget(), 100);
 			setTimeout(() => scrollToTarget(), 800);
+
+			// KEIN MutationObserver mehr.
 		};
 
 		if (HREF.includes('eporner.com/video')) createFullscreenScrollHandler('video', CONFIG.EPORNER_SCROLL_OFFSET);
@@ -351,6 +431,11 @@
 		const bunkerRegex = /^https?:\/\/[^/]*bunkr\.[a-z]+/i;
 		const balbumsRegex = /^https?:\/\/([^/]+\.)?balbums\.st(\/|$)/i;
 
+		/**
+	 * Setzt das Favicon, indem es das href des vorhandenen <link> ueberschreibt.
+	 * Vorher: alle Icon-Links entfernen und neu anlegen -> Flackern, erneuter
+	 * Request und apple-touch-icon (iOS) wurde mitgeloescht.
+	 */
 		const setFavicon = (iconDataUri) => {
 			const links = Array.from(document.querySelectorAll('link[rel~="icon"]'));
 			const target = links.find(l => (l.getAttribute('type') || '').startsWith('image/')) || links[0];
@@ -378,41 +463,54 @@
 			if (matchedIcon) {
 				let applying = false;
 				const apply = () => {
-					if (applying) return;
+					if (applying) return;          // nicht in die eigene Mutation laufen
 					applying = true;
 					setFavicon(matchedIcon.icon);
 					applying = false;
 				};
 				apply();
 
+				// balbums/setzt das Favicon spaeter selbst -> beobachten und erneut setzen.
 				if (balbumsRegex.test(HREF)) {
 					new MutationObserver(() => {
 						const current = document.querySelector('link[data-gm-favicon]');
 						if (!current || current.getAttribute('href') !== matchedIcon.icon) apply();
 					}).observe(document.head || document.documentElement, {
-						childList: true, subtree: true, attributes: true, attributeFilter: ['href']
+						childList: true,
+						subtree: true,
+						attributes: true,
+						attributeFilter: ['href']
 					});
 				}
 			}
 		}
 
 		// =============================================================================
-		// FILTER: LOW-QUALITY & VR (Eporner)
+		// FILTER: LOW-QUALITY & VR (Eporner) & VR -> HD BTN (Hauptseite)
 		// =============================================================================
 		if (isOn('lowQualityFilter') && HREF.includes('eporner.com')) {
+			// 1. CSS EINMALIG global -> verhindert das Flackern des VR-Links vor dem JS.
 			addStyleOnce('custom-eporner-style', `
-			#toptopbelin a[href="/cat/vr-porn/"] { display: none !important; }
-		`);
+      #toptopbelin a[href="/cat/vr-porn/"] { display: none !important; }
+    `);
 
 			const isVideoPage = HREF.includes('/video-');
+			// Regex prueft auf /profile/IRGENDWAS/playlists/
 			const isProfilePlaylistsPage = /\/profile\/.*\/playlists\//.test(HREF);
 
 			const isProtected = (el) => {
+				// 1. Schutz fuer Playlisten auf einer Video-Seite
 				if (isVideoPage && el.closest('#inplaylistsdiv')) return true;
+				// 2. Schutz fuer Playlisten auf der Profil-Seite
 				if (isProfilePlaylistsPage && el.closest('.ep-cols-container .streamevents')) return true;
 				return false;
 			};
 
+			/**
+     * Baut neben dem (versteckten) VR-Link einen echten HD-Link ein, statt den
+     * href umzuschreiben. Vorher: Link bekam 'hd-ready' + sichtbar - wenn Eporner
+     * die Navigation neu rendert, war der Zustand wieder weg.
+     */
 			const fixVrNavLink = () => {
 				const vrLink = document.querySelector('#toptopbelin a[href="/cat/vr-porn/"]');
 				if (!vrLink || vrLink.dataset.gmHd === '1') return;
@@ -427,9 +525,9 @@
 			};
 
 			const isLowQuality = (mb) => {
-				if (!mb.classList.contains('hdy')) return true;
-				if (mb.querySelector('div.mbimg span.vrico')) return true;
-				if (mb.querySelector('span.mb-uploader.ischannel')) return true;
+				if (!mb.classList.contains('hdy')) return true;                       // kein HD-Badge
+				if (mb.querySelector('div.mbimg span.vrico')) return true;            // VR
+				if (mb.querySelector('span.mb-uploader.ischannel')) return true;       // Channel-Upload
 				return false;
 			};
 
@@ -447,17 +545,24 @@
 					if (isLowQuality(el)) el.remove();
 				});
 
+				// Leere Tages-Container entfernen.
 				root.querySelectorAll('div.streameventsday.showAll').forEach(container => {
 					if (container.dataset.gmChecked === '1') return;
 					container.dataset.gmChecked = '1';
+					// Auf der Profil-Playlist-Seite nicht loeschen: geschuetzte Playlisten
+					// haben kein '.hdy' und der Container waere sonst faelschlich "leer".
 					if (isProfilePlaylistsPage && container.closest('.ep-cols-container')) return;
 					if (!container.querySelector('div.mb.hdy')) container.remove();
 				});
 			};
 
+			// Kompletter Durchlauf beim Laden.
 			processRoot(document);
 
+			// Danach inkrementell nur die tatsaechlich neu eingefuegten Knoten, gebuendelt
+			// ueber einen Debounce (Scrollen laedt Dutzende Thumbnails nach).
 			let pendingRoots = [];
+
 			const flush = debounce(() => {
 				const roots = pendingRoots;
 				pendingRoots = [];
@@ -493,19 +598,35 @@
 			const ON_COLOR = 'green';
 
 			addStyles(`
-			#simplemodal-overlay, .simplemodal-container { display: none !important; }
-			${BTN_IDS} {
-				background: ${OFF_COLOR} !important;
-				color: white;
-				padding-left: 12px !important;
-				cursor: pointer;
-			}
-			${BTN_IDS}.added { background: ${ON_COLOR} !important; }
-		`);
+      #simplemodal-overlay, .simplemodal-container { display: none !important; }
+      ${BTN_IDS} {
+          background: ${OFF_COLOR} !important;
+          color: white;
+          padding-left: 12px !important;
+          cursor: pointer;
+      }
+      ${BTN_IDS}.added { background: ${ON_COLOR} !important; }
+    `);
 
 			const saveSpan = document.querySelector('span.uvmspn5');
 
 			if (saveSpan) {
+				// ------------------------------------------------------------------------
+				// Modal-Handling
+				//
+				// Eporner hat das "Save to..."-Modal ausgetauscht: Die alten Klassen
+				// (#simplemodal-overlay / .simplemodal-container) gibt es nicht mehr,
+				// deshalb griff das display:none aus dem CSS nicht mehr und das Modal,
+				// das wir zum Befuellen einmal anklicken, blieb einfach offen.
+				//
+				// Neue Strategie:
+				//   1. Modal nur anklicken, wenn die Checkboxen nicht schon im DOM liegen
+				//      (das neue Modal ist evtl. dauerhaft gerendert -> gar kein Klick).
+				//   2. Nach dem Bauen der Buttons das Modal ueber den eigenen X-Button
+				//      bzw. Escape schliessen lassen.
+				//   3. Klappt das nicht: Modal generisch finden und per Inline-Style
+				//      verstecken. Klick auf den Original-Button gibt es wieder frei.
+				// ------------------------------------------------------------------------
 				let hiddenModalEls = [];
 
 				const isShown = (el) => {
@@ -516,10 +637,13 @@
 					return r.width > 0 && r.height > 0;
 				};
 
+				/** Findet Panel + Overlay des Save-Modals rueckwaerts von den Checkboxen. */
 				const findSaveModal = () => {
 					const anchor = document.querySelector('#stl-wl, #stl-fav, input[id^="stl-pl-"]');
 					if (!anchor) return null;
 
+					// Panel: naechster Vorfahre mit modal/popup/dialog im Namen,
+					// sonst naechster positionierter Vorfahre.
 					let panel = anchor.closest('[class*="modal" i], [class*="popup" i], [class*="dialog" i]');
 					if (!panel) {
 						let el = anchor.parentElement;
@@ -531,6 +655,9 @@
 					}
 					if (!panel) return null;
 
+					// Overlay: aeusserster fixierter Vollbild-Vorfahre (Backdrop). Aufsteigen
+					// stoppen, wenn der Kandidat echten Seitencode enthaelt (dann ist es
+					// kein Modal-Overlay mehr, sondern ein Seiten-Wrapper).
 					let overlay = panel;
 					let p = panel.parentElement;
 					while (p && p !== document.body) {
@@ -542,6 +669,7 @@
 						p = p.parentElement;
 					}
 
+					// Manche Modals legen die Abdunklung als eigenes Element NEBEN das Panel.
 					const extras = [];
 					for (const sib of overlay.parentElement?.children || []) {
 						if (sib === overlay || overlay.contains(sib) || sib.contains(overlay)) continue;
@@ -553,16 +681,18 @@
 					return { panel, overlay, extras };
 				};
 
+				/** Schliesst das Modal ueber den eigenen X-Button (falls auffindbar). */
 				const tryCloseButton = (panel) => {
 					const candidates = panel.querySelectorAll(
 						'[class*="close" i], [aria-label*="close" i], [data-dismiss], .simplemodal-close'
 					);
 					for (const btn of candidates) {
 						const r = btn.getBoundingClientRect();
-						if (r.width > 64 || r.height > 64) continue;
+						if (r.width > 64 || r.height > 64) continue; // nur kleine X-Elemente
 						btn.click();
 						return true;
 					}
+					// X als Text-Zeichen (✕, ×, ...) als Rueckfallebene
 					for (const el of panel.querySelectorAll('button, span, i, div')) {
 						if (el.childElementCount) continue;
 						const t = (el.textContent || '').trim();
@@ -581,20 +711,28 @@
 				};
 
 				const legacyHideSaveModal = () => {
+					// Fallback fuer das alte simplemodal (falls Eporner zurueckwechselt).
 					const oldContainer = document.querySelector('.simplemodal-container');
 					if (oldContainer) {
 						oldContainer.style.setProperty('display', 'none', 'important');
-						document.getElementById('simplemodal-overlay')?.style.setProperty('display', 'none', 'important');
+						document.getElementById('simplemodal-overlay')
+							?.style.setProperty('display', 'none', 'important');
 						return;
 					}
 
 					const modal = findSaveModal();
-					if (!modal) { pressEscape(); return; }
-					if (!isShown(modal.panel) && !isShown(modal.overlay) && !modal.extras.some(isShown)) return;
+					if (!modal) { pressEscape(); return; }        // gar nicht (mehr) da
+					if (!isShown(modal.panel) && !isShown(modal.overlay) && !modal.extras.some(isShown)) {
+						return;                                     // schon geschlossen
+					}
 
+					// 1. Versuch: seiteneigener X-Button ...
 					if (tryCloseButton(modal.panel)) return;
+
+					// 2. Versuch: Escape (viele Eigenbau-Modals hoeren darauf) ...
 					pressEscape();
 
+					// 3. Falls beides nichts bringt: hart verstecken.
 					setTimeout(() => {
 						const again = findSaveModal();
 						if (!again) return;
@@ -602,6 +740,7 @@
 						if (!targets.length) return;
 						hiddenModalEls = targets;
 						targets.forEach(el => el.style.setProperty('display', 'none', 'important'));
+						console.log('[Eporner] Save-Modal per Fallback versteckt:', targets);
 					}, 350);
 				};
 
@@ -610,38 +749,48 @@
 					hiddenModalEls = [];
 				};
 
+				// ------------------------------------------------------------------------
+				// Lautloses Befuellen: Solange wir das Modal selbst zum Auslesen der
+				// Checkboxen oeffnen, ist #EPmodal-overlay per CSS unsichtbar
+				// (visibility/opacity, NICHT display:none - die Seite soll normal damit
+				// arbeiten koennen). Danach wird es ueber die seiteneigene Close-Funktion
+				// regulaer geschlossen und die Sperre wieder entfernt.
+				// ------------------------------------------------------------------------
 				const silentStyle = document.createElement('style');
 				silentStyle.id = 'gm-silent-save-modal';
 				silentStyle.textContent = `
-				#EPmodal-overlay {
-					visibility: hidden !important;
-					opacity: 0 !important;
-					pointer-events: none !important;
-					transition: none !important;
-					animation: none !important;
-				}`;
+					#EPmodal-overlay {
+						visibility: hidden !important;
+						opacity: 0 !important;
+						pointer-events: none !important;
+						transition: none !important;
+						animation: none !important;
+					}`;
 				const releaseSilent = () => silentStyle.remove();
 
+				/** Schliesst das Modal ueber die seiteneigene Funktion / den X-Button. */
 				const closeSaveModalNative = () => {
 					const btn = document.querySelector('#EPmodal-overlay #modal-save-to .ep-modal-close');
 					if (btn) { btn.click(); return true; }
 					const uw = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 					if (document.getElementById('EPmodal-overlay') && typeof uw.EP_modal_playlist_close === 'function') {
-						try { uw.EP_modal_playlist_close(); return true; } catch (e) {}
+						try { uw.EP_modal_playlist_close(); return true; } catch (e) { /* weiter zum Fallback */ }
 					}
 					return false;
 				};
 
 				const hideSaveModal = () => {
+					// Modal wurde nicht von uns geoeffnet -> alte Logik genuegt.
 					if (!silentStyle.isConnected) { legacyHideSaveModal(); return; }
 
 					let tries = 0;
 					const attempt = () => {
-						if (!silentStyle.isConnected) return;
+						if (!silentStyle.isConnected) return;       // User hat selbst geklickt
 						if (closeSaveModalNative()) {
 							setTimeout(releaseSilent, 60);
 							return;
 						}
+						// Overlay evtl. noch nicht gerendert -> kurz weiter versuchen (~1s).
 						if (++tries < 40) { setTimeout(attempt, 25); return; }
 						releaseSilent();
 						legacyHideSaveModal();
@@ -649,13 +798,19 @@
 					attempt();
 				};
 
+				// Modal nur oeffnen, wenn die Checkboxen nicht schon im DOM liegen.
 				if (!document.querySelector('#stl-wl, #stl-fav, input[id^="stl-pl-"]')) {
 					(document.head || document.documentElement).appendChild(silentStyle);
 					saveSpan.click();
 				}
 
+				// Klickt der User selbst auf den Button, sofort freigeben.
 				saveSpan.addEventListener('click', (e) => { if (e.isTrusted) releaseSilent(); }, true);
 
+				// Die Farbe wird INLINE gesetzt, nicht per Klasse. Grund: '.added' ist
+				// bei Eporner ein Klassenname der Seite selbst. Sobald die Seite ihre
+				// eigenen Playlist-Knoepfe neu rendert, landet '.added' auch auf unseren
+				// Spans und die Seiten-CSS faerbt sie gruen - unabhaengig vom Zustand.
 				const setColor = (button, isChecked) => {
 					const color = isChecked ? ON_COLOR : OFF_COLOR;
 					button.style.setProperty('background', color, 'important');
@@ -678,6 +833,8 @@
 					syncButton(checkbox, button, labelOn, labelOff);
 					insertAfter.parentNode.insertBefore(button, insertAfter.nextSibling);
 
+					// Checkbox bei jedem Zugriff neu suchen - Eporner rendert das Modal
+					// nach einem Klick evtl. neu, eine alte Referenz zeigt dann ins Leere.
 					const liveCheckbox = () => document.getElementById(checkbox.id) || checkbox;
 
 					let syncTimer;
@@ -691,13 +848,18 @@
 					return button;
 				};
 
+				/** Fallback-Label aus dem sichtbaren Text des Labels holen. */
 				const inferLabels = (checkbox) => {
-					const label = checkbox.closest('label') || document.querySelector(`label[for="${checkbox.id}"]`);
+					const label = checkbox.closest('label')
+					|| document.querySelector(`label[for="${checkbox.id}"]`);
 					const text = (label?.textContent || checkbox.getAttribute('data-name') || 'Playlist').trim();
 					return [`✅ In ${text}`, `➕ Add to ${text}`];
 				};
 
 				let built = false;
+
+				// Sofort reagieren, sobald die Checkboxen im DOM auftauchen (statt auf den
+				// naechsten 100ms-Poll zu warten) - so ist das Modal gar nicht erst sichtbar.
 				const checkboxObserver = new MutationObserver(() => {
 					if (!built && document.querySelector('#stl-wl, #stl-fav, input[id^="stl-pl-"]')) {
 						checkboxObserver.disconnect();
@@ -716,6 +878,7 @@
 					setTimeout(() => checkboxObserver.disconnect(), 6000);
 				}
 
+				// Sicherheitsnetz: scheitert das Befuellen, Modal nach 6s trotzdem zu.
 				setTimeout(() => { if (!built) { hideSaveModal(); releaseSilent(); } }, 6000);
 
 				function buildButtons() {
@@ -739,11 +902,15 @@
 						lastBtn = createButton(cb, btnId, labels[0], labels[1], lastBtn) || lastBtn;
 					});
 
+					// Modal wieder schliessen - das machte frueher das display:none-CSS.
 					hideSaveModal();
 
+					// Klick auf den Original-Button: eigenes Verstecken aufheben, die
+					// Seite oeffnet das Modal dann selbst wieder normal.
 					saveSpan.addEventListener('click', () => {
 						releaseSilent();
 						restoreSaveModal();
+						// alter simplemodal-Fallback: per Inline-Style sichtbar machen
 						document.querySelector('#simplemodal-overlay')?.style.setProperty('display', 'block', 'important');
 						document.querySelector('.simplemodal-container')?.style.setProperty('display', 'block', 'important');
 					});
@@ -759,34 +926,37 @@
 			const { jQuery: $, EPwatchLaterList, EPt, EPchangeWatchLater, EPcheckVideos } = unsafeWindow;
 
 			if ($ && EPwatchLaterList && EPchangeWatchLater) {
+				// CSS-Regel fuer den Hover-Effekt einmalig in den Head laden.
 				addStyleOnce('ep-custom-hover-css', `
-				.mb .watchlater {
-					opacity: 0;
-					transition: opacity 0.15s ease-in-out;
-					pointer-events: none;
-				}
-				.mb:hover .watchlater {
-					opacity: 1;
-					pointer-events: auto;
-				}
-			`);
+        .mb .watchlater {
+            opacity: 0;
+            transition: opacity 0.15s ease-in-out;
+            /* Wichtig, damit unsichtbare Boxen keine Klicks abfangen: */
+            pointer-events: none;
+        }
+        .mb:hover .watchlater {
+            opacity: 1;
+            pointer-events: auto;
+        }
+      `);
 
 				const isInWatchLater = (videoId) => typeof EPwatchLaterList[`v${videoId}`] !== 'undefined';
 
 				const createWatchLaterBox = (element) => {
+					// id und dataset.id sind Pflicht - vorher griff's auf 'vundefined'.
 					const videoId = element.dataset.id;
 					if (!element.id || !videoId || element.querySelector('.watchlater')) return;
 
 					let isAdded = isInWatchLater(videoId);
 
 					const box = $(`
-					<div class="watchlater ${isAdded ? 'added' : ''}">
-						<span>${isAdded ? EPt('Added') : EPt('Watch later')}</span><i></i>
-					</div>
-				`);
+                <div class="watchlater ${isAdded ? 'added' : ''}">
+                    <span>${isAdded ? EPt('Added') : EPt('Watch later')}</span><i></i>
+                </div>
+            `);
 
 					box.on('click', (e) => {
-						e.preventDefault();
+						e.preventDefault(); // verhindert unerwartetes Scrollen/Navigieren
 						e.stopPropagation();
 
 						EPchangeWatchLater(videoId, isAdded ? 0 : 1);
@@ -819,6 +989,7 @@
 						});
 					});
 
+					// EPcheckVideos ist teuer -> nur aufrufen, wenn wirklich neue Thumbs kamen.
 					if (sawNewThumb && typeof EPcheckVideos === 'function') EPcheckVideos();
 				};
 
@@ -836,9 +1007,14 @@
 		// =============================================================================
 		if (isOn('uploadDate') && HREF.includes('eporner.com/video-')) {
 			const CLOCK_ICON = `<svg width="16" height="16" viewBox="0 0 24 24" style="margin-right: 4px; fill: #999;">
-			<path d="M19 3h-1V1h-2v2H8V1H6v2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V9h14v10zm0-12H5V5h14v2zM7 11h10v2H7zm0 4h10v2H7zm0 4h10v2H7z"/>
-		</svg>`;
+            <path d="M19 3h-1V1h-2v2H8V1H6v2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V9h14v10zm0-12H5V5h14v2zM7 11h10v2H7zm0 4h10v2H7zm0 4h10v2H7z"/>
+        </svg>`;
 
+			/**
+     * Vorher wurde der JSON-Text mit .replace(/\\+/g, '\\\\') "bereinigt" - das
+     * verdoppelt jeden Backslash und zerstoert damit gueltige Escapes.
+     * Also: erst roh parsen, dann @graph, dann Regex als letzte Rettung.
+     */
 			const readUploadDate = (raw) => {
 				if (!raw) return null;
 				try {
@@ -852,7 +1028,7 @@
 						const hit = parsed['@graph'].find(n => n && n.uploadDate);
 						if (hit) return hit.uploadDate;
 					}
-				} catch {}
+				} catch { /* faellt unten in den Regex */ }
 				const match = raw.match(/"uploadDate"\s*:\s*"([^"]+)"/);
 				return match ? match[1] : null;
 			};
@@ -864,8 +1040,12 @@
 				const date = new Date(uploadDate);
 				if (!Number.isNaN(date.getTime())) {
 					const formatted = date.toLocaleString('de-DE', {
-						day: '2-digit', month: '2-digit', year: 'numeric',
-						hour: '2-digit', minute: '2-digit', hour12: false
+						day: '2-digit',
+						month: '2-digit',
+						year: 'numeric',
+						hour: '2-digit',
+						minute: '2-digit',
+						hour12: false
 					}) + ' Uhr';
 
 					const qualityElements = document.querySelectorAll('span.vid-quality');
@@ -876,6 +1056,7 @@
 							const dateSpan = document.createElement('span');
 							dateSpan.className = 'upload-date-span';
 							dateSpan.style.cssText = 'margin-left: 10px; color: #999; font-size: 12px; display: inline-flex; align-items: center; vertical-align: middle;';
+							// textContent statt innerHTML - keine Template-Zeichen aus der Seite.
 							dateSpan.insertAdjacentHTML('afterbegin', CLOCK_ICON);
 							dateSpan.appendChild(document.createTextNode(` ${formatted}`));
 							lastQuality.parentNode.insertBefore(dateSpan, lastQuality.nextSibling);
@@ -891,14 +1072,17 @@
 							}
 						}
 					}
+				} else {
+					console.warn('[Eporner] Ungueltiges uploadDate:', uploadDate);
 				}
 			}
 		}
 
 		// =============================================================================
-		// BUNKR: DATEIEN FILTERN (Punkt 1 Fix)
+		// BUNKR: DATEIEN FILTERN
 		// =============================================================================
 		if (isOn('bunkrFilter') && HREF.includes('bunkr.') && (HREF.includes('/a/') || HREF.includes('/f/'))) {
+			/** Nur die echte Endung des Dateinamens pruefen, nicht irgendein Substring. */
 			const filenameFrom = (value) => {
 				if (!value) return '';
 				return String(value).split(/[?#]/)[0].split('/').pop() || '';
@@ -931,6 +1115,9 @@
 				});
 			};
 
+			// debounce() behaelt nur die Argumente des LETZTEN Aufrufs -> frueher gingen
+			// Roots aus frueheren Mutationen verloren (pending wurde schon geleert).
+			// Jetzt sammelt pending bis zum Debounce-Ende, der Callback leert es erst dann.
 			const pending = new Set();
 			const sweep = debounce(() => {
 				const roots = Array.from(pending);
@@ -948,7 +1135,7 @@
 		}
 
 		// =============================================================================
-		// EPORNER: PROFIL-FILTER (Punkt 2 Fix)
+		// EPORNER: PROFIL-FILTER (z. B. TrunkSSJ)
 		// =============================================================================
 		for (const [profile, selector] of Object.entries(CONFIG.HIDE_PROFILE_ENTRIES)) {
 			if (!HREF.includes(`eporner.com/profile/${profile}`)) continue;
@@ -961,6 +1148,11 @@
 
 			removeEntries();
 
+			// Nur triggern, wenn wirklich neue Elemente hinzugefuegt wurden - sonst
+			// feuert der Observer auch bei jedem eigenen remove().
+			// debounce() reicht nur die Argumente des letzten Aufrufs durch. War das ein
+			// reiner remove()-Batch, wurde ein davor liegender add-Batch nie verarbeitet.
+			// Daher: Flag im Observer setzen, der Debounce wertet nur das Flag aus.
 			let dirty = false;
 			const runRemoval = debounce(() => {
 				if (!dirty) return;
@@ -977,7 +1169,7 @@
 		}
 
 		// =============================================================================
-		// MENU
+		// MENU (GM_registerMenuCommand)
 		// =============================================================================
 		// registerToggle('autoUnmute', 'Auto-Unmute & Autoplay (Eporner)');
 		// registerToggle('lowQualityFilter', 'Low-Quality/VR/Channel-Filter (Eporner)');
@@ -986,8 +1178,10 @@
 		// registerToggle('showAllRelated', 'Alle verwandten Videos anzeigen');
 		// registerToggle('uploadDate', 'Upload-Datum anzeigen');
 		// registerToggle('bunkrFilter', 'Dateifilter (Bunkr/Balbums)');
+
 	};
 
+	// Rest erst ausfuehren, wenn <body> existiert (Script startet bei document-start).
 	if (document.readyState === 'loading') {
 		document.addEventListener('DOMContentLoaded', main, { once: true });
 	} else {
