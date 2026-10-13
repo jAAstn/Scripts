@@ -2,9 +2,9 @@
 // @name         Eporner & Bunkr QOL++
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      5.5
+// @version      5.6
 // @description  Enhances Eporner and Bunkr with auto-unmute, UI fixes, auto-show related, favicon changing, fullscreen exit scrolling, filtering of low-res/VR content, and improved watch later buttons.
-// @include      *://*.eporner.com*
+// @include        *://*.eporner.com/*
 // @include      *://bunkr.*/*
 // @include      *://balbums.*/*
 // @run-at       document-start
@@ -13,115 +13,19 @@
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_registerMenuCommand
-// @grant        GM_addStyle
 // @icon         https://cdn-icons-png.flaticon.com/512/3998/3998861.png
 // ==/UserScript==
-/*
-  5.4 -> 5.5
-  - BUG: Low-Quality/VR/Channel-Thumbs blitzten nach dem Laden kurz auf (~1ms),
-    bevor sie ausgeblendet wurden. Ursache: Die Frueh-CSS-Regeln griffen nicht
-    fuer alle Thumbs (z. B. Klassen oder Kind-Elemente kamen erst spaeter ins DOM),
-    und das JS-Entfernen lief erst nach DOMContentLoaded.
-    Fix: Frueh-Observer (document-start) klassifiziert jeden div.mb in einer
-    Mikrotask, also vor dem Paint. Unklassifizierte Thumbs sind bis dahin
-    unsichtbar (visibility). Geschuetzte Bereiche (Playlisten) bleiben sichtbar.
-    Sicherheitsnetz: Die Sperre faellt nach 3s automatisch weg.
-  - Versionsheader auf 5.5 angehoben.
 
-  5.3 -> 5.4
-  - BUG: Bunkr-Filter verlor Knoten. debounce() reicht nur die Argumente des
-    LETZTEN Aufrufs durch, pending wurde aber schon vor dem Debounce geleert ->
-    Roots frueherer Mutationen gingen verloren. Jetzt sammelt pending bis zum
-    Debounce-Ende, der Callback leert es erst dort.
-  - BUG: Profil-Filter (TrunkSSJ) hatte dasselbe Problem. War der letzte Batch
-    ein reiner remove()-Batch (durch den eigenen Filter), wurde ein davor
-    liegender add-Batch nie verarbeitet. Fix: dirty-Flag im Observer, der
-    Debounce wertet nur das Flag aus.
-  - Menue-Schalter aktiviert: registerToggle() war auskommentiert, obwohl der
-    5.0-Changelog Persistenz und Menue versprach. Alle 7 Module sind jetzt ueber
-    das Tampermonkey-Menue schaltbar (Reload noetig).
-  - Low-Quality/VR/Channel-Thumbs werden per Frueh-CSS ab document-start
-    versteckt, bevor das JS sie entfernt (kein kurzes Aufblitzen mehr).
-    Geschuetzte Playlist-Bereiche sind per :not() ausgenommen (wie isProtected).
-    Dafuer: @run-at document-start; der Rest des Scripts laeuft in main() und
-    startet bei DOMContentLoaded.
-  - @include *://*eporner.com* ersetzt durch @match *://*.eporner.com/*
-    (matchte vorher jede URL, die 'eporner.com' irgendwo enthielt).
-    Bunkr/Balbums bleiben @include (kein Wildcard-TLD in @match), nur mit /*.
-  - Versionsheader auf 5.4 angehoben.
-
-  5.21 -> 5.3
-  - Umstellung auf @run-at document-start für flackerfreien Start.
-  - Früh-CSS injiziert Low-Quality/VR/Channel-Thumbs sofort beim Laden aus.
-  - Bunkr-Filter Debounce-Fix (gesammelte Roots gehen nicht mehr verloren).
-  - Profil-Filter MutationObserver mit State-Flag abgesichert.
-  - Vollständige Kapselung der Hauptlogik in main() via DOMContentLoaded.
-
-  5.1 -> 5.21
-  - BUG: Save-to-Modal blitzte nach dem Laden kurz auf. Das Script oeffnet das
-    Modal, um die Checkboxen auszulesen, und schliesst es danach wieder. Dieser
-    Klick war fuer den Nutzer sichtbar (ca. 1ms).
-    Fix: #EPmodal-overlay wird waehrend dieses Vorgangs per CSS unsichtbar
-    gemacht (visibility/opacity/pointer-events, bewusst NICHT display:none, damit
-    EP.modal normal weiterarbeitet). Die Sperre wird aufgehoben, sobald das Modal
-    wieder geschlossen ist, oder sofort bei einem echten Klick des Nutzers.
-  - Schnelleres Erkennen: zusaetzlich zum 100ms-Polling beobachtet ein
-    MutationObserver das DOM und baut die Buttons, sobald die Checkboxen da sind.
-  - Schliessen ueber die Seite selbst: .ep-modal-close bzw. EP_modal_playlist_close()
-    statt Raten ueber Klassennamen. Dadurch wird auch EP.modal.close() korrekt
-    ausgefuehrt und der Scroll-Lock wieder freigegeben.
-  - Die alte Suche (findSaveModal / tryCloseButton / Escape / display:none) bleibt
-    nur noch als Fallback erhalten, falls Eporner zurueckwechselt. Sie traf im
-    neuen Markup die falschen Elemente (ul.modal-save-to-list statt des Panels).
-  - Manueller Klick auf den Original-Save-Button hebt die Sperre sofort auf.
-  - Sicherheitsnetz: nach 6s wird das Modal in jedem Fall geschlossen und die
-    Sperre entfernt, falls das Befuellen scheitert.
-  - Versionsheader auf 5.21 angehoben.
-
-  5.0 -> 5.1
-  - BUG: Video blieb stumm und liess sich nicht pausieren. startPlayback() war
-    nicht idempotent: der MutationObserver auf document.body rief es bei JEDER
-    Seitenmutation erneut auf (Werbung, Kommentare, verwandte Videos) und
-    setzte jedes Mal muted(true) + play(). Da unmutePlayer per WeakSet nur EIN
-    Mal entmutet, blieb der Ton danach endgueltig weg - und ein Klick auf Pause
-    wurde vom selben Pfad wieder in play()+muted(true) umgedeutet.
-    Fix: handled-WeakSet, startPlayback() fasst einen Player nur noch einmal an.
-  - HARTENING: clearInteractionListeners() laeuft jetzt in JEDEM Zweig von
-    unmutePlayer, nicht nur nach dem Setzen. Sonst bliebe ein Click-Handler
-    stehen, wenn 'playing' ein zweites Mal feuert.
-  - onUserInteraction() setzt kein muted(true) mehr: bei einer Nutzergeste ist
-    play() auch mit Ton erlaubt, und das erneute Stummschalten war die Ursache
-    dafuer, dass Pause nicht funktionierte.
-  - BUG: Playlist-Buttons waren gruen, egal ob der Eintrag wirklich drin war.
-    Die Farbe kam aus der Klasse '.added' - ein Klassenname, den Eporner selbst
-    fuer seine eigenen Playlist-Knoepfe benutzt und selbst gruen faerbt. Beim
-    Neu-Rendern der Seite landete die Klasse auch auf unseren Spans.
-    Fix: Farbe inline per style.setProperty(..., 'important') setzen; das
-    schlaegt jedes Stylesheet und haengt nur noch am Checkbox-Zustand.
-  - Checkboxen werden bei jedem Zugriff neu per ID gesucht: Eporner rendert
-    das Modal nach einem Klick neu, eine festgehaltene Referenz veraltete.
-  - Harness: 2 neue Suiten (PLAYER-RE-HIJACK, BLOCKED-AUTOPLAY, BUTTON-FARBE).
-
-  4.5 -> 5.0
-  - BUG: Auto-Unmute lief nie. `player.volume(currentVolume)` war ein ReferenceError
-    (undokumentierte Variable) unter 'use strict' -> Handler brach vor muted(false) ab.
-  - BUG: Bunkr-Filter hat mit `text.includes('.00')` auch normale Dateien wie
-    "bild.001.jpg" entfernt. Jetzt wird nur noch die echte Endung geprueft.
-  - BUG: favicon.replace entfernte/re-erteuerte das <link>-Element -> Flackern +
-    Reload der Icon-URL. Jetzt wird nur noch das href gesetzt; apple-touch-icon
-    bleibt unangetastet.
-  - BUG: Fullscreen-Handler band bei jedem neuen Element einen weiteren
-    'fullscreenchange'-Listener an document (Observer auf class-Attribute).
-  - Der Low-Quality-Filter laeuft jetzt inkrementell ueber addedNodes statt
-    querySelectorAll ueber das ganze document.
-  - Watch-Later-Knoepfe werden generisch aus allen #stl-* Checkboxen gebaut
-    (feste Playlist-IDs als Label-Map + Fallback aus dem Label-Text).
-  - Upload-Datum: JSON.parse ohne Quoting-Zerstoerung, @graph-Fallback, Invalid-Date-Guard.
-  - GM_getValue/GM_setValue/GM_registerMenuCommand waren deklariert aber ungenutzt ->
-    Settings werden jetzt persistiert, Menue-Schalter toggeln die Module.
-*/
 (function() {
 	'use strict';
+
+	// =============================================================================
+	// ICONS (einmal definiert, mehrfach verwendet)
+	// =============================================================================
+	const ICONS = {
+		EPORNER: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAAAclBMVEUAAQUAAgwAAxAABRsAByMACCYACzkAD0wAF2wAG4MAHYsAIqQAJK40Ub88PDxgYGBgYmp1dXV1idOoqKioqrGotOO/v7+/x+W/yOvP1vDQ0NDQ0dXQ1vDY2NjY2d7Y3fPf39/g4ODv7+/39/f6+vr///9PNI2MAAAAdElEQVQ4y2PgIQAYBpsCCVUwEOfGpUAeokCWhZACZjwKlISFhQXxKZBiZGdn58CngBmfL6iiQFlaRpKXh4A3BTgJKODH5wsVRUUFPrzeZGBlZeUa2HCgXIGSiKioEKGQlGMnO0VBE60YTgU8bExgwDbIsh4A9Z454jwX9RoAAAAASUVORK5CYII=',
+		BUNKR: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAMAAACdt4HsAAAAPFBMVEUAAADX/0DV/zrT/zzW/z3V/zrT/zzU/zvU/zvU/zvT/zrU/zrU/zvU/zrU/zvU/zrT/zvT/zoKCgvU/zpB9TALAAAAEnRSTlMAIDBAUGBvcJ+gr7C/z9Df7/DOMGIbAAAAp0lEQVRYw+2Xyw6DMAwEx20gBAoN9f//aw99CHEq2Uurek657EiJYskLD6wfr/4x89gbW2zwwwwbRVe9gZreeW+kE/PuCeDUnvdqwEUQeIGzSxhFE2SqJpjQ8j6rAg9BCL5acHuyP4fgvwQxC/EPQhCzEIIfFSxafmFSl+2srvumFg6tcRTA1vb8agBJrH168YTUdIs1bcp3w0uWXX/P04E/uUz5Fb8DgpslUI6PJuYAAAAASUVORK5CYII='
+	};
 
 	// =============================================================================
 	// KONFIGURATION
@@ -147,13 +51,24 @@
 		// Profil, dessen Upload-Eintraege komplett verschwinden sollen
 		HIDE_PROFILE_ENTRIES: { 'TrunkSSJ': '.streameventsday' },
 
-		FAVICON_MAP: [
-			{ match: 'https://www.eporner.com/', icon: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAAAclBMVEUAAQUAAgwAAxAABRsAByMACCYACzkAD0wAF2wAG4MAHYsAIqQAJK40Ub88PDxgYGBgYmp1dXV1idOoqKioqrGotOO/v7+/x+W/yOvP1vDQ0NDQ0dXQ1vDY2NjY2d7Y3fPf39/g4ODv7+/39/f6+vr///9PNI2MAAAAdElEQVQ4y2PgIQAYBpsCCVUwEOfGpUAeokCWhZACZjwKlISFhQXxKZBiZGdn58CngBmfL6iiQFlaRpKXh4A3BTgJKODH5wsVRUUFPrzeZGBlZeUa2HCgXIGSiKioEKGQlGMnO0VBE60YTgU8bExgwDbIsh4A9Z454jwX9RoAAAAASUVORK5CYII=' },
-			{ include: 'www.eporner.com/profile/', icon: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAAAclBMVEUAAQUAAgwAAxAABRsAByMACCYACzkAD0wAF2wAG4MAHYsAIqQAJK40Ub88PDxgYGBgYmp1dXV1idOoqKioqrGotOO/v7+/x+W/yOvP1vDQ0NDQ0dXQ1vDY2NjY2d7Y3fPf39/g4ODv7+/39/f6+vr///9PNI2MAAAAdElEQVQ4y2PgIQAYBpsCCVUwEOfGpUAeokCWhZACZjwKlISFhQXxKZBiZGdn58CngBmfL6iiQFlaRpKXh4A3BTgJKODH5wsVRUUFPrzeZGBlZeUa2HCgXIGSiKioEKGQlGMnO0VBE60YTgU8bExgwDbIsh4A9Z454jwX9RoAAAAASUVORK5CYII=' },
-			{ include: 'www.eporner.com/pornstar/', icon: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAAAAABWESUoAAAAd0lEQVQ4y2OwIgAYBpuCc//B4Iw5LgUPIQpu8BBSwIlHwfsVK1aU4lNwgUVSUlIFnwJOfL6gioLvl27fSrYi4M1kHQIKEvD54teDB/dt8HqTiZeXV39gw4FyBe9X79kzlVBI3pIkO0VBE+1+nAqshFnBQHiQZT0ABPs+0AnS0Y4AAAAASUVORK5CYII=' },
+		// Watch-Later-/Playlist-Knoepfe. id = Checkbox-ID der Seite,
+		// on/off = Button-Text im Zustand "drin" bzw. "nicht drin".
+		// Reihenfolge = Reihenfolge der Buttons auf der Seite.
+		WATCH_LATER_LISTS: [
+			{ id: 'stl-fav',               on: '💛 In Favorites',    off: '🔝 Add to Favorites' },
+			{ id: 'stl-wl',                on: '💾 In Watch-Later',  off: '➕ Add to Watch-Later' },
+			{ id: 'stl-pl-1848755499',     on: '📥 In Downloaded',   off: '✅ Add to Downloaded' },
+			{ id: 'stl-pl-1850259227',     on: '💯 In pf',           off: '⚠️ Add to pf' },
+			{ id: 'stl-pl-1851218539',     on: '👀 In Web',          off: '🔥 Add to Web' },
+			{ id: 'stl-pl-1850564436',     on: '🈯 In JAV',          off: '🟦 Add to JAV' }
+		],
 
-			{ include: 'bunkr', icon: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAMAAACdt4HsAAAAPFBMVEUAAADX/0DV/zrT/zzW/z3V/zrT/zzU/zvU/zvU/zvT/zrU/zrU/zvU/zrU/zvU/zrT/zvT/zoKCgvU/zpB9TALAAAAEnRSTlMAIDBAUGBvcJ+gr7C/z9Df7/DOMGIbAAAAp0lEQVRYw+2Xyw6DMAwEx20gBAoN9f//aw99CHEq2Uurek657EiJYskLD6wfr/4x89gbW2zwwwwbRVe9gZreeW+kE/PuCeDUnvdqwEUQeIGzSxhFE2SqJpjQ8j6rAg9BCL5acHuyP4fgvwQxC/EPQhCzEIIfFSxafmFSl+2srvumFg6tcRTA1vb8agBJrH168YTUdIs1bcp3w0uWXX/P04E/uUz5Fb8DgpslUI6PJuYAAAAASUVORK5CYII=' },
-			{ include: 'balbums', icon: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAMAAACdt4HsAAAAPFBMVEUAAADX/0DV/zrT/zzW/z3V/zrT/zzU/zvU/zvU/zvT/zrU/zrU/zvU/zrU/zvU/zrT/zvT/zoKCgvU/zpB9TALAAAAEnRSTlMAIDBAUGBvcJ+gr7C/z9Df7/DOMGIbAAAAp0lEQVRYw+2Xyw6DMAwEx20gBAoN9f//aw99CHEq2Uurek657EiJYskLD6wfr/4x89gbW2zwwwwbRVe9gZreeW+kE/PuCeDUnvdqwEUQeIGzSxhFE2SqJpjQ8j6rAg9BCL5acHuyP4fgvwQxC/EPQhCzEIIfFSxafmFSl+2srvumFg6tcRTA1vb8agBJrH168YTUdIs1bcp3w0uWXX/P04E/uUz5Fb8DgpslUI6PJuYAAAAASUVORK5CYII=' }
+		FAVICON_MAP: [
+			{ match: 'https://www.eporner.com/', icon: ICONS.EPORNER },
+			{ include: 'www.eporner.com/profile/', icon: ICONS.EPORNER },
+			{ include: 'www.eporner.com/pornstar/', icon: ICONS.EPORNER },
+			{ include: 'bunkr', icon: ICONS.BUNKR },
+			{ include: 'balbums', icon: ICONS.BUNKR }
 		]
 	};
 
@@ -281,10 +196,11 @@
 			return wrapped;
 		};
 
-		const addStyles = (css) => GM_addStyle(css);
-
-		/** addStyles()-Wrapper, der doppelte IDs unterbindet. */
-		const addStyleOnce = (id, css) => {
+		/**
+	 * Fuegt ein Style-Element mit fester ID ein. Existiert die ID schon, passiert
+	 * nichts. Funktioniert in allen Managern (ohne GM_addStyle-Grant).
+	 */
+		const addStyle = (id, css) => {
 			if (document.getElementById(id)) return;
 			const style = document.createElement('style');
 			style.id = id;
@@ -548,7 +464,7 @@
 		// =============================================================================
 		if (isOn('lowQualityFilter') && HREF.includes('eporner.com')) {
 			// 1. CSS EINMALIG global -> verhindert das Flackern des VR-Links vor dem JS.
-			addStyleOnce('custom-eporner-style', `
+			addStyle('custom-eporner-style', `
       #toptopbelin a[href="/cat/vr-porn/"] { display: none !important; }
     `);
 
@@ -638,24 +554,14 @@
 		// WATCH LATER BUTTONS (Eporner Video-Seite)
 		// =============================================================================
 		if (isOn('watchLaterButtons') && (HREF.includes('eporner.com/video-') || HREF.includes('eporner.com/hd-porn'))) {
-			const LIST_LABELS = {
-				'stl-wl': ['💾 In Watch-Later', '➕ Add to Watch-Later'],
-				'stl-fav': ['💛 In Favorites', '🔝 Add to Favorites'],
-				'stl-pl-1848755499': ['📥 In Downloaded', '✅ Add to Downloaded'],
-				'stl-pl-1850259227': ['💯 In Elite', '⚠️ Add to Elite'],
-				'stl-pl-1850564436': ['🈯 In JAV', '🟦 Add to JAV'],
-				'stl-pl-1851218539': ['👀 In Web', '🔥 Add to Web']
-			};
-			const BUTTON_ORDER = [
-				'stl-fav', 'stl-wl', 'stl-pl-1848755499',
-				'stl-pl-1850259227', 'stl-pl-1851218539', 'stl-pl-1850564436'
-			];
+			const LISTS = CONFIG.WATCH_LATER_LISTS;
+			const listById = (id) => LISTS.find(l => l.id === id);
 
-			const BTN_IDS = BUTTON_ORDER.map(id => `#gm-${id.replace(/^stl-/, '')}-btn`).join(', ');
+			const BTN_IDS = LISTS.map(l => `#gm-${l.id.replace(/^stl-/, '')}-btn`).join(', ');
 			const OFF_COLOR = '#ae0000';
 			const ON_COLOR = 'green';
 
-			addStyles(`
+			addStyle('gm-watchlater-buttons-css', `
       #simplemodal-overlay, .simplemodal-container { display: none !important; }
       ${BTN_IDS} {
           background: ${OFF_COLOR} !important;
@@ -875,20 +781,20 @@
 					button.style.setProperty('background-color', color, 'important');
 				};
 
-				const syncButton = (checkbox, button, labelOn, labelOff) => {
+				const syncButton = (checkbox, button, labels) => {
 					const isChecked = !!checkbox.checked;
-					button.textContent = isChecked ? labelOn : labelOff;
+					button.textContent = isChecked ? labels.on : labels.off;
 					button.classList.toggle('added', isChecked);
 					setColor(button, isChecked);
 					return isChecked;
 				};
 
-				const createButton = (checkbox, id, labelOn, labelOff, insertAfter) => {
+				const createButton = (checkbox, id, labels, insertAfter) => {
 					if (!checkbox) return insertAfter;
 
 					const button = document.createElement('span');
 					button.id = id;
-					syncButton(checkbox, button, labelOn, labelOff);
+					syncButton(checkbox, button, labels);
 					insertAfter.parentNode.insertBefore(button, insertAfter.nextSibling);
 
 					// Checkbox bei jedem Zugriff neu suchen - Eporner rendert das Modal
@@ -896,7 +802,7 @@
 					const liveCheckbox = () => document.getElementById(checkbox.id) || checkbox;
 
 					let syncTimer;
-					const update = () => { clearTimeout(syncTimer); syncButton(liveCheckbox(), button, labelOn, labelOff); };
+					const update = () => { clearTimeout(syncTimer); syncButton(liveCheckbox(), button, labels); };
 					checkbox.addEventListener('change', update);
 					button.addEventListener('click', () => {
 						liveCheckbox().click();
@@ -906,12 +812,12 @@
 					return button;
 				};
 
-				/** Fallback-Label aus dem sichtbaren Text des Labels holen. */
+				/** Fallback-Labels aus dem sichtbaren Text des Labels holen. */
 				const inferLabels = (checkbox) => {
 					const label = checkbox.closest('label')
 					|| document.querySelector(`label[for="${checkbox.id}"]`);
 					const text = (label?.textContent || checkbox.getAttribute('data-name') || 'Playlist').trim();
-					return [`✅ In ${text}`, `➕ Add to ${text}`];
+					return { on: `✅ In ${text}`, off: `➕ Add to ${text}` };
 				};
 
 				let built = false;
@@ -945,19 +851,20 @@
 					cancelWait();
 					checkboxObserver.disconnect();
 
-					const known = BUTTON_ORDER
-					.map(id => document.getElementById(id))
-					.filter(Boolean)
-					.map(cb => ({ cb, labels: LIST_LABELS[cb.id] || inferLabels(cb) }));
+					// Bekannte Listen in der Reihenfolge aus CONFIG.
+					const known = LISTS
+					.map(l => ({ cb: document.getElementById(l.id), labels: { on: l.on, off: l.off } }))
+					.filter(entry => entry.cb);
 
+					// Unbekannte Playlists (nicht in CONFIG) bekommen Labels aus dem Text.
 					const unknown = Array.from(document.querySelectorAll('input[id^="stl-pl-"]'))
-					.filter(cb => !BUTTON_ORDER.includes(cb.id))
+					.filter(cb => !listById(cb.id))
 					.map(cb => ({ cb, labels: inferLabels(cb) }));
 
 					let lastBtn = saveSpan;
 					[...known, ...unknown].forEach(({ cb, labels }) => {
 						const btnId = `gm-${cb.id.replace(/^stl-/, '')}-btn`;
-						lastBtn = createButton(cb, btnId, labels[0], labels[1], lastBtn) || lastBtn;
+						lastBtn = createButton(cb, btnId, labels, lastBtn) || lastBtn;
 					});
 
 					// Modal wieder schliessen - das machte frueher das display:none-CSS.
@@ -985,7 +892,7 @@
 
 			if ($ && EPwatchLaterList && EPchangeWatchLater) {
 				// CSS-Regel fuer den Hover-Effekt einmalig in den Head laden.
-				addStyleOnce('ep-custom-hover-css', `
+				addStyle('ep-custom-hover-css', `
         .mb .watchlater {
             opacity: 0;
             transition: opacity 0.15s ease-in-out;
@@ -1091,8 +998,13 @@
 				return match ? match[1] : null;
 			};
 
-			const jsonLd = document.querySelector('script[type="application/ld+json"]');
-			const uploadDate = jsonLd && readUploadDate(jsonLd.textContent);
+			// Alle JSON-LD-Bloecke durchgehen: die Seite hat oft mehrere, der erste
+			// muss nicht der mit uploadDate sein.
+			let uploadDate = null;
+			for (const node of document.querySelectorAll('script[type="application/ld+json"]')) {
+				uploadDate = readUploadDate(node.textContent);
+				if (uploadDate) break;
+			}
 
 			if (uploadDate) {
 				const date = new Date(uploadDate);
@@ -1229,13 +1141,13 @@
 		// =============================================================================
 		// MENU (GM_registerMenuCommand)
 		// =============================================================================
-		// registerToggle('autoUnmute', 'Auto-Unmute & Autoplay (Eporner)');
-		// registerToggle('lowQualityFilter', 'Low-Quality/VR/Channel-Filter (Eporner)');
-		// registerToggle('watchLaterHover', 'Watch-Later Hover-Box (Eporner)');
-		// registerToggle('watchLaterButtons', 'Watch-Later/Playlist-Knoepfe (Eporner Video)');
-		// registerToggle('showAllRelated', 'Alle verwandten Videos anzeigen');
-		// registerToggle('uploadDate', 'Upload-Datum anzeigen');
-		// registerToggle('bunkrFilter', 'Dateifilter (Bunkr/Balbums)');
+		registerToggle('autoUnmute', 'Auto-Unmute & Autoplay (Eporner)');
+		registerToggle('lowQualityFilter', 'Low-Quality/VR/Channel-Filter (Eporner)');
+		registerToggle('watchLaterHover', 'Watch-Later Hover-Box (Eporner)');
+		registerToggle('watchLaterButtons', 'Watch-Later/Playlist-Knoepfe (Eporner Video)');
+		registerToggle('showAllRelated', 'Alle verwandten Videos anzeigen');
+		registerToggle('uploadDate', 'Upload-Datum anzeigen');
+		registerToggle('bunkrFilter', 'Dateifilter (Bunkr/Balbums)');
 
 	};
 
@@ -1246,3 +1158,122 @@
 		main();
 	}
 })();
+
+/*
+  5.5 -> 5.6
+  - Aufraeumen: addStyles() und addStyleOnce() zu einer Funktion addStyle(id, css)
+    zusammengelegt. GM_addStyle-Grant entfernt (fehlt in manchen Managern).
+  - Favicon-Daten: Base64 nur noch einmal in ICONS definiert, FAVICON_MAP
+    verweist darauf (vorher je Eintrag ausgeschrieben).
+  - Favicon-Block (FAVICON_MAP.find) korrekt eingerueckt.
+  - Playlist-IDs und Labels nach CONFIG.WATCH_LATER_LISTS verschoben
+    (Reihenfolge = Reihenfolge der Buttons). Fehler behoben: Playlist
+    stl-pl-1850259227 heisst jetzt "pf" statt "Elite".
+  - Upload-Datum: alle ld+json-Bloecke werden geprueft, nicht nur der erste.
+  - Versionsheader auf 5.6 angehoben.
+  - Unveraendert: Fruehfilter (gm-early-filter / gm-early-pending). Der Blitzer
+    ist vorerst zurueckgestellt.
+
+  5.4 -> 5.5
+  - BUG: Low-Quality/VR/Channel-Thumbs blitzten nach dem Laden kurz auf (~1ms),
+    bevor sie ausgeblendet wurden. Ursache: Die Frueh-CSS-Regeln griffen nicht
+    fuer alle Thumbs (z. B. Klassen oder Kind-Elemente kamen erst spaeter ins DOM),
+    und das JS-Entfernen lief erst nach DOMContentLoaded.
+    Fix: Frueh-Observer (document-start) klassifiziert jeden div.mb in einer
+    Mikrotask, also vor dem Paint. Unklassifizierte Thumbs sind bis dahin
+    unsichtbar (visibility). Geschuetzte Bereiche (Playlisten) bleiben sichtbar.
+    Sicherheitsnetz: Die Sperre faellt nach 3s automatisch weg.
+  - Versionsheader auf 5.5 angehoben.
+
+  5.3 -> 5.4
+  - BUG: Bunkr-Filter verlor Knoten. debounce() reicht nur die Argumente des
+    LETZTEN Aufrufs durch, pending wurde aber schon vor dem Debounce geleert ->
+    Roots frueherer Mutationen gingen verloren. Jetzt sammelt pending bis zum
+    Debounce-Ende, der Callback leert es erst dort.
+  - BUG: Profil-Filter (TrunkSSJ) hatte dasselbe Problem. War der letzte Batch
+    ein reiner remove()-Batch (durch den eigenen Filter), wurde ein davor
+    liegender add-Batch nie verarbeitet. Fix: dirty-Flag im Observer, der
+    Debounce wertet nur das Flag aus.
+  - Menue-Schalter aktiviert: registerToggle() war auskommentiert, obwohl der
+    5.0-Changelog Persistenz und Menue versprach. Alle 7 Module sind jetzt ueber
+    das Tampermonkey-Menue schaltbar (Reload noetig).
+  - Low-Quality/VR/Channel-Thumbs werden per Frueh-CSS ab document-start
+    versteckt, bevor das JS sie entfernt (kein kurzes Aufblitzen mehr).
+    Geschuetzte Playlist-Bereiche sind per :not() ausgenommen (wie isProtected).
+    Dafuer: @run-at document-start; der Rest des Scripts laeuft in main() und
+    startet bei DOMContentLoaded.
+  - @include *://*eporner.com* ersetzt durch @match *://*.eporner.com/*
+    (matchte vorher jede URL, die 'eporner.com' irgendwo enthielt).
+    Bunkr/Balbums bleiben @include (kein Wildcard-TLD in @match), nur mit /*.
+  - Versionsheader auf 5.4 angehoben.
+
+  5.21 -> 5.3
+  - Umstellung auf @run-at document-start für flackerfreien Start.
+  - Früh-CSS injiziert Low-Quality/VR/Channel-Thumbs sofort beim Laden aus.
+  - Bunkr-Filter Debounce-Fix (gesammelte Roots gehen nicht mehr verloren).
+  - Profil-Filter MutationObserver mit State-Flag abgesichert.
+  - Vollständige Kapselung der Hauptlogik in main() via DOMContentLoaded.
+
+  5.1 -> 5.21
+  - BUG: Save-to-Modal blitzte nach dem Laden kurz auf. Das Script oeffnet das
+    Modal, um die Checkboxen auszulesen, und schliesst es danach wieder. Dieser
+    Klick war fuer den Nutzer sichtbar (ca. 1ms).
+    Fix: #EPmodal-overlay wird waehrend dieses Vorgangs per CSS unsichtbar
+    gemacht (visibility/opacity/pointer-events, bewusst NICHT display:none, damit
+    EP.modal normal weiterarbeitet). Die Sperre wird aufgehoben, sobald das Modal
+    wieder geschlossen ist, oder sofort bei einem echten Klick des Nutzers.
+  - Schnelleres Erkennen: zusaetzlich zum 100ms-Polling beobachtet ein
+    MutationObserver das DOM und baut die Buttons, sobald die Checkboxen da sind.
+  - Schliessen ueber die Seite selbst: .ep-modal-close bzw. EP_modal_playlist_close()
+    statt Raten ueber Klassennamen. Dadurch wird auch EP.modal.close() korrekt
+    ausgefuehrt und der Scroll-Lock wieder freigegeben.
+  - Die alte Suche (findSaveModal / tryCloseButton / Escape / display:none) bleibt
+    nur noch als Fallback erhalten, falls Eporner zurueckwechselt. Sie traf im
+    neuen Markup die falschen Elemente (ul.modal-save-to-list statt des Panels).
+  - Manueller Klick auf den Original-Save-Button hebt die Sperre sofort auf.
+  - Sicherheitsnetz: nach 6s wird das Modal in jedem Fall geschlossen und die
+    Sperre entfernt, falls das Befuellen scheitert.
+  - Versionsheader auf 5.21 angehoben.
+
+  5.0 -> 5.1
+  - BUG: Video blieb stumm und liess sich nicht pausieren. startPlayback() war
+    nicht idempotent: der MutationObserver auf document.body rief es bei JEDER
+    Seitenmutation erneut auf (Werbung, Kommentare, verwandte Videos) und
+    setzte jedes Mal muted(true) + play(). Da unmutePlayer per WeakSet nur EIN
+    Mal entmutet, blieb der Ton danach endgueltig weg - und ein Klick auf Pause
+    wurde vom selben Pfad wieder in play()+muted(true) umgedeutet.
+    Fix: handled-WeakSet, startPlayback() fasst einen Player nur noch einmal an.
+  - HARTENING: clearInteractionListeners() laeuft jetzt in JEDEM Zweig von
+    unmutePlayer, nicht nur nach dem Setzen. Sonst bliebe ein Click-Handler
+    stehen, wenn 'playing' ein zweites Mal feuert.
+  - onUserInteraction() setzt kein muted(true) mehr: bei einer Nutzergeste ist
+    play() auch mit Ton erlaubt, und das erneute Stummschalten war die Ursache
+    dafuer, dass Pause nicht funktionierte.
+  - BUG: Playlist-Buttons waren gruen, egal ob der Eintrag wirklich drin war.
+    Die Farbe kam aus der Klasse '.added' - ein Klassenname, den Eporner selbst
+    fuer seine eigenen Playlist-Knoepfe benutzt und selbst gruen faerbt. Beim
+    Neu-Rendern der Seite landete die Klasse auch auf unseren Spans.
+    Fix: Farbe inline per style.setProperty(..., 'important') setzen; das
+    schlaegt jedes Stylesheet und haengt nur noch am Checkbox-Zustand.
+  - Checkboxen werden bei jedem Zugriff neu per ID gesucht: Eporner rendert
+    das Modal nach einem Klick neu, eine festgehaltene Referenz veraltete.
+  - Harness: 2 neue Suiten (PLAYER-RE-HIJACK, BLOCKED-AUTOPLAY, BUTTON-FARBE).
+
+  4.5 -> 5.0
+  - BUG: Auto-Unmute lief nie. `player.volume(currentVolume)` war ein ReferenceError
+    (undokumentierte Variable) unter 'use strict' -> Handler brach vor muted(false) ab.
+  - BUG: Bunkr-Filter hat mit `text.includes('.00')` auch normale Dateien wie
+    "bild.001.jpg" entfernt. Jetzt wird nur noch die echte Endung geprueft.
+  - BUG: favicon.replace entfernte/re-erteuerte das <link>-Element -> Flackern +
+    Reload der Icon-URL. Jetzt wird nur noch das href gesetzt; apple-touch-icon
+    bleibt unangetastet.
+  - BUG: Fullscreen-Handler band bei jedem neuen Element einen weiteren
+    'fullscreenchange'-Listener an document (Observer auf class-Attribute).
+  - Der Low-Quality-Filter laeuft jetzt inkrementell ueber addedNodes statt
+    querySelectorAll ueber das ganze document.
+  - Watch-Later-Knoepfe werden generisch aus allen #stl-* Checkboxen gebaut
+    (feste Playlist-IDs als Label-Map + Fallback aus dem Label-Text).
+  - Upload-Datum: JSON.parse ohne Quoting-Zerstoerung, @graph-Fallback, Invalid-Date-Guard.
+  - GM_getValue/GM_setValue/GM_registerMenuCommand waren deklariert aber ungenutzt ->
+    Settings werden jetzt persistiert, Menue-Schalter toggeln die Module.
+*/
