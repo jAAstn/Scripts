@@ -2,8 +2,8 @@
 // @name         Rule34Video - Ultimate Optimizer
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      4.0
-// @description  Vereint: Auto-Login, Ads-Remover, Futa-Filter, HD-Filter, Autopager (Infinite Scroll), Skip-Fix, integriertes CSS (Stylus Ersatz), IDM-Download-Integration & Download-Buttons.
+// @version      4.1
+// @description  Vereint: Auto-Login, Ads-Remover, Futa-Filter, HD-Filter, Autopager (Infinite Scroll), Skip-Fix, integriertes CSS (Stylus Ersatz), IDM-Download-Integration, Download-Buttons & Fancybox-Key-Nav-Block (←/J/→/K).
 // @match        https://rule34video.com/*
 // @match        https://www.rule34video.com/*
 // @icon         https://rule34video.com/favicon.ico
@@ -438,6 +438,50 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 
 			item.style.display = hide ? 'none' : '';
 		});
+	}
+
+	// ==========================================
+	// ⬇️ MODUL: FANCYBOX-KEY-NAV-BLOCK
+	// ==========================================
+	// Deaktiviert die Keyboard-Navigation des Fancybox-Popups der Seite:
+	// ← oder J = Previous video, → oder K = Next video.
+	// Läuft in der Capture-Phase auf document und fängt die vier Keys ab,
+	// solange das Popup offen ist – die Site-Handler (jQuery/Fancybox,
+	// document-bubble) sehen den Key dann nie. Ohne Popup bleiben alle Keys
+	// unberührt (z.B. Pfeil-Suche in Eingabefeldern oder Scrollen).
+	function initPopupKeyNavBlock() {
+		// Erkennt die vier Navigations-Tasten der Seite (auch Großschreibung via Shift)
+		function isNavKey(key) {
+			if (!key) return false;
+			const k = key.length === 1 ? key.toLowerCase() : key;
+			return k === 'ArrowLeft' || k === 'ArrowRight' || k === 'j' || k === 'k';
+		}
+
+		// Prüft, ob das Fancybox-Popup gerade geöffnet ist
+		function isFancyboxPopupOpen() {
+			// Fancybox 2 setzt beim Öffnen .fancybox-opened am Wrap
+			if (document.querySelector('.fancybox-wrap.fancybox-opened')) return true;
+			// Absicherung: Overlay sichtbar, Wrap-Klasse ggf. noch nicht gesetzt
+			const overlay = document.querySelector('.fancybox-overlay');
+			return Boolean(overlay && getComputedStyle(overlay).display !== 'none');
+		}
+
+		document.addEventListener('keydown', (e) => {
+			// Browser-Kombinationen wie Strg+J (Downloads) nie anfassen
+			if (e.ctrlKey || e.altKey || e.metaKey) return;
+
+			// Eingabefelder (Suche etc.) unberührt lassen
+			const el = document.activeElement;
+			const tag = el && el.tagName;
+			if (tag === 'INPUT' || tag === 'TEXTAREA' || (el && el.isContentEditable)) return;
+
+			if (!isNavKey(e.key)) return;
+			if (!isFancyboxPopupOpen()) return;
+
+			// Capture-Phase: läuft vor allen document-bubble-Handlern der Site
+			e.preventDefault();
+			e.stopImmediatePropagation();
+		}, true);
 	}
 
 	function initAutoLogin() {
@@ -913,6 +957,7 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 		killSkipControls();
 		initAutoLogin();
 		initDownloadButtons(); // Download-Buttons initialisieren
+		initPopupKeyNavBlock(); // Fancybox: ←/J = Previous & →/K = Next deaktivieren
 		// initNewTabVideo();
 		// initAutoScroll();
 		// initAutoPager();
