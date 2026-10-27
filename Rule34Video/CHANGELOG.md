@@ -6,6 +6,21 @@ Die Entwicklungslinie v4.25–v4.28 ist unter **v4.3** zusammengefasst.
 
 ---
 
+## v4.4 (2026-10-27)
+
+Download-Button-Modul auf „R34 Download Buttons + Volume Number“ v1.5 umgestellt — mit beibehaltener 1080p/720p-Beschränkung und Favourite-Platzierung.
+
+### Hinzugefügt
+
+- **Volume-Number:** Volume-Icon im Flowplayer wird durch eine Prozentzahl ersetzt (live via MutationObserver auf `.fp-volumelevel`), Klick bei 0% auf die Zahl oder linke Slider-Kante stellt 100% wieder her. `querySelectorAll` bedient Haupt- und Popup-Player. Abschaltbar über `CONFIG.player.volumeNumber`.
+- **Sheet-Quellen-Tracking:** `{src: 'sheet'|'flash'}` — Buttons werden nur neu gebaut, wenn sie fehlen oder wenn die Sheet-Daten (mit MB-Größen) die Flashvars-Buttons ersetzen; ein `load`-Listener zieht spät eintreffende Daten nach.
+
+### Geändert
+
+- **Download-Buttons-Modul:** Integriert die neuere „R34 Download Buttons + Volume Number“ v1.5 statt der alten v1.4-Logik. Qualität-Filter von Blacklist (2160p/480p/360p) zu Whitelist `^(1080p|720p)$` geschärft; Flashvars-Fallback nur noch ab `readyState 'complete'` und hart auf url3/url2 (1080p/720p). Platzierung unverändert: `.vp-actions` direkt nach Favourite mit kompakten v1.4-Styles — kein separates `#r34-quick-dl-bar`. Wrapper `maybeRenderDownloadButtons()` entfallen (idempotes `renderDownloadBar()`).
+
+---
+
 ## v4.3 (2026-10-27)
 
 Konsolidierte Version der Optimierungen aus v4.25–v4.28: Performance, Popup-Verbesserungen, Key-Nav-Fix, Pfeil-Seek und 1080p+-URL-Filter.

@@ -2,8 +2,8 @@
 // @name         Rule34Video - Ultimate Optimizer
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      4.3
-// @description  Vereint: Auto-Login, Ads-Remover, Futa-Filter, HD-Filter, Autopager (Infinite Scroll), Skip-Fix, integriertes CSS (Stylus Ersatz), IDM-Download-Integration, Download-Buttons, Fancybox-Key-Nav-Block (←/J/→/K) & Popup-Autoplay-Guard.
+// @version      4.4
+// @description  Vereint: Auto-Login, Ads-Remover, Futa-Filter, HD-Filter, Autopager (Infinite Scroll), Skip-Fix, integriertes CSS (Stylus Ersatz), IDM-Download-Integration, Download-Buttons (1080p/720p) & Volume-Number, Fancybox-Key-Nav-Block (←/J/→/K) & Popup-Autoplay-Guard.
 // @match        https://rule34video.com/*
 // @match        https://www.rule34video.com/*
 // @icon         https://rule34video.com/favicon.ico
@@ -50,6 +50,9 @@
 			forceAutoplayOff: true,  // Autoplay-Schalter (.rd-pop-auto) im Fancybox-Popup erzwingen AUS
 			hideKeyHint: true,       // Tote Keyboard-Hinweise (←/J/→/K) im Popup ausblenden
 			arrowSeekStep: 5         // Sekunden pro Pfeiltaste im Popup: ← = zurück, → = vor
+		},
+		player: {
+			volumeNumber: true       // Volume-Icon im Flowplayer durch Prozentzahl ersetzen (Klick bei 0% stellt 100% wieder her)
 		}
 	};
 
@@ -318,7 +321,8 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 }
 `);
 
-		// 4. Download-Button-Styles (integriert aus R34 Download Buttons v1.4)
+		// 4. Download-Button-Styles (kompakte v1.4-Variante – bleibt, weil die
+		// Buttons in .vp-actions neben Favourite sitzen, nicht in einer Leiste)
 		GM_addStyle(`
 .vp-btn[data-sheet="download"] {
 	display: none;
@@ -372,6 +376,40 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 		// werden ohnehin vom Key-Nav-Block abgefangen.
 		if (CONFIG.popup.hideKeyHint) {
 			GM_addStyle('.rd-pop-tip { display: none !important; }');
+		}
+
+		// 6. Volume-Number (integriert aus R34 Download Buttons + Volume Number v1.5):
+		// Volume-Icon im Flowplayer durch Prozentzahl ersetzen.
+		if (CONFIG.player.volumeNumber) {
+			GM_addStyle(`
+.fp-volume {
+	visibility: hidden !important;
+}
+.fp-volumeslider {
+	visibility: visible;
+}
+.fp-volume .fp-mute {
+	visibility: visible !important;
+	display: inline-flex !important;
+	align-items: center !important;
+	justify-content: center !important;
+	background: none !important;
+	font-size: 14px !important;
+	font-weight: bold !important;
+	font-variant-numeric: tabular-nums !important;
+	text-decoration: none !important;
+	line-height: normal !important;
+	width: 44px !important;
+	min-width: 44px !important;
+	flex-shrink: 0 !important;
+	cursor: pointer !important;
+}
+.fp-volume .fp-mute::before,
+.fp-volume .fp-mute::after {
+	display: none !important;
+	content: none !important;
+}
+`);
 		}
 	}
 
@@ -899,21 +937,27 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 	}
 
 	// ==========================================
-	// ⬇️ MODUL: DOWNLOAD-BUTTONS (integriert aus R34 Download Buttons v1.4)
+	// ⬇️ MODUL: DOWNLOAD-BUTTONS + VOLUME NUMBER (integriert aus R34 Download Buttons + Volume Number v1.5)
 	// ==========================================
-	// Holt Download-Links, filtert 2160p/480p/360p raus, zeigt höchste Qualität zuerst an.
-	// Buttons werden in .vp-actions nach dem Favoriten-Button eingefügt.
+	// Download: nur 1080p + 720p (Whitelist), höchste Qualität zuerst, Buttons
+	// in .vp-actions nach dem Favoriten-Button (kein separates #r34-quick-dl-bar).
+	// Quellen-Tracking {src: 'sheet'|'flash'} steuert das smarte Re-Render.
+	// Letzte Quelle der gerenderten Buttons ('' = noch nichts gerendert).
+	let renderedDlSrc = '';
+	// Liefert { src, items }:
+	// - 'sheet': Download-Sheet der Seite, NUR 1080p/720p (Whitelist), mit MB-Größen
+	// - 'flash': Flashvars-Fallback, erst ab readyState 'complete', nur url3/url2
 	function getDownloadItems() {
 		const sheetLinks = Array.from(document.querySelectorAll('.vp-sheet[data-sheet="download"] a.tag_item_download, .vp-sheet[data-sheet="download"] a'));
 		if (sheetLinks.length > 0) {
-			return sheetLinks.map(a => {
+			const items = sheetLinks.map(a => {
 				const text = (a.textContent || '').trim().replace(/\s+/g, ' ');
 				const rawLabel = text.replace(/MP4\s*/gi, '').trim();
 				const match = rawLabel.match(/(\d+p|4k)/i);
 				const label = match ? (match[1].toLowerCase() === '4k' ? '4K' : match[1]) : rawLabel;
 
-				// Skip 2160p, 480p and 360p
-				if (/^(2160p|480p|360p)$/i.test(label)) {
+				// Nur 1080p und 720p anzeigen (Whitelist)
+				if (!/^(1080p|720p)$/i.test(label)) {
 					return null;
 				}
 
@@ -926,27 +970,31 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 					url: a.href
 				};
 			}).filter(item => item !== null && Boolean(item.url));
+			return { src: 'sheet', items };
 		}
 
-		// win (=unsafeWindow) nutzen: im Tampermonkey-Sandbox ist window.flashvars
-		// nicht zuverlässig sichtbar, obwohl die Seite es setzt.
-		const pageFlashvars = (typeof win !== 'undefined' && win.flashvars) || window.flashvars;
-		if (pageFlashvars && typeof pageFlashvars === 'object') {
-			const fv = pageFlashvars;
-			const urls = [
-				// { url: fv.video_alt_url4, label: fv.video_alt_url4_text || '4K' },
-				{ url: fv.video_alt_url3, label: fv.video_alt_url3_text || '1080p' },
-				{ url: fv.video_alt_url2, label: fv.video_alt_url2_text || '720p' }
-				// 2160p, 480p and 360p removed
-			];
-			return urls.filter(u => Boolean(u.url)).map(u => ({
-				label: u.label.toUpperCase() === '4K' ? '4K' : u.label,
-				size: '',
-				url: u.url
-			})).filter(item => !/^(2160p|480p|360p)$/i.test(item.label));
+		// Flashvars-Fallback erst NACH vollständigem Laden (v1.5): zu frühe
+		// Auswertung liefert leere/incomplete Daten. win (=unsafeWindow) nutzen:
+		// im Tampermonkey-Sandbox ist window.flashvars nicht zuverlässig sichtbar.
+		if (document.readyState === 'complete') {
+			const pageFlashvars = (typeof win !== 'undefined' && win.flashvars) || window.flashvars;
+			if (pageFlashvars && typeof pageFlashvars === 'object') {
+				const fv = pageFlashvars;
+				const urls = [
+					// url3 = 1080p, url2 = 720p (url4 = 4K, url = 480p, video_url = 360p)
+					{ url: fv.video_alt_url3, label: '1080p' },
+					{ url: fv.video_alt_url2, label: '720p' }
+				];
+				const items = urls.filter(u => Boolean(u.url)).map(u => ({
+					label: u.label,
+					size: '',
+					url: u.url
+				}));
+				return { src: 'flash', items };
+			}
 		}
 
-		return [];
+		return { src: '', items: [] };
 	}
 
 	// Findet den Einsetzpunkt: nach dem Favoriten-Button (.btn-favourites.vp-fav)
@@ -961,19 +1009,27 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 		return favBtn;
 	}
 
-	// Rendert Download-Buttons in .vp-actions nach dem Favoriten-Button
+	// Rendert Download-Buttons in .vp-actions nach dem Favoriten-Button.
+	// Idempotent: Smart Re-Render (v1.5) – nur neu bauen, wenn Buttons fehlen
+	// oder wenn Sheet-Daten (mit MB-Größen) die Flashvars-Buttons ersetzen.
 	function renderDownloadBar() {
-		let items = getDownloadItems();
+		const { src, items } = getDownloadItems();
 		if (items.length === 0) return;
-
-		// Reverse order: highest quality first (1080p before 720p)
-		items = items.reverse();
 
 		const insertAfterEl = getInsertTarget();
 		if (!insertAfterEl) return;
 
-		// Remove any previously injected buttons (avoid duplicates)
 		const existingBtns = insertAfterEl.parentElement.querySelectorAll('.vp-btn.r34-dl-btn');
+		if (existingBtns.length > 0 && (renderedDlSrc === 'sheet' || src !== 'sheet')) {
+			return;
+		}
+
+		// Reverse order: höchste Qualität zuerst (1080p vor 720p) – beim Einfügen
+		// nach dem Favoriten-Button landet das LETZTE eingefügte Element direkt
+		// daneben, daher die Umkehrung.
+		items.reverse();
+
+		// Alte Buttons entfernen (Duplikatschutz)
 		existingBtns.forEach(btn => btn.remove());
 
 		items.forEach(item => {
@@ -996,23 +1052,80 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 
 			insertAfterEl.parentElement.insertBefore(btn, insertAfterEl.nextSibling);
 		});
+
+		renderedDlSrc = src;
 	}
 
-	// Initialisiert die Download-Buttons. Das Nachladen übernimmt jetzt der
-	// zentrale Observer (rAF-entzerrt) statt eines zweiten document-weiten
-	// subtree-Observers – das spart auf Listing-Seiten dauerhafte Mutation-Callbacks.
+	// Initialisiert die Download-Buttons. Das Nachladen übernimmt der zentrale
+	// Observer (rAF-entzerrt) – renderDownloadBar() ist dank Quellen-Tracking
+	// idempotent und macht einen separaten Wrapper überflüssig.
 	function initDownloadButtons() {
 		renderDownloadBar();
 	}
 
-	// Vom zentralen Observer aufgerufen: fehlen die Buttons in einer gerade
-	// geöffneten .vp-actions (z.B. Fancybox-Popup), werden sie nachgezogen.
-	function maybeRenderDownloadButtons() {
-		const insertAfterEl = getInsertTarget();
-		if (!insertAfterEl) return;
-		if (insertAfterEl.parentElement.querySelectorAll('.vp-btn.r34-dl-btn').length === 0) {
-			renderDownloadBar();
-		}
+	// ==========================================
+	// 🔊 MODUL: VOLUME-NUMBER (integriert aus R34 Download Buttons + Volume Number v1.5)
+	// ==========================================
+	// Ersetzt das Volume-Icon im Flowplayer durch eine Prozentzahl und stellt
+	// bei 0% per Klick auf die Zahl / linke Slider-Kante 100% wieder her.
+	function updateVolumePercent(levelBar) {
+		const muteBtn = levelBar.closest('.fp-volume')?.querySelector('.fp-mute');
+		if (!muteBtn) return;
+
+		const rawWidth = levelBar.style.width || '';
+		const match = rawWidth.match(/([\d.]+)%/);
+		let value = match ? Math.round(parseFloat(match[1])) : 0;
+		if (value >= 99) value = 100;
+		muteBtn.textContent = `${value}%`;
+	}
+
+	// Idempotent: pro .fp-volumelevel genau ein Observer (Flag auf dem Element).
+	// querySelectorAll, damit Haupt- UND Popup-Player bedient werden.
+	function initVolumeObserver() {
+		if (!CONFIG.player.volumeNumber) return;
+
+		document.querySelectorAll('.fp-volume').forEach(container => {
+			const levelBar = container.querySelector('.fp-volumelevel');
+			if (!levelBar || levelBar._volObsAttached) return;
+
+			const observer = new MutationObserver(() => updateVolumePercent(levelBar));
+			observer.observe(levelBar, { attributes: true, attributeFilter: ['style'] });
+			levelBar._volObsAttached = true;
+
+			updateVolumePercent(levelBar);
+		});
+	}
+
+	// Einmalig (in init) binden: Klick auf Mute-Zahl oder linke Slider-Kante
+	// bei 0% stellt 100% wieder her – und verhindert, dass Flowplayer den
+	// Klick als Mute-Toggle verarbeitet.
+	function initVolumeZeroRestore() {
+		if (!CONFIG.player.volumeNumber) return;
+
+		window.addEventListener('click', (e) => {
+			const target = e.target;
+			if (!target || !target.closest) return;
+
+			// Den Player suchen, in dem geklickt wurde (Haupt- oder Popup-Video)
+			const scope = target.closest('.fp-player, .kt-player') || document;
+			const video = scope.querySelector('video') || document.querySelector('video');
+			if (!video || video.volume > 0) return;
+
+			const mute = target.closest('a.fp-mute');
+			const slider = target.closest('.fp-volumeslider');
+			let hit = Boolean(mute);
+
+			if (slider) {
+				const r = slider.getBoundingClientRect();
+				hit = (e.clientX - r.left) / r.width <= 0;
+			}
+			if (!hit) return;
+
+			e.stopImmediatePropagation();
+			e.preventDefault();
+			video.muted = false;
+			video.volume = 1;
+		}, true);
 	}
 
 	// ==========================================
@@ -1100,6 +1213,8 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 		killSkipControls();
 		initAutoLogin();
 		initDownloadButtons(); // Download-Buttons initialisieren
+		initVolumeObserver(); // Volume-Number: Prozentanzeige aktivieren
+		initVolumeZeroRestore(); // Volume-Number: 0% -> 100% Klick-Handler
 		initPopupAutoplayGuard(); // Fancybox: Autoplay-Schalter erzwingen AUS
 		// initNewTabVideo();
 		// initAutoScroll();
@@ -1132,7 +1247,8 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 				cleanDOM();
 				applyContentFilters();
 				killSkipControls();
-				maybeRenderDownloadButtons();
+				renderDownloadBar();
+				initVolumeObserver();
 				enforcePopupAutoplayOff();
 			});
 		});
@@ -1160,6 +1276,13 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 	// HD-URL-Filter ebenfalls sofort ausführen (document-start): Listing-Seiten
 	// bekommen vor dem ersten Paint ?is_hd=2 (Full HD 1080p+).
 	initAutoHdFilter();
+
+	// Nach vollständigem Laden: Flashvars-Fallback (readyState 'complete') und
+	// spät eingefügte Player/Buttons nachziehen.
+	window.addEventListener('load', () => {
+		renderDownloadBar();
+		initVolumeObserver();
+	});
 
 	if (document.readyState === 'loading') {
 		document.addEventListener('DOMContentLoaded', init);
