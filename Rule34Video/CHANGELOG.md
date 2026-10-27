@@ -1,0 +1,57 @@
+# Changelog – Rule34Video Ultimate Optimizer
+
+Alle signifikanten Änderungen an `Rule34Video - Ultimate Optimizer.js`.
+Dateiname und `@version` in der Kopfzeile sind immer identisch.
+Die Entwicklungslinie v4.25–v4.28 ist unter **v4.3** zusammengefasst.
+
+---
+
+## v4.3 (2026-10-27)
+
+Konsolidierte Version der Optimierungen aus v4.25–v4.28: Performance, Popup-Verbesserungen, Key-Nav-Fix, Pfeil-Seek und 1080p+-URL-Filter.
+
+### Hinzugefügt
+
+- **Popup-Autoplay-Guard:** Der Autoplay-Schalter im Fancybox-Popup (`.rd-pop-auto`, `role="switch"`) wird erzwungen auf AUS gesetzt und Klicks darauf abgefangen, solange das Popup offen ist. Umschaltbar über `CONFIG.popup.forceAutoplayOff`.
+- **Tastatur-Hinweis ausgeblendet:** Das tote „← → or J K"-Banner (`.rd-pop-tip`) im Popup wird per CSS versteckt, da die Keys blockiert sind (`CONFIG.popup.hideKeyHint`). Esc zum Schließen funktioniert weiter.
+- **Pfeil-Seek im Popup:** ← und → seeken weiterhin **±5 Sekunden** im Popup-Player (`CONFIG.popup.arrowSeekStep`), nur die Video-Navigation der Seite wird blockiert. J und K bleiben komplett tot.
+- **Auto-HD-URL-Filter:** Listing-Seiten (Startseite, `/latest-updates/`, Tags, Kategorien, Models, Channels, Playlists, Suche) werden automatisch mit `?is_hd=2` (Full HD 1080p+, serverseitiger Quality-Filter) aufgerufen. `URLSearchParams` setzt `?`/`&` automatisch korrekt, vorhandene `is_hd`-Werte (z.B. 4K) werden respektiert, Endlosschleife-Schutz über `sessionStorage`. Abschaltbar über `CONFIG.filters.autoHdParam`.
+
+### Behoben
+
+- **Key-Nav-Block repariert:** ←/J/→/K luden im Popup weiterhin Previous/Next-Video. Der Block war zu spät registriert (document-end, Binding in `init()`, `document`-Capture) und verlor gegen den window-Capture-Handler der Seite. Jetzt: `@run-at document-start`, Binding top-level auf **window**-Capture (erster Knoten im Propagation-Pfad), toleranterer Offen-Check (Vorhandensein des `.fancybox-wrap` zählt).
+- **Sandbox-Kompatibilität:** `flashvars` wird über `win` (unsafeWindow) gelesen statt `window` — im Tampermonkey-Sandbox-Kontext war `window.flashvars` nicht zuverlässig sichtbar (betroffen: Download-Buttons-Flashvars-Fallback).
+- **Auto-Login Early-Exit:** Bei eingeloggtem Status (Logout-Link, `#logout`, `#rd-hd-acct`) wird nicht mehr 5 Sekunden sinnlos gepollt.
+
+### Geändert
+
+- **Performance:** Der zweite document-weite MutationObserver (Download-Buttons) ist entfernt. Der zentrale Observer läuft jetzt rAF-entzerrt (mehrere Mutationen → ein einziger Durchlauf) und ignoriert eigene injizierte Nodes (`.r34-dl-btn`, `.r34-autopager-status`, `.r34-spinner`).
+- **Ad-Cleanup generalisiert:** `cleanDOM()` entfernt Werbe-Karten (Karten mit `header`-Element) jetzt in allen `.thumbs`-Containern, nicht mehr nur in `custom_list_videos_most_recent_videos_items`.
+
+---
+
+## v4.2 (2026-10-27)
+
+### Behoben
+
+- **Auto-Login-Endlosschleife:** `#login` ist kein Popup-Button mehr, sondern `<a href="/login/" data-fancybox="ajax">`. Der blinde Klick lud die Seite in circa ein-Sekunden-Intervallen neu. Neue Logik: vorhandenes Login-Formular direkt ausfüllen und absenden, Header-Link nur außerhalb `/login/` und nur einmal klicken.
+- **Defekter Submit-Selector:** Das KVS-Login-Formular hat keinen `action`-URL mehr (AJAX-POST) und nutzt `<button type="submit">` statt `input[type=submit]` — der alte Selector fand nie einen Button, es wurde nie abgeschickt. Jetzt: Submit-Button über `closest('form')` mit Fallbacks `requestSubmit()`/`submit()`.
+
+---
+
+## v4.1 (2026-10-27)
+
+### Hinzugefügt
+
+- **Fancybox-Key-Nav-Block:** ← oder J (Previous video) und → oder K (Next video) werden im offenen Video-Popup blockiert (`preventDefault` + `stopImmediatePropagation`, Capture-Phase). Nur aktiv solange das Popup offen ist; Eingabefelder und Modifier-Kombinationen (z.B. Strg+J) werden nie angefasst.
+
+---
+
+## v4.0 (2026-10-11)
+
+Erste vereinte Version aus „Rule34Video - Ultimate Optimizer" v3.8 + „R34 Download Buttons" v1.4.
+
+### Hinzugefügt
+
+- **Download-Buttons:** Direkt-Download-Buttons (1080p/720p, größte Qualität zuerst) in `.vp-actions` direkt nach dem Favoriten-Button, Klasse `vp-btn r34-dl-btn`. 2160p/480p/360p ausgefiltert (beide Pfade: `.vp-sheet`-Links und `flashvars`-Fallback), Duplikatschutz über eigenen MutationObserver.
+- Übernommen aus v3.8: Auto-Login, Ads-Remover, HD-/Futa-Filter, Autopager (Infinite Scroll, standardmäßig deaktiviert), Skip-Control-Fix, integriertes CSS (Stylus-Ersatz mit Body-Klassen), Fullscreen-Scroll-Fix, Event-Interception (Doppelklick/Doubletap gesperrt), IDM-Download-Integration, Fancybox-Rechtsklick-Schließen.

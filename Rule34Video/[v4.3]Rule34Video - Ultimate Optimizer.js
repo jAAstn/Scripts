@@ -2,12 +2,13 @@
 // @name         Rule34Video - Ultimate Optimizer
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      4.2
-// @description  Vereint: Auto-Login, Ads-Remover, Futa-Filter, HD-Filter, Autopager (Infinite Scroll), Skip-Fix, integriertes CSS (Stylus Ersatz), IDM-Download-Integration, Download-Buttons & Fancybox-Key-Nav-Block (←/J/→/K).
+// @version      4.3
+// @description  Vereint: Auto-Login, Ads-Remover, Futa-Filter, HD-Filter, Autopager (Infinite Scroll), Skip-Fix, integriertes CSS (Stylus Ersatz), IDM-Download-Integration, Download-Buttons, Fancybox-Key-Nav-Block (←/J/→/K) & Popup-Autoplay-Guard.
 // @match        https://rule34video.com/*
 // @match        https://www.rule34video.com/*
 // @icon         https://rule34video.com/favicon.ico
 // @require      https://code.jquery.com/jquery-4.0.0.min.js
+// @run-at       document-start
 // @grant        unsafeWindow
 // @grant        GM_addStyle
 // @tag          Eigene Scripts
@@ -38,11 +39,17 @@
 			password: "Sommer123"
 		},
 		filters: {
-			hdOnly: false,        // true  = nur Videos mit HD-Badge anzeigen
-			futaFilter: 'hide'    // 'all' = alles zeigen | 'hide' = Futa ausblenden | 'only' = nur Futa zeigen
+			hdOnly: false,        // true  = nur Videos mit HD-Badge anzeigen (Client-Filter auf Karten)
+			futaFilter: 'hide',   // 'all' = alles zeigen | 'hide' = Futa ausblenden | 'only' = nur Futa zeigen
+			autoHdParam: true     // true  = Listing-Seiten automatisch mit ?is_hd=2 (Full HD 1080p+) aufrufen
 		},
 		autopager: {
 			enabled: false         // Infinite Scroll (automatisches Nachladen der nächsten Seite)
+		},
+		popup: {
+			forceAutoplayOff: true,  // Autoplay-Schalter (.rd-pop-auto) im Fancybox-Popup erzwingen AUS
+			hideKeyHint: true,       // Tote Keyboard-Hinweise (←/J/→/K) im Popup ausblenden
+			arrowSeekStep: 5         // Sekunden pro Pfeiltaste im Popup: ← = zurück, → = vor
 		}
 	};
 
@@ -360,6 +367,12 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 	display: block;
 }
 `);
+
+		// 5. Popup: tote Keyboard-Hinweise (←/J/→/K) ausblenden – die Keys
+		// werden ohnehin vom Key-Nav-Block abgefangen.
+		if (CONFIG.popup.hideKeyHint) {
+			GM_addStyle('.rd-pop-tip { display: none !important; }');
+		}
 	}
 
 	// ==========================================
@@ -403,12 +416,13 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 	}
 
 	function cleanDOM() {
-		const adContainer = document.getElementById('custom_list_videos_most_recent_videos_items');
-		if (adContainer) {
-			adContainer.querySelectorAll('div > header').forEach(header => {
+		// Ad-Karten (mit header-Element) in ALLEN Listencontainern entfernen.
+		// Vorher lief das nur für den einen Container "most_recent_videos".
+		document.querySelectorAll('.thumbs').forEach(container => {
+			container.querySelectorAll('div > header').forEach(header => {
 				if (header.parentElement) header.parentElement.remove();
 			});
-		}
+		});
 	}
 
 	// ==========================================
@@ -445,10 +459,11 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 	// ==========================================
 	// Deaktiviert die Keyboard-Navigation des Fancybox-Popups der Seite:
 	// ← oder J = Previous video, → oder K = Next video.
-	// Läuft in der Capture-Phase auf document und fängt die vier Keys ab,
-	// solange das Popup offen ist – die Site-Handler (jQuery/Fancybox,
-	// document-bubble) sehen den Key dann nie. Ohne Popup bleiben alle Keys
-	// unberührt (z.B. Pfeil-Suche in Eingabefeldern oder Scrollen).
+	// WICHTIG: Der Handler hängt an WINDOW in der Capture-Phase und muss
+	// spätestens bei document-start registriert sein: window-capture läuft VOR
+	// document-capture, und die Seiten-Skripte (rd-pop) registrieren ihren
+	// Keydown-Handler beim Parsen – wer zuerst dranhängt, gewinnt. Das alte
+	// Binding in init() (document-end/document-capture) kam zu spät.
 	function initPopupKeyNavBlock() {
 		// Erkennt die vier Navigations-Tasten der Seite (auch Großschreibung via Shift)
 		function isNavKey(key) {
@@ -459,14 +474,15 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 
 		// Prüft, ob das Fancybox-Popup gerade geöffnet ist
 		function isFancyboxPopupOpen() {
-			// Fancybox 2 setzt beim Öffnen .fancybox-opened am Wrap
-			if (document.querySelector('.fancybox-wrap.fancybox-opened')) return true;
-			// Absicherung: Overlay sichtbar, Wrap-Klasse ggf. noch nicht gesetzt
+			// Fancybox 2 entfernt den Wrap erst beim Schließen aus dem DOM
+			if (document.querySelector('.fancybox-wrap.fancybox-opened, .fancybox-wrap')) return true;
+			// Absicherung: Overlay sichtbar, Wrap ggf. noch nicht gesetzt
 			const overlay = document.querySelector('.fancybox-overlay');
 			return Boolean(overlay && getComputedStyle(overlay).display !== 'none');
 		}
 
-		document.addEventListener('keydown', (e) => {
+		// Window + Capture: erster Knoten im Propagation-Pfad
+		window.addEventListener('keydown', (e) => {
 			// Browser-Kombinationen wie Strg+J (Downloads) nie anfassen
 			if (e.ctrlKey || e.altKey || e.metaKey) return;
 
@@ -478,13 +494,36 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 			if (!isNavKey(e.key)) return;
 			if (!isFancyboxPopupOpen()) return;
 
-			// Capture-Phase: läuft vor allen document-bubble-Handlern der Site
+			// Capture-Phase auf WINDOW: erster Knoten im Propagation-Pfad
 			e.preventDefault();
 			e.stopImmediatePropagation();
+
+			// Nur die Video-Navigation der Seite wird blockiert:
+			// ← und → seeken weiterhin im Popup-Player (±arrowSeekStep Sekunden),
+			// J und K bleiben komplett tot.
+			const navKey = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+			if (navKey === 'ArrowLeft' || navKey === 'ArrowRight') {
+				seekPopupVideo(navKey === 'ArrowRight' ? CONFIG.popup.arrowSeekStep : -CONFIG.popup.arrowSeekStep);
+			}
 		}, true);
+
+		// Eigenes Seeken im Popup-Player – ersetzt das von der Site blockierte
+		// Verhalten (ohne diesen Aufruf hätte die Seite mit dem Key das Video
+		// gewechselt und der Flowplayer bekäme den Key nie zu sehen).
+		function seekPopupVideo(seconds) {
+			const video = document.querySelector('.fancybox-wrap video.fp-engine, .fancybox-wrap video, video.fp-engine');
+			if (!video || video.readyState < 1) return;
+			let t = video.currentTime + seconds;
+			if (Number.isFinite(video.duration)) t = Math.min(video.duration, t);
+			video.currentTime = Math.max(0, t);
+		}
 	}
 
 	function initAutoLogin() {
+		// Schnell-Check: bereits eingeloggt (Logout-Link/Accountmenü) -> nichts tun.
+		// Spart sonst auf jeder Seitenladung 5 Sekunden sinnloses Polling.
+		if (document.querySelector('a[href*="/logout/"], #logout, #rd-hd-acct')) return;
+
 		const isLoginPage = location.pathname.startsWith('/login');
 		let triggerClicked = false;
 		let attempts = 0;
@@ -889,8 +928,11 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 			}).filter(item => item !== null && Boolean(item.url));
 		}
 
-		if (typeof window.flashvars === 'object' && window.flashvars !== null) {
-			const fv = window.flashvars;
+		// win (=unsafeWindow) nutzen: im Tampermonkey-Sandbox ist window.flashvars
+		// nicht zuverlässig sichtbar, obwohl die Seite es setzt.
+		const pageFlashvars = (typeof win !== 'undefined' && win.flashvars) || window.flashvars;
+		if (pageFlashvars && typeof pageFlashvars === 'object') {
+			const fv = pageFlashvars;
 			const urls = [
 				// { url: fv.video_alt_url4, label: fv.video_alt_url4_text || '4K' },
 				{ url: fv.video_alt_url3, label: fv.video_alt_url3_text || '1080p' },
@@ -956,23 +998,96 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 		});
 	}
 
-	// Initialisiert die Download-Buttons
+	// Initialisiert die Download-Buttons. Das Nachladen übernimmt jetzt der
+	// zentrale Observer (rAF-entzerrt) statt eines zweiten document-weiten
+	// subtree-Observers – das spart auf Listing-Seiten dauerhafte Mutation-Callbacks.
 	function initDownloadButtons() {
 		renderDownloadBar();
+	}
 
-		// Observer für DOM-Änderungen
-		const downloadObserver = new MutationObserver(() => {
-			const insertAfterEl = getInsertTarget();
-			const existingBtns = insertAfterEl ? insertAfterEl.parentElement.querySelectorAll('.vp-btn.r34-dl-btn') : [];
-			if (insertAfterEl && existingBtns.length === 0) {
-				renderDownloadBar();
-			}
-		});
+	// Vom zentralen Observer aufgerufen: fehlen die Buttons in einer gerade
+	// geöffneten .vp-actions (z.B. Fancybox-Popup), werden sie nachgezogen.
+	function maybeRenderDownloadButtons() {
+		const insertAfterEl = getInsertTarget();
+		if (!insertAfterEl) return;
+		if (insertAfterEl.parentElement.querySelectorAll('.vp-btn.r34-dl-btn').length === 0) {
+			renderDownloadBar();
+		}
+	}
 
-		downloadObserver.observe(document.body || document.documentElement, {
-			childList: true,
-			subtree: true
-		});
+	// ==========================================
+	// ⬇️ MODUL: POPUP-AUTOPLAY-GUARD
+	// ==========================================
+	// Der Autoplay-Schalter im Fancybox-Popup (.rd-pop-auto, role="switch")
+	// wechselt bei Videobläufe automatisch zum nächsten Video. Wir erzwingen
+	// aria-checked="false" und fangen Klicks auf den Schalter ab, solange das
+	// Popup offen ist. Über CONFIG.popup.forceAutoplayOff abschaltbar.
+	function enforcePopupAutoplayOff() {
+		if (!CONFIG.popup.forceAutoplayOff) return;
+		const toggle = document.querySelector('.rd-pop-auto');
+		if (!toggle) return;
+		if (toggle.getAttribute('aria-checked') === 'true') {
+			toggle.setAttribute('aria-checked', 'false');
+			toggle.setAttribute('title', 'Autoplay is off');
+		}
+	}
+
+	function initPopupAutoplayGuard() {
+		if (!CONFIG.popup.forceAutoplayOff) return;
+
+		document.addEventListener('click', (e) => {
+			const btn = e.target && e.target.closest ? e.target.closest('.rd-pop-auto') : null;
+			if (!btn) return;
+			// Nur abfangen, solange das Fancybox-Popup offen ist
+			if (!document.querySelector('.fancybox-wrap.fancybox-opened')) return;
+			e.preventDefault();
+			e.stopImmediatePropagation();
+			btn.setAttribute('aria-checked', 'false');
+		}, true);
+	}
+
+	// ==========================================
+	// ⬇️ MODUL: AUTO-HD-URL-FILTER (1080p+)
+	// ==========================================
+	// Ruft Listing-Seiten automatisch mit ?is_hd=2 (Full HD 1080p+) auf – das
+	// ist der serverseitige Quality-Filter der Seite (Filter-Panel "Quality"
+	// → "Full HD 1080p+"). Anders als filters.hdOnly (Client-Filter, blendet
+	// nur Karten aus) liefert der Server direkt nur passende Videos.
+	// Vorhandene is_hd-Werte (z.B. 4K) werden respektiert, nur fehlende ergänzt.
+	function isListingLikeUrl(url) {
+		const p = url.pathname;
+		// Video-, Download-, Account- und Rechtsseiten ausschließen
+		return !/^\/(video|get_file|login|signup|logout|invite|premium|static|info|feedback|dmca|tos|my)\b/.test(p);
+	}
+
+	function initAutoHdFilter() {
+		if (!CONFIG.filters.autoHdParam) return;
+
+		let url;
+		try { url = new URL(location.href); } catch { return; }
+
+		if (!isListingLikeUrl(url)) return;
+
+		// Vorhandenen Parameter (egal welcher Wert, z.B. 4K) nie überschreiben
+		if (url.searchParams.has('is_hd')) {
+			try { sessionStorage.removeItem('r34_hd_redirect'); } catch {}
+			return;
+		}
+
+		// Endlosschleife-Schutz: Hat die letzte Weiterleitung nicht gehalten
+		// (Server hat den Parameter entfernt), beim nächsten Mal nicht erneut
+		// weiterleiten.
+		try {
+			const key = url.pathname + url.search + url.hash;
+			const last = sessionStorage.getItem('r34_hd_redirect');
+			sessionStorage.removeItem('r34_hd_redirect');
+			if (last === key) return;
+			sessionStorage.setItem('r34_hd_redirect', key);
+		} catch {}
+
+		// URLSearchParams setzt das korrekte "?" bzw. "&" automatisch
+		url.searchParams.set('is_hd', '2');
+		location.replace(url.toString());
 	}
 
 	// ==========================================
@@ -985,27 +1100,41 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 		killSkipControls();
 		initAutoLogin();
 		initDownloadButtons(); // Download-Buttons initialisieren
-		initPopupKeyNavBlock(); // Fancybox: ←/J = Previous & →/K = Next deaktivieren
+		initPopupAutoplayGuard(); // Fancybox: Autoplay-Schalter erzwingen AUS
 		// initNewTabVideo();
 		// initAutoScroll();
 		// initAutoPager();
+
+		// Zentraler Observer: Arbeiten werden per rAF entzerrt (mehrere Mutationen
+		// -> ein Durchlauf) und eigene Injektionen nicht als Änderungen gezählt.
+		let observerScheduled = false;
+		const SELF_SELECTOR = '.r34-dl-btn, .r34-autopager-status, .r34-spinner';
 
 		const centralObserver = new MutationObserver((mutations) => {
 			// Während der Autopager selbst Karten anhängt, nicht doppelt reagieren
 			if (autoPager?.getIsAppending()) return;
 
 			let domChanged = false;
-			for (let mutation of mutations) {
-				if (mutation.addedNodes.length > 0) {
+			for (const mutation of mutations) {
+				for (const node of mutation.addedNodes) {
+					if (node.nodeType !== 1) continue; // nur Elemente
+					if (node.closest && node.closest(SELF_SELECTOR)) continue; // eigene Nodes
 					domChanged = true;
 					break;
 				}
+				if (domChanged) break;
 			}
-			if (domChanged) {
+			if (!domChanged || observerScheduled) return;
+
+			observerScheduled = true;
+			requestAnimationFrame(() => {
+				observerScheduled = false;
 				cleanDOM();
 				applyContentFilters();
 				killSkipControls();
-			}
+				maybeRenderDownloadButtons();
+				enforcePopupAutoplayOff();
+			});
 		});
 
 		centralObserver.observe(document.body, { childList: true, subtree: true });
@@ -1017,10 +1146,20 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 					cleanDOM();
 					applyContentFilters();
 					killSkipControls();
+					enforcePopupAutoplayOff();
 				}, 300);
 			});
 		}
 	}
+
+	// WICHTIG: Key-Nav-Block sofort top-level binden (NICHT in init()):
+	// mit @run-at document-start läuft das VOR allen Seiten-Skripten und unser
+	// window-capture-Handler ist der erste im Propagation-Pfad.
+	initPopupKeyNavBlock();
+
+	// HD-URL-Filter ebenfalls sofort ausführen (document-start): Listing-Seiten
+	// bekommen vor dem ersten Paint ?is_hd=2 (Full HD 1080p+).
+	initAutoHdFilter();
 
 	if (document.readyState === 'loading') {
 		document.addEventListener('DOMContentLoaded', init);
