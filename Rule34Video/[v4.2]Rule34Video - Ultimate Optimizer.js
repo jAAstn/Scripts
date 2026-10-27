@@ -2,7 +2,7 @@
 // @name         Rule34Video - Ultimate Optimizer
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      4.1
+// @version      4.2
 // @description  Vereint: Auto-Login, Ads-Remover, Futa-Filter, HD-Filter, Autopager (Infinite Scroll), Skip-Fix, integriertes CSS (Stylus Ersatz), IDM-Download-Integration, Download-Buttons & Fancybox-Key-Nav-Block (←/J/→/K).
 // @match        https://rule34video.com/*
 // @match        https://www.rule34video.com/*
@@ -485,29 +485,57 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 	}
 
 	function initAutoLogin() {
-		const loginMenuButton = document.getElementById('login');
-		if (!loginMenuButton) return;
-
-		loginMenuButton.click();
-
+		const isLoginPage = location.pathname.startsWith('/login');
+		let triggerClicked = false;
 		let attempts = 0;
 		const maxAttempts = 50;
 
-		const waitForPopup = setInterval(() => {
+		// Füllt ein gefundenes Login-Formular aus und schickt es ab.
+		// Funktioniert sowohl auf der echten Login-Seite als auch im Fancybox-Popup.
+		function fillAndSubmit() {
+			const userInput = document.querySelector('#login_username');
+			const passInput = document.querySelector('#login_pass');
+			if (!userInput || !passInput) return false;
+
+			const form = userInput.closest('form');
+			if (!form) return false;
+
+			userInput.value = CONFIG.login.username;
+			passInput.value = CONFIG.login.password;
+			userInput.dispatchEvent(new Event('input', { bubbles: true }));
+			passInput.dispatchEvent(new Event('change', { bubbles: true }));
+
+			// KVS schickt das Formular per AJAX-POST (kein action-URL mehr);
+			// der Submit ist ein <button type="submit">, nicht input[type=submit].
+			const submitBtn = form.querySelector('button[type="submit"], input[type="submit"]');
+			if (submitBtn) submitBtn.click();
+			else if (form.requestSubmit) form.requestSubmit();
+			else form.submit();
+			return true;
+		}
+
+		const waitForLogin = setInterval(() => {
 			attempts++;
-			const usernameInput = document.getElementById('login_username');
-			const passwordInput = document.getElementById('login_pass');
-			const submitButton = document.querySelector('form[action="https://rule34video.com/login/"] input[type="submit"]');
 
-			if (usernameInput && passwordInput && submitButton) {
-				clearInterval(waitForPopup);
-				usernameInput.value = CONFIG.login.username;
-				passwordInput.value = CONFIG.login.password;
-
-				setTimeout(() => submitButton.click(), 100);
-			} else if (attempts >= maxAttempts) {
-				clearInterval(waitForPopup);
+			// Vorhandenes Formular sofort bedienen (Priorität: kein Klick nötig)
+			if (fillAndSubmit()) {
+				clearInterval(waitForLogin);
+				return;
 			}
+
+			// Nur ausserhalb der Login-Seite den Header-Link klicken, um das
+			// Fancybox-Popup zu öffnen. Auf /login/ selbst würde der Klick
+			// (href=/login/) die Seite neu laden und das Skript erneut starten
+			// -> Endlosschleife mit Reload in etwa jeder Sekunde.
+			if (!isLoginPage && !triggerClicked && attempts >= 2) {
+				const trigger = document.getElementById('login');
+				if (trigger) {
+					triggerClicked = true;
+					trigger.click();
+				}
+			}
+
+			if (attempts >= maxAttempts) clearInterval(waitForLogin);
 		}, 100);
 	}
 
