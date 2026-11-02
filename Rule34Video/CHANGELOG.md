@@ -6,6 +6,17 @@ Die Entwicklungslinie v4.25–v4.28 ist unter **v4.3** zusammengefasst.
 
 ---
 
+## v4.5 (2026-11-02)
+
+Favoriten-Toggle funktioniert wieder im Fancybox-Popup (z.B. von `/for-you/` aus).
+
+### Behoben
+
+- **Favoriten-Buttons im Popup:** Klick auf Favourite/Unfavourite schloss bisher das Fancybox und hängte nur `#add_to_fav` bzw. `#delete` an die URL, ohne zu speichern. Grund: Die Seite bindet ihren Handler (`main.min.js`: `$(".btn-favourites li a").click(...)`) nur beim Seitenaufbau bzw. nur auf Playlist-Seiten (`custom.min.js`: `.rd-plp-vp .vp-fav a.button_fav`) — der per AJAX geladene Popup-Inhalt hat keinen Handler und folgt dem Anker. Neues Modul übernimmt den Klick nur, wenn die Seite ihn nicht selbst verarbeitet (`e.defaultPrevented`), verhindert die Anker-Navigation und schickt die Änderung selbst.
+- **CSRF-Format:** Der Request läuft im gleichen Format wie der seit dem Seiten-Update gültige Weg (POST mit `csrf_token` im Body plus `X-Playlist-CSRF`-Header vom `/playlist_security.php`-Token), da reine GET-Aufrufe abgelehnt werden. Die UI (`#add_fav_*` / `#delete_fav_*`) wird nach Erfolg wie auf der Seite umgeschaltet.
+
+---
+
 ## v4.4 (2026-10-27)
 
 Download-Button-Modul auf „R34 Download Buttons + Volume Number“ v1.5 umgestellt — mit beibehaltener 1080p/720p-Beschränkung und Favourite-Platzierung.

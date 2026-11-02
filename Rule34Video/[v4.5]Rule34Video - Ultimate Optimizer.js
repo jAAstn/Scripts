@@ -2,8 +2,8 @@
 // @name         Rule34Video - Ultimate Optimizer
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      4.4
-// @description  Vereint: Auto-Login, Ads-Remover, Futa-Filter, HD-Filter, Autopager (Infinite Scroll), Skip-Fix, integriertes CSS (Stylus Ersatz), IDM-Download-Integration, Download-Buttons (1080p/720p) & Volume-Number, Fancybox-Key-Nav-Block (←/J/→/K) & Popup-Autoplay-Guard.
+// @version      4.5
+// @description  Vereint: Auto-Login, Ads-Remover, Futa-Filter, HD-Filter, Autopager (Infinite Scroll), Skip-Fix, integriertes CSS (Stylus Ersatz), IDM-Download-Integration, Download-Buttons (1080p/720p) & Volume-Number, Fancybox-Key-Nav-Block (←/J/→/K), Popup-Autoplay-Guard & Favoriten-Toggle im Fancybox-Popup.
 // @match        https://rule34video.com/*
 // @match        https://www.rule34video.com/*
 // @icon         https://rule34video.com/favicon.ico
@@ -1204,6 +1204,142 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 	}
 
 	// ==========================================
+	// ⭐ MODUL: FAVORITEN-TOGGLE IM FANCYBOX-POPUP
+	// ==========================================
+	// Problem: Die Favoriten-Links (a.button_fav, href="#add_to_fav" bzw. "#delete")
+	// im per AJAX geladenen Fancybox-Popup haben keinen Klick-Handler mehr. Die
+	// Seite bindet ihren Handler nur einmal beim Seitenaufbau (main.min.js:
+	// $(".btn-favourites li a").click(...)) und custom.min.js behandelt Favoriten
+	// nur auf Playlist-Seiten (.rd-plp-vp). Ohne Handler folgt der Browser dem
+	// Anker -> "#add_to_fav" landet in der URL und das Popup schließt.
+	// Seit dem Seiten-Update lehnt der Server Favoriten-Änderungen außerdem ab,
+	// wenn sie nicht als POST mit csrf_token + X-Playlist-CSRF kommen
+	// (custom.min.js wrappt dafür jQuery.ajax). Dieses Modul übernimmt den Klick
+	// nur, wenn die Seite ihn nicht selbst verarbeitet hat (e.defaultPrevented),
+	// und schickt den Request im exakt gleichen Format wie die Seite.
+	let playlistCsrfPromise = null;
+
+	function getCsrfTokenSafe() {
+		try {
+			if (typeof win.getCsrfToken === 'function') return win.getCsrfToken();
+		} catch { /* egal */ }
+		const match = /(?:^|;\s*)csrf_token=([^;]*)/.exec(document.cookie || '');
+		return match ? decodeURIComponent(match[1]) : '';
+	}
+
+	function getPlaylistCsrfToken() {
+		if (!playlistCsrfPromise) {
+			playlistCsrfPromise = fetch('/playlist_security.php', {
+				credentials: 'same-origin',
+				cache: 'no-store',
+				headers: {
+					Accept: 'application/json',
+					'X-Requested-With': 'XMLHttpRequest'
+				}
+			})
+				.then(res => res.json())
+				.then(data => (data && typeof data.csrf_token === 'string') ? data.csrf_token : '')
+				.catch(() => '');
+		}
+		return playlistCsrfPromise;
+	}
+
+	// Video-ID: eigener data-Attribut-Wert, sonst der umgebende Block, sonst die URL
+	function getFavVideoId(anchor) {
+		const own = anchor.getAttribute('data-video-id');
+		if (own) return own;
+		const holder = anchor.closest('[data-video-id]');
+		if (holder && holder.getAttribute('data-video-id')) return holder.getAttribute('data-video-id');
+		const match = /^\/video\/(\d+)\//.exec(location.pathname);
+		return match ? match[1] : '';
+	}
+
+	// Request-Ziel: die Videoseite, zu der das Popup gehört
+	function getFavRequestPath(anchor, videoId) {
+		const holder = anchor.closest('[data-video-url]');
+		const raw = holder && holder.getAttribute('data-video-url');
+		if (raw) {
+			try {
+				const url = new URL(raw, location.href);
+				if (url.origin === location.origin) return url.pathname;
+			} catch { /* ungültige URL ignorieren */ }
+		}
+		if (/^\/video\/\d+\//.test(location.pathname)) return location.pathname;
+		return `/video/${videoId}/`;
+	}
+
+	// UI wie die Seite umschalten: add_fav_* aus, delete_fav_* an (bzw. umgekehrt)
+	function updateFavUI(anchor, favType, removed) {
+		const scope = anchor.closest('ul') || document;
+		const addItem = scope.querySelector('#add_fav_' + favType) || scope.querySelector('li[id^="add_fav_"]');
+		const deleteItem = scope.querySelector('#delete_fav_' + favType) || scope.querySelector('li[id^="delete_fav_"]');
+		if (addItem) addItem.classList.toggle('hidden', !removed);
+		if (deleteItem) deleteItem.classList.toggle('hidden', removed);
+	}
+
+	function initFavoritesFix() {
+		if (document.documentElement.dataset.r34FavFix === '1') return;
+		document.documentElement.dataset.r34FavFix = '1';
+
+		// Bubble-Phase (kein capture): der Seiten-Handler am Link läuft vorher und
+		// setzt defaultPrevented -> wir fassen den Klick dann nicht mehr an.
+		document.addEventListener('click', async (e) => {
+			if (e.defaultPrevented) return;
+			if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+
+			const anchor = e.target && e.target.closest ? e.target.closest('a.button_fav') : null;
+			if (!anchor) return;
+
+			const href = anchor.getAttribute('href');
+			const isDelete = href === '#delete' || anchor.classList.contains('delete');
+			if (!isDelete && href !== '#add_to_fav') return;
+
+			const videoId = getFavVideoId(anchor);
+			if (!videoId) return; // ohne ID nichts zu speichern -> Standardverhalten
+
+			e.preventDefault();
+			e.stopPropagation();
+
+			const favType = anchor.getAttribute('data-fav-type') || '0';
+			const action = isDelete ? 'delete_from_favourites' : 'add_to_favourites';
+			const path = getFavRequestPath(anchor, videoId);
+			const token = await getPlaylistCsrfToken();
+
+			// Body-Format wie custom.min.js: komplette Query + csrf_token als POST-Body
+			const body = new URLSearchParams({
+				mode: 'async',
+				format: 'json',
+				action: action,
+				video_id: videoId,
+				fav_type: favType,
+				playlist_id: anchor.getAttribute('data-playlist-id') || '0',
+				csrf_token: getCsrfTokenSafe()
+			});
+
+			try {
+				const res = await fetch(path + '?mode=async&format=json', {
+					method: 'POST',
+					credentials: 'same-origin',
+					headers: Object.assign({
+						'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+						'X-Requested-With': 'XMLHttpRequest'
+					}, token ? { 'X-Playlist-CSRF': token } : {}),
+					body: body.toString()
+				});
+
+				const data = await res.json().catch(() => null);
+				if (data && data.status === 'success') {
+					updateFavUI(anchor, favType, isDelete);
+				} else {
+					console.warn('[R34 Optimizer] Favoriten-Änderung abgelehnt:', data);
+				}
+			} catch (err) {
+				console.warn('[R34 Optimizer] Favoriten-Request fehlgeschlagen:', err);
+			}
+		});
+	}
+
+	// ==========================================
 	// 🚀 INITIALISIERUNG & OBSERVER
 	// ==========================================
 	function init() {
@@ -1216,6 +1352,7 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 		initVolumeObserver(); // Volume-Number: Prozentanzeige aktivieren
 		initVolumeZeroRestore(); // Volume-Number: 0% -> 100% Klick-Handler
 		initPopupAutoplayGuard(); // Fancybox: Autoplay-Schalter erzwingen AUS
+		initFavoritesFix(); // Fancybox-Popup: Favoriten-Toggle (Anker-Navigation verhindern)
 		// initNewTabVideo();
 		// initAutoScroll();
 		// initAutoPager();
