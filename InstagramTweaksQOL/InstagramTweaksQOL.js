@@ -586,6 +586,7 @@
         }
       });
     }
+    let gridDiagnosed = true;
     function hideProfileReelTiles() {
       const path1 = (location.pathname || "").split("/")[1] || "";
       const isReserved = /^(reels|direct|accounts|explore|p|stories|s|tags|search|your_activity|session|api|about|legal|privacy|help|m)$/i.test(path1);
@@ -648,7 +649,6 @@
       requestAnimationFrame(() => {
         scheduled = false;
         hideProfileReelTiles();
-        hideProfileReelCells();
         hideVideos(document);
         cleanupPosts();
       });

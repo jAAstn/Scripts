@@ -70,7 +70,7 @@
             }
         });
     }
-	
+	let gridDiagnosed = true;
 	/**
      * Fallback: Reel-Kacheln im Profil-Grid ausblenden (React-sicher:
      * display:none auf der ZELLE, kein Entfernen). Primär entfernt reel-blocker.js
@@ -155,7 +155,7 @@
         requestAnimationFrame(() => {
             scheduled = false;
 			hideProfileReelTiles();
-            hideProfileReelCells();
+            // hideProfileReelCells();
             hideVideos(document);
             cleanupPosts();
         });
