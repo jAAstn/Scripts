@@ -696,7 +696,7 @@ Kurzreferenz für den täglichen Workflow – alle Befehle im Projektordner `Rul
 | `node build.js --help` | zeigt Hilfe zu allen Optionen |
 | `npm run test:parser` | 26 Unit-Tests für den Regel-Parser (ohne DOM/GM) |
 | `npm run test:overlay` | 12 Unit-Tests für den Post-Seiten-Parser (linkedom) |
-| `npm run test:infinite` | 18 Unit-Tests für die Ende-/Retry-Erkennung des Infinite-Scrolls (linkedom) |
+| `npm run test:infinite` | 26 Unit-Tests für die Ende-/Retry-Erkennung und die eingehängten Knoten des Infinite-Scrolls (linkedom) |
 | `npm run test:webm` | 40 Unit-Tests für die webm-Thumb-Integration in die Blacklist (linkedom) |
 | `npm run test:smoke` | Mock-Browser-Test: gebautes Bundle vs. Git-Stand |
 | `npm run test:imports` | prüft, ob alle Module-Imports vollständig sind |

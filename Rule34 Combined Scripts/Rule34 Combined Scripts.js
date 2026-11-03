@@ -2,7 +2,7 @@
 // @name         Rule34 Combined Scripts
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      5.39
+// @version      5.40
 // @description  Combines multiple scripts for rule34 with performance improvements, UI Panel, API key support + integrated Tag Hider++ (live toggle, no reload).
 // @match        https://rule34.xxx/*
 // @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAAAAGVQALYondf////+67aQPAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC
@@ -2210,12 +2210,28 @@
   var MAX_RETRIES = 3;
   var RETRY_BASE_MS = 1e3;
   var backoffDelay = (attempt) => RETRY_BASE_MS * Math.pow(2, attempt);
+  var getPostContainer = (thumb) => {
+    const parent = thumb.parentElement;
+    return parent && parent.tagName === "SPAN" && !parent.classList.contains("image-list") ? parent : thumb;
+  };
+  var isPostScript = (node) => !!node && node.tagName === "SCRIPT" && (node.textContent || "").indexOf("posts[") !== -1;
   var parseThumbs = (html) => {
     const dom = new DOMParser().parseFromString(html, "text/html");
     const imageList = dom.querySelector("div.image-list");
     const thumbs = Array.from((imageList || dom).querySelectorAll("span.thumb"));
+    const nodes = [];
+    const seenContainers = /* @__PURE__ */ new Set();
+    thumbs.forEach((thumb) => {
+      const container = getPostContainer(thumb);
+      if (seenContainers.has(container)) return;
+      seenContainers.add(container);
+      nodes.push(container);
+      const next = container.nextElementSibling;
+      if (isPostScript(next)) nodes.push(next);
+    });
     return {
       thumbs,
+      nodes,
       isList: !!dom.querySelector("div.image-list, #paginator, span.thumb")
     };
   };
@@ -2262,7 +2278,7 @@
       isLoading: false,
       preloading: false,
       prefetched: null,
-      // { page, thumbs } – vorgeladene nächste Seite
+      // { page, thumbs, nodes } – vorgeladene nächste Seite
       fetchTimer: null,
       scrollCheckAt: 0,
       pagetualHinted: false,
@@ -2347,6 +2363,27 @@
       if (!res.ok) throw new Error("HTTP " + res.status);
       return res.text();
     };
+    const canRunPostScripts = () => {
+      try {
+        const pageWindow = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
+        return !!pageWindow && typeof pageWindow.posts !== "undefined";
+      } catch {
+        return false;
+      }
+    };
+    const appendPostNodes = (imageList, nodes) => {
+      const runScripts = canRunPostScripts();
+      nodes.forEach((node) => {
+        if (node.tagName !== "SCRIPT" || !runScripts) {
+          imageList.appendChild(node);
+          return;
+        }
+        const script = document.createElement("script");
+        if (node.type) script.type = node.type;
+        script.textContent = node.textContent;
+        imageList.appendChild(script);
+      });
+    };
     const parseFavoritesScripts = (html) => {
       if (!getRoute().isFavoritesView) return;
       const cache = window.__r34thFavCache || (window.__r34thFavCache = {});
@@ -2377,7 +2414,7 @@
         const html = await limiter.run(() => fetchPage(pageUrl(page)));
         parseFavoritesScripts(html);
         const parsed = parseThumbs(html);
-        state.prefetched = { page, thumbs: parsed.thumbs, isList: parsed.isList };
+        state.prefetched = { page, thumbs: parsed.thumbs, nodes: parsed.nodes, isList: parsed.isList };
       } catch (e) {
         console.debug("[InfiniteScroll] Preload fehlgeschlagen:", e);
       } finally {
@@ -2394,9 +2431,11 @@
       try {
         const page = state.currentPage + 1;
         let thumbs;
+        let nodes;
         let isList;
         if (state.prefetched && state.prefetched.page === page) {
           thumbs = state.prefetched.thumbs;
+          nodes = state.prefetched.nodes;
           isList = state.prefetched.isList;
           state.prefetched = null;
         } else {
@@ -2404,6 +2443,7 @@
           parseFavoritesScripts(html);
           const parsed = parseThumbs(html);
           thumbs = parsed.thumbs;
+          nodes = parsed.nodes;
           isList = parsed.isList;
         }
         const existingIds = /* @__PURE__ */ new Set();
@@ -2426,9 +2466,7 @@
           state.hasMore = false;
           return;
         }
-        const fragment = document.createDocumentFragment();
-        thumbs.forEach((t) => fragment.appendChild(t));
-        imageList.appendChild(fragment);
+        appendPostNodes(imageList, nodes);
         state.currentPage = page;
         state.retryCount = 0;
         broadcast();

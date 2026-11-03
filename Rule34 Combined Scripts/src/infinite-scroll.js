@@ -1,6 +1,7 @@
 // src/infinite-scroll.js – Eigener Infinite-Scroll für Such- und Favoriten-Seiten (v5.31+)
 // Lädt die nächste &pid=-Seite per same-origin fetch + DOMParser und hängt die
-// span.thumb-Elemente in div.image-list ein. Die bestehende runAll()-Batch-
+// kompletten Post-Container (auf Favoriten-Seiten inkl. "Remove"-Link) samt
+// posts[id]-Scripts in div.image-list ein. Die bestehende runAll()-Batch-
 // Verarbeitung (init.js) übernimmt danach automatisch Tag-Hider, Blacklist,
 // Duplikat-Check, Favoriten-Marker, Lazy-Loading usw. – kein zweiter Scan nötig.
 // Seit der Erweiterung:
@@ -26,18 +27,48 @@ const RETRY_BASE_MS = 1000;     // Backoff-Basis: 1000, 2000, 4000 ms
 // Exponentieller Backoff für Retry-Versuche (pure, unit-testbar).
 export const backoffDelay = (attempt) => RETRY_BASE_MS * Math.pow(2, attempt);
 
+// Container eines Posts: auf den Favoriten-Seiten steckt span.thumb in einem
+// äußeren Wrapper-<span> (thumb + <br> + "Remove"-Link), auf der normalen Liste
+// ist der thumb selbst der Container. Gleiche Logik wie removePostContainer()
+// in features.js, damit Wrapper-Löschung und Nachladen zusammenpassen.
+const getPostContainer = (thumb) => {
+    const parent = thumb.parentElement;
+    return (parent && parent.tagName === 'SPAN' && !parent.classList.contains('image-list'))
+        ? parent
+        : thumb;
+};
+
+const isPostScript = (node) => !!node && node.tagName === 'SCRIPT' &&
+    (node.textContent || '').indexOf('posts[') !== -1;
+
 // Parst eine geladene Listen-/Favoriten-Seite (pure, unit-testbar): liefert die
 // span.thumb-Elemente plus isList – true nur, wenn die Antwort echtes
 // Listen-Markup enthält (div.image-list/#paginator/span.thumb; gilt für Such-
 // UND Favoriten-Seiten). rule34 liefert bei Bot-Schutz/Challenge/Rate-Limit
 // gelegentlich 200er-Seiten OHNE Listen-Markup; eine solche Antwort darf
 // NICHT als "Ende der Ergebnisse" gewertet werden.
+// `nodes` sind die einzuhängenden Knoten in Original-Reihenfolge: der komplette
+// Post-Container (Favoriten-Wrapper inkl. "Remove"-Link) und das direkt darauf
+// folgende <script>posts[id] = {...}</script>. Vorher wurden nur die nackten
+// span.thumb übernommen – dadurch fehlten bei nachgeladenen Favoriten der
+// Remove-Button und die Tag-/Score-Scripts.
 export const parseThumbs = (html) => {
     const dom = new DOMParser().parseFromString(html, 'text/html');
     const imageList = dom.querySelector('div.image-list');
     const thumbs = Array.from((imageList || dom).querySelectorAll('span.thumb'));
+    const nodes = [];
+    const seenContainers = new Set();
+    thumbs.forEach(thumb => {
+        const container = getPostContainer(thumb);
+        if (seenContainers.has(container)) return;
+        seenContainers.add(container);
+        nodes.push(container);
+        const next = container.nextElementSibling;
+        if (isPostScript(next)) nodes.push(next);
+    });
     return {
         thumbs,
+        nodes,
         isList: !!dom.querySelector('div.image-list, #paginator, span.thumb'),
     };
 };
@@ -90,7 +121,7 @@ const setupInfiniteScroll = () => {
         hasMore: true,
         isLoading: false,
         preloading: false,
-        prefetched: null,       // { page, thumbs } – vorgeladene nächste Seite
+        prefetched: null,       // { page, thumbs, nodes } – vorgeladene nächste Seite
         fetchTimer: null,
         scrollCheckAt: 0,
         pagetualHinted: false,
@@ -174,6 +205,31 @@ const setupInfiniteScroll = () => {
         return res.text();
     };
 
+    // posts[id]-Scripts müssen im Live-Dokument NEU angelegt werden: die aus dem
+    // DOMParser-Dokument übernommenen sind dort inert und laufen beim Einhängen
+    // nicht. Erst dadurch kennt die Seite (window.posts) Tags/Score der
+    // nachgeladenen Posts – wie beim normalen Seitenaufbau. Existiert `posts`
+    // nicht, wird das Script nur als DOM-Parität eingehängt (kein ReferenceError).
+    const canRunPostScripts = () => {
+        try {
+            const pageWindow = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
+            return !!pageWindow && typeof pageWindow.posts !== 'undefined';
+        } catch { return false; }
+    };
+    const appendPostNodes = (imageList, nodes) => {
+        const runScripts = canRunPostScripts();
+        nodes.forEach(node => {
+            if (node.tagName !== 'SCRIPT' || !runScripts) {
+                imageList.appendChild(node);
+                return;
+            }
+            const script = document.createElement('script');
+            if (node.type) script.type = node.type;
+            script.textContent = node.textContent;
+            imageList.appendChild(script);
+        });
+    };
+
     // posts[id]-Scripts aus der Antwort für den Tag-Hider parsen (Favoriten-Seiten).
     // Schreibt in denselben Cache, den tag-hider.js über getThumbCache() liest
     // (window.__r34thFavCache), damit SmartSkip+ die nachgeladenen Thumbs kennt.
@@ -210,7 +266,7 @@ const setupInfiniteScroll = () => {
             const html = await limiter.run(() => fetchPage(pageUrl(page)));
             parseFavoritesScripts(html);
             const parsed = parseThumbs(html);
-            state.prefetched = { page, thumbs: parsed.thumbs, isList: parsed.isList };
+            state.prefetched = { page, thumbs: parsed.thumbs, nodes: parsed.nodes, isList: parsed.isList };
         } catch (e) {
             console.debug('[InfiniteScroll] Preload fehlgeschlagen:', e);
         } finally {
@@ -229,9 +285,11 @@ const setupInfiniteScroll = () => {
         try {
             const page = state.currentPage + 1;
             let thumbs;
+            let nodes;
             let isList;
             if (state.prefetched && state.prefetched.page === page) {
                 thumbs = state.prefetched.thumbs;
+                nodes = state.prefetched.nodes;
                 isList = state.prefetched.isList;
                 state.prefetched = null;
             } else {
@@ -239,6 +297,7 @@ const setupInfiniteScroll = () => {
                 parseFavoritesScripts(html);
                 const parsed = parseThumbs(html);
                 thumbs = parsed.thumbs;
+                nodes = parsed.nodes;
                 isList = parsed.isList;
             }
 
@@ -265,11 +324,10 @@ const setupInfiniteScroll = () => {
 
             const imageList = document.querySelector('#content > div.image-list') || document.querySelector('div.image-list');
             if (!imageList) { state.hasMore = false; return; }
-            const fragment = document.createDocumentFragment();
-            thumbs.forEach(t => fragment.appendChild(t));
-            // Einfügen in den Live-DOM → die bestehende runAll()-Batch-Verarbeitung
-            // (MutationObserver in init.js) übernimmt Tag-Hider, Marker, Dedup usw.
-            imageList.appendChild(fragment);
+            // Einfügen in den Live-DOM (komplette Post-Container + posts[id]-Scripts)
+            // → die bestehende runAll()-Batch-Verarbeitung (MutationObserver in
+            // init.js) übernimmt Tag-Hider, Marker, Dedup usw.
+            appendPostNodes(imageList, nodes);
 
             state.currentPage = page;
             state.retryCount = 0; // Erfolg → Backoff-Zähler zurücksetzen

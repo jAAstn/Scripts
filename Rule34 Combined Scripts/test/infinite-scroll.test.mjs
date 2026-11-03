@@ -47,6 +47,28 @@ const DUP_FIXTURE = `<!DOCTYPE html><html><body>
 </div>
 </div></body></html>`;
 
+// Favoriten-Seite (page=favorites&s=view): span.thumb steckt in einem äußeren
+// Wrapper-Span mit <br> + "Remove"-Link; danach folgt das posts[id]-Script.
+const FAV_FIXTURE = `<!DOCTYPE html><html><body>
+<div id="content"><div class="image-list">
+  <span style="align-self: flex-start; display: grid;">
+    <span class="thumb" id="s1001"><a href="index.php?page=post&amp;s=view&amp;id=1001"><img src="//img.rule34.xxx/thumb1.jpg" alt="foo bar" /></a></span>
+    <br>
+    <a href="#" onclick="document.location='index.php?page=favorites&amp;s=delete&amp;id=1001'; return false;"><b>Remove</b></a>
+  </span>
+  <script type="text/javascript">
+    posts[1001] = { tags: "foo bar".split(/ /g), rating: 'Explicit', score: '10' }
+  </script>
+  <span style="align-self: flex-start; display: grid;">
+    <span class="thumb" id="s1002"><a href="index.php?page=post&amp;s=view&amp;id=1002"><img src="//img.rule34.xxx/thumb2.jpg" alt="foo baz" /></a></span>
+    <br>
+    <a href="#" onclick="document.location='index.php?page=favorites&amp;s=delete&amp;id=1002'; return false;"><b>Remove</b></a>
+  </span>
+  <script type="text/javascript">
+    posts[1002] = { tags: "foo baz".split(/ /g), rating: 'Explicit', score: '20' }
+  </script>
+</div></div></body></html>`;
+
 // Challenge-/Bot-Schutz-Seite: 200er-Antwort OHNE Listen-Markup (Cloudflare).
 const CHALLENGE_FIXTURE = `<!DOCTYPE html><html><head><title>Just a moment…</title></head>
 <body>
@@ -76,6 +98,25 @@ console.log('parseThumbs:');
     const challenge = parseThumbs(CHALLENGE_FIXTURE);
     check('Challenge-Seite → isList false', challenge.isList, false);
     check('Challenge-Seite → 0 Thumbs', challenge.thumbs.length, 0);
+}
+
+// --- parseThumbs: nodes (Container + posts[id]-Scripts) ----------------------
+
+console.log('parseThumbs nodes:');
+{
+    // Normale Liste: kein Wrapper → der thumb selbst ist der Container.
+    const list = parseThumbs(LIST_FIXTURE);
+    check('Liste → 3 Container, keine Scripts', list.nodes.map(n => n.tagName), ['SPAN', 'SPAN', 'SPAN']);
+
+    // Favoriten: Container = äußerer Wrapper (mit "Remove"-Link) + Script.
+    const fav = parseThumbs(FAV_FIXTURE);
+    check('Favoriten → 2 Thumbs erkannt', fav.thumbs.length, 2);
+    check('Favoriten → 4 Knoten (Wrapper+Script je Post)', fav.nodes.length, 4);
+    check('Favoriten → Reihenfolge Wrapper/Script', fav.nodes.map(n => n.tagName), ['SPAN', 'SCRIPT', 'SPAN', 'SCRIPT']);
+    check('Favoriten → Container enthält "Remove"-Link', fav.nodes[0].querySelector('a[onclick*="favorites&s=delete"]')?.textContent.trim(), 'Remove');
+    check('Favoriten → Container enthält Thumb', fav.nodes[0].querySelector('span.thumb')?.id, 's1001');
+    check('Favoriten → Script gehört zum Post 1001', fav.nodes[1].textContent.includes('posts[1001]'), true);
+    check('Favoriten → zweiter Container ist der Wrapper', fav.nodes[2].querySelector('span.thumb')?.id, 's1002');
 }
 
 // --- classifyLoadResult: Ende/Retry/Append ----------------------------------

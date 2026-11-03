@@ -639,6 +639,48 @@ package.json (test:webm); Build-Artefakt `Rule34 Combined Scripts.js` (@version 
 
 ---
 
+## v5.40 – Nachgeladene Posts behalten "Remove"-Link und posts[id]-Scripts
+
+**Ziel:** Vom Infinite-Scroll nachgeladene Inhalte sollen im DOM genau so aussehen
+wie serverseitig gerendert. Bisher wurden nur die nackten `span.thumb`-Elemente
+übernommen – bei Favoriten-Seiten fehlten dadurch der **Remove-Button** und die
+`<script>posts[id] = {tags, …}</script>`-Blöcke (Tags/Score) der nachgeladenen Posts.
+
+**Änderungen:**
+
+1. **Komplette Post-Container statt nur Thumbs (infinite-scroll.js):**
+   `parseThumbs()` liefert jetzt zusätzlich `nodes` – die einzuhängenden Knoten in
+   Original-Reihenfolge: der vollständige Post-Container (auf Favoriten-Seiten der
+   äußere Wrapper-`<span>` mit `span.thumb`, `<br>` und "Remove"-Link; auf der
+   normalen Liste der thumb selbst) plus das direkt folgende `posts[id]`-Script.
+   Die Container-Erkennung ist identisch zu `removePostContainer()` in `features.js`,
+   damit Löschen (Blacklist/Duplikate/leere Thumbs) und Nachladen dasselbe Ziel
+   verwenden.
+2. **Scripts laufen wieder (infinite-scroll.js):** Die aus dem `DOMParser`-Dokument
+   übernommenen `<script>`-Elemente sind inert. `appendPostNodes()` legt sie deshalb
+   im Live-Dokument neu an (`type` + `textContent`), damit `window.posts[<id>]` wie im
+   Original-Markup befüllt wird (Overlay/Sidebar/Seiten-Skripte sehen Tags und Score).
+   Existiert `posts` auf der Seite nicht, wird das Script nur als DOM-Parität
+   eingehängt – kein `ReferenceError` im Seitenkonsole-Log.
+   Wichtig für den Tag-Hider: Da die Scripts jetzt im DOM stehen, greift zusätzlich
+   `parseFavScripts()` – der bestehende `window.__r34thFavCache`-Weg aus der Antwort
+   bleibt unverändert erhalten.
+3. **Nebeneffekt / Bezug zum Favorites Enhancer:** Der "Remove"-Button ist kein
+   Enhancer-Element, sondern rule34-eigener Markup, der im Wrapper saß. Mit dem
+   wiederhergestellten Wrapper erscheint er automatisch – und der dortige
+   Delegated-Click-Hook (`favorites&s=delete`) erfasst die nachgeladenen Posts jetzt
+   ebenfalls, sodass Removal-Queue/Cache stimmen. Am Favorites Enhancer war keine
+   Änderung nötig.
+4. **Tests:** `test/infinite-scroll.test.mjs` um Favoriten-Fixture erweitert
+   (Wrapper + Remove-Link + `posts[id]`-Script) – prüft Knotenreihenfolge
+   (Wrapper/Script je Post), Anzahl, Container-Inhalt und Script-Zuordnung.
+   Jetzt 26 statt 18 Tests.
+
+**Betroffen:** src/infinite-scroll.js, test/infinite-scroll.test.mjs;
+Build-Artefakt `Rule34 Combined Scripts.js` (@version 5.40).
+
+---
+
 ## Häufige Befehle (Entwicklung)
 
 Kurzreferenz für den täglichen Workflow – alle Befehle im Projektordner `Rule34 Combined Scripts/`:
@@ -652,7 +694,7 @@ Kurzreferenz für den täglichen Workflow – alle Befehle im Projektordner `Rul
 | `node build.js --help` | zeigt Hilfe zu allen Optionen |
 | `npm run test:parser` | 26 Unit-Tests für den Regel-Parser (ohne DOM/GM) |
 | `npm run test:overlay` | 12 Unit-Tests für den Post-Seiten-Parser (linkedom) |
-| `npm run test:infinite` | 18 Unit-Tests für die Ende-/Retry-Erkennung des Infinite-Scrolls (linkedom) |
+| `npm run test:infinite` | 26 Unit-Tests für die Ende-/Retry-Erkennung und die eingehängten Knoten des Infinite-Scrolls (linkedom) |
 | `npm run test:webm` | 40 Unit-Tests für die webm-Thumb-Integration in die Blacklist (linkedom) |
 | `npm run test:smoke` | Mock-Browser-Test: gebautes Bundle vs. Git-Stand |
 | `npm run test:imports` | prüft, ob alle Module-Imports vollständig sind |
