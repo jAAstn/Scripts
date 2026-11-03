@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SimpCity Media Assistant harness</title>
+<script>
+	// Minimal Tampermonkey shims so either build can run on a static page.
+	(() => {
+		const storage = new Map();
+		window.GM_getValue = (key, fallback) => (storage.has(key) ? storage.get(key) : fallback);
+		window.GM_setValue = (key, value) => { storage.set(key, value); };
+		window.GM_deleteValue = key => { storage.delete(key); };
+		window.GM_listValues = () => [...storage.keys()];
+		window.GM_addValueChangeListener = () => 1;
+		window.GM_registerMenuCommand = () => 1;
+		window.GM_xmlhttpRequest = () => {};
+		window.GM_download = () => {};
+		window.GM_openInTab = () => {};
+		window.alertMessages = [];
+		window.alert = message => { window.alertMessages.push(String(message)); };
+	})();
+</script>
+</head>
+<body>
+<article class="message--post" data-content="post-1">
+	<div class="message-body">
+		<img class="bbImage" src="https://simp1.cuckcapital.cr/images/one.jpg" width="800" height="600">
+		<img class="bbImage" src="https://simp1.cuckcapital.cr/images/two.jpg" width="640" height="480">
+		<img class="bbImage" src="https://simp1.cuckcapital.cr/images/three.jpg" width="1024" height="768">
+		<video src="https://simp1.cuckcapital.cr/media/clip.mp4" poster="https://simp1.cuckcapital.cr/images/two.jpg"></video>
+		<iframe class="saint-iframe" src="https://www.redgifs.com/ifr/somegif123"></iframe>
+		<div class="bbMediaWrapper"><a href="https://turbo.cr/v/turbovideo1">turbo link</a></div>
+	</div>
+</article>
+<article class="message--post" data-content="post-2">
+	<div class="message-body">
+		<img class="bbImage" src="https://simp1.cuckcapital.cr/images/four.jpg" width="500" height="500">
+	</div>
+</article>
+<div class="pageNav pageNav-main"><ul>
+	<li class="pageNav-page pageNav-page--current"><a href="/threads/test-thread.12345/page-1">1</a></li>
+	<li class="pageNav-page"><a href="/threads/test-thread.12345/page-2">2</a></li>
+</ul></div>
+
+<script>
+	window.__snapshot = () => {
+		const panel = document.getElementById('sc-controls');
+		const overlay = document.getElementById('sc-zoom-overlay');
+		const counter = document.getElementById('sc-counter');
+		const cards = document.querySelectorAll('.sc-dl-card');
+		const info = document.getElementById('sc-gallery-info');
+		const text = element => element ? element.textContent.replace(/\s+/g, ' ').trim() : null;
+		return {
+			panelDisplay: panel ? panel.style.display : null,
+			panelClass: panel ? panel.className : null,
+			buttonLabels: [...document.querySelectorAll('.sc-btn')].map(el => text(el)),
+			galleryDisplay: overlay ? overlay.style.display : null,
+			galleryCounter: counter ? text(counter) : null,
+			galleryMedia: overlay ? [...overlay.querySelectorAll('img, video, iframe')].map(el => el.tagName.toLowerCase()) : [],
+			galleryFilterButtons: [...document.querySelectorAll('.sc-btn.small, .sc-gallery-filter')].map(el => el.className + '|' + text(el)),
+			fileCards: document.querySelectorAll('.sc-gallery-file-card').length,
+			fileCardNames: [...document.querySelectorAll('.sc-gallery-file-name')].map(el => text(el)),
+			downloadCards: cards.length,
+			downloadCardNames: [...document.querySelectorAll('.sc-dl-name')].map(el => text(el)),
+			downloadHeading: text(document.querySelector('.sc-dl-heading')),
+			downloadProgress: text(document.querySelector('.sc-dl-progress')),
+			downloadViewClass: document.querySelector('.sc-download-view')?.className ?? null,
+			infoPanelDisplay: info ? info.style.display : null,
+			infoPanelText: info ? text(info).slice(0, 160) : null,
+			scriptInfoDisplay: document.getElementById('sc-script-info-overlay')?.style.display ?? null,
+			changelogDisplay: document.getElementById('sc-script-changelog-overlay')?.style.display ?? null,
+			liveBadge: text(document.querySelector('.sc-preload-status')),
+			alerts: window.alertMessages.slice(),
+			elementCount: document.querySelectorAll('*').length,
+			errors: window.__errors.slice(),
+		};
+	};
+
+	window.__runSequence = async () => {
+		const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+		const steps = [];
+		const record = name => steps.push({ name, snap: window.__snapshot() });
+		const clickButton = label => window.__clickButton(label);
+		const clickSelector = selector => window.__clickSelector(selector);
+
+		record('boot');
+		clickButton('More Controls');
+		await wait(50);
+		record('more controls');
+		clickButton('Expanded All Images');
+		await wait(50);
+		record('expand images');
+		clickButton('Gallery View');
+		await wait(300);
+		record('gallery open');
+		clickSelector('#sc-zoom-arrow-right');
+		await wait(120);
+		record('gallery next');
+		clickSelector('#sc-zoom-arrow-right');
+		await wait(120);
+		record('gallery next 2');
+		if (document.querySelector('.sc-gallery-file-card')) {
+			clickSelector('.sc-gallery-file-card:nth-child(3)');
+			await wait(120);
+			record('gallery file select');
+		}
+		const filterButtons = [...document.querySelectorAll('.sc-btn.small')].filter(el => /Images|GIFs|Videos/.test(el.textContent));
+		for (const button of filterButtons) {
+			button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+			await wait(60);
+		}
+		record('gallery filters');
+		clickSelector('#sc-close-zoom-btn');
+		await wait(150);
+		record('gallery closed');
+		clickButton('Download Menu');
+		await wait(400);
+		record('download menu open');
+		clickSelector('.sc-dl-attach-panel');
+		await wait(200);
+		record('download attached');
+		const back = [...document.querySelectorAll('.sc-dl-toolbar button')].find(b => /Back/i.test(b.textContent));
+		if (back) back.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+		await wait(200);
+		record('download closed');
+		return steps;
+	};
+
+	window.__clickButton = label => {
+		const button = [...document.querySelectorAll('.sc-btn')].find(el => el.textContent.trim().includes(label));
+		if (!button) throw new Error('button not found: ' + label);
+		button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+		return true;
+	};
+	window.__clickSelector = selector => {
+		const element = document.querySelector(selector);
+		if (!element) throw new Error('element not found: ' + selector);
+		element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+		return true;
+	};
+
+	window.__errors = [];
+	window.addEventListener('error', event => window.__errors.push(String(event.error || event.message)));
+
+	// Load the build named by ?build=legacy|modular
+	const build = new URLSearchParams(location.search).get('build') || 'modular';
+	const script = document.createElement('script');
+	script.src = build === 'legacy'
+		? '/legacy/SimpCity%20Media%20Assistant%20%26%20Downloader.v19.2.66.js'
+		: '/dist/SimpCity%20Media%20Assistant%20%26%20Downloader.user.js';
+	script.onerror = () => window.__errors.push('failed to load ' + script.src);
+	document.body.appendChild(script);
+</script>
+</body>
+</html>
