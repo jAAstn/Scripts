@@ -1,0 +1,2 @@
+npm notice run npx
+npm notice run rea decompile-all 6.42/IDMNetMon64.dll --provider ghidra --output out/pseudo642 --format json
