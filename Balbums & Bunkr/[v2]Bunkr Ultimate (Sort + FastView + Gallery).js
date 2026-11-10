@@ -2,8 +2,8 @@
 // @name         Bunkr Ultimate (Sort + FastView + Gallery)
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      1
-// @description  All-in-One: High-Performance Sort, Filter, IndexedDB Cache, FastView, Gallery Carousel (Warm-up Toggle, Retry, HD-Status, Bildgröße), Link-Redirects & Cleanup. 4.6.2: Dedupe-Fix — keine vervielfachten Grid-Einträge und keine IndexedDB-Flut mehr, wenn Bunkr ?page=N außerhalb des Bereichs identisch ausliefert; Seiten-Probe stoppt bei der ersten Seite ohne neue Items.
+// @version      2
+// @description  2.0: Album-Daten kommen aus der Advanced-Ansicht (?advanced=1) — alle Dateien in einem einzigen Request statt sieben Seiten plus Proben; die v1-Pagination bleibt als Fallback. 1.2.1: FastView-Race und Thumbnail-Quelle gefixt, Cache-Treffer werden gegen die angefragte Datei geprüft. 1.2: Sign-Cache über den Datei-Slug (greift jetzt über Album-Besuche hinweg). 1.1: Guard auf /a/, DB-Handle gecacht, SI-Einheiten, Gallery-Polling begrenzt, doppelte Download-Probe entfernt. All-in-One: High-Performance Sort, Filter, IndexedDB Cache, FastView, Gallery Carousel (Warm-up Toggle, Retry, HD-Status, Bildgröße), Link-Redirects & Cleanup. 4.6.2: Dedupe-Fix — keine vervielfachten Grid-Einträge und keine IndexedDB-Flut mehr, wenn Bunkr ?page=N außerhalb des Bereichs identisch ausliefert; Seiten-Probe stoppt bei der ersten Seite ohne neue Items.
 // @include      https://bunkr.*/*
 // @icon         https://i.imgur.com/CaXIHsn.png
 // @grant        GM_xmlhttpRequest
@@ -196,12 +196,14 @@
 
 	function formatBytes(bytes) {
 		if (!bytes || bytes === 0) return '0 B';
-		if (currentUnitSystem === 'IEC') {
-			if (bytes >= 1024 * 1024 * 1024) return (bytes / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
-			if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
-			if (bytes >= 1024) return (bytes / 1024).toFixed(2) + ' KB';
-			return bytes.toFixed(0) + ' B';
-		}
+		// FIX 1.1: SI-Zweig fehlte — bei gespeichertem 'SI' kam vorher `undefined` zurück.
+		const si = currentUnitSystem === 'SI';
+		const base = si ? 1000 : 1024;
+		const units = si ? ['B', 'kB', 'MB', 'GB', 'TB'] : ['B', 'KB', 'MB', 'GB', 'TB'];
+		let value = bytes;
+		let i = 0;
+		while (value >= base && i < units.length - 1) { value /= base; i++; }
+		return (i === 0 ? value.toFixed(0) : value.toFixed(2)) + ' ' + units[i];
 	}
 
 	const signTokenCache = new Map();
@@ -211,6 +213,37 @@
 		if (!url) return null;
 		const match = url.match(/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.[a-z]+$/i);
 		return match ? match[1] : null;
+	}
+
+	// FIX 1.2: Bunkr-Dateinamen sind `<Name>-<Random>.<ext>` — ohne UUID. Der alte
+	// Sign-Cache keyte auf eine UUID, fand nie eine und lief deshalb komplett leer.
+	// Neuer Schlüssel: Dateiname (letztes Pfadsegment), damit sich `/f/<datei>` und
+	// der `jsCDN`-Pfad `/storage/media/<datei>` auf denselben Eintrag abbilden.
+	// UUIDs (falls doch vorhanden) bleiben als Schlüssel erhalten → alte Einträge gültig.
+	function extractFileKey(value) {
+		// Nur echte HTTP(S)-URLs: '#ZgotmplZ', data:/blob:-Platzhalter usw. ergeben null.
+		if (!isValidHttpUrl(value)) return null;
+		const uuid = extractUuidFromUrl(value);
+		if (uuid) return uuid;
+		try {
+			const u = new URL(value);
+			const last = decodeURIComponent(u.pathname.split('/').filter(Boolean).pop() || '');
+			if (last && last.includes('.')) return 'f:' + last;
+		} catch (e) {}
+		return null;
+	}
+
+	// FIX 1.2.1: Ein Cache-Treffer darf nur benutzt werden, wenn die URL wirklich zur
+	// angefragten Datei gehört (letztes Pfadsegment = Dateiname). Verhindert, dass ein
+	// falscher oder veralteter Eintrag das Bild einer anderen Datei anzeigt.
+	function signedUrlMatchesKey(url, key) {
+		if (!key || !key.startsWith('f:')) return true; // UUID-Schlüssel: keine Prüfung möglich
+		try {
+			const last = decodeURIComponent(new URL(url).pathname.split('/').filter(Boolean).pop() || '');
+			return last.toLowerCase() === key.slice(2).toLowerCase();
+		} catch (e) {
+			return false;
+		}
 	}
 
 	// PATCH #3: Browser-Hints — DNS-Warmup + Connection zum CDN vorab öffnen
@@ -234,16 +267,16 @@
 
 		const jsCDN = jsCDNMatch[1].split('\\/').join('/');
 		const signUrl = signUrlMatch[1].split('\\/').join('/');
-		const uuid = extractUuidFromUrl(jsCDN);
+		const cacheKey = extractFileKey(jsCDN);
 
-		if (uuid) {
-			const entry = signTokenCache.get(uuid);
+		if (cacheKey) {
+			const entry = signTokenCache.get(cacheKey);
 			// FIX perf: Refresh-Marge 60s → 5s vor Token-Ablauf. Bunkr-Sign-Tokens laufen
 			// in Stunden ab — 5s Puffer reicht, um die URL noch sicher zu nutzen, ohne bei
 			// längeren Karussell-Sessions (User durchblättert viel, kehrt zurück) ständig
 			// /api/sign neu zu feuern. Spart bei großen Alben Dutzende Re-Sign-Calls.
 			if (entry && !entry.pending && Date.now() < entry.exMs - 5_000) {
-				if (entry.signedUrl) return entry.signedUrl;
+				if (entry.signedUrl && signedUrlMatchesKey(entry.signedUrl, cacheKey)) return entry.signedUrl;
 			}
 		}
 		if (signal?.aborted) return null;
@@ -272,12 +305,12 @@
 			orig.searchParams.set('ex', tokenData.ex);
 			const signed = orig.toString();
 
-			if (uuid) {
+			if (cacheKey) {
 				// FIX #2: LRU - ältesten Eintrag entfernen wenn Limit überschritten
 				const exMs = (Number(tokenData.ex) || (Date.now()/1000 + 3600)) * 1000;
-				signTokenCache.set(uuid, { signedUrl: signed, exMs });
+				signTokenCache.set(cacheKey, { signedUrl: signed, exMs });
 				// PATCH #1: persistent in IndexedDB cachen — spart beim Revisit den fetch(itemUrl)+sign komplett
-				persistSignedUrl(uuid, signed, exMs);
+				persistSignedUrl(cacheKey, signed, exMs);
 				if (signTokenCache.size > MAX_SIGN_CACHE_SIZE) {
 					const firstKey = signTokenCache.keys().next().value;
 					signTokenCache.delete(firstKey);
@@ -347,22 +380,39 @@
 	const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 	const pageCacheKey = (path, pageNo) => `${PAGE_CACHE_PREFIX}${path}:${pageNo}`;
 
-	async function openDB() {
-		return new Promise((resolve, reject) => {
+	// v2: Advanced-Ansicht als Datenquelle — ein Cache-Eintrag pro Album statt 7 Seiten.
+	const ADVANCED_CACHE_PREFIX = 'adv:';
+	const ADVANCED_TIMEOUT_MS = 20000;
+
+	// FIX 1.1: DB-Handle einmal öffnen und offen lassen. Vorher öffnete und schloss
+	// jede einzelne Operation die Datenbank (7 Seiten + Sign-Lookups = Dutzende Zyklen).
+	let dbPromise = null;
+	function openDB() {
+		if (dbPromise) return dbPromise;
+		dbPromise = new Promise((resolve, reject) => {
 			const req = indexedDB.open(DB_NAME, 1);
 			req.onupgradeneeded = e => { if (!e.target.result.objectStoreNames.contains(STORE_NAME)) e.target.result.createObjectStore(STORE_NAME); };
-			req.onsuccess = () => resolve(req.result);
-			req.onerror = () => reject(req.error);
+			req.onsuccess = () => {
+				const db = req.result;
+				// Extern geschlossen/aktualisiert → beim nächsten Aufruf neu öffnen.
+				db.onclose = () => { dbPromise = null; };
+				db.onversionchange = () => { try { db.close(); } catch (e) {} dbPromise = null; };
+				resolve(db);
+			};
+			req.onerror = () => { dbPromise = null; reject(req.error); };
 		});
+		return dbPromise;
 	}
 
 	async function dbOperation(mode, callback) {
 		const db = await openDB();
 		return new Promise((resolve, reject) => {
-			const tx = db.transaction(STORE_NAME, mode);
+			let tx;
+			try { tx = db.transaction(STORE_NAME, mode); }
+			catch (e) { dbPromise = null; return reject(e); }
 			const request = callback(tx.objectStore(STORE_NAME));
-			request.onsuccess = () => { resolve(request.result); db.close(); };
-			request.onerror = () => { reject(request.error); db.close(); };
+			request.onsuccess = () => resolve(request.result);
+			request.onerror = () => reject(request.error);
 		});
 	}
 
@@ -393,13 +443,13 @@
 		} catch (e) {}
 	}
 
-	// PATCH #1: Persistent signed URL cache (UUID → signed URL + exMs)
+	// PATCH #1: Persistent signed URL cache (Datei-Schlüssel → signed URL + exMs)
 	// Spart beim Revisit den kompletten fetch(itemUrl)+sign-Roundtrip (~300-900ms)
 	const SIGN_CACHE_PREFIX = 'sign:';
-	async function getCachedSignedUrl(uuid) {
-		if (!uuid) return null;
+	async function getCachedSignedUrl(key) {
+		if (!key) return null;
 		try {
-			const entry = await getCache(SIGN_CACHE_PREFIX + uuid);
+			const entry = await getCache(SIGN_CACHE_PREFIX + key);
 			// FIX perf: identische Refresh-Marge (siehe extractSignedUrlFromHtml)
 			if (entry?.signedUrl && entry.exMs && Date.now() < entry.exMs - 5_000) {
 				return entry.signedUrl;
@@ -407,25 +457,26 @@
 		} catch (e) {}
 		return null;
 	}
-	async function persistSignedUrl(uuid, signedUrl, exMs) {
-		if (!uuid) return;
-		try { await setCache(SIGN_CACHE_PREFIX + uuid, { signedUrl, exMs }); } catch (e) {}
+	async function persistSignedUrl(key, signedUrl, exMs) {
+		if (!key) return;
+		try { await setCache(SIGN_CACHE_PREFIX + key, { signedUrl, exMs }); } catch (e) {}
 	}
 
 	// PATCH #1: Schneller Lookup der signed URL — prüft erst Memory, dann IndexedDB
 	// Wenn beide nichts liefern → null zurück, dann fällt der Caller auf fetch+sign zurück
 	async function getQuickSignedUrl(item) {
-		const uuid = extractUuidFromUrl(item?.pageUrl) || extractUuidFromUrl(item?.thumbUrl);
-		if (!uuid) return null;
+		// FIX 1.2: Slug statt UUID — sonst gab es hier für jede aktuelle Datei `null`.
+		const cacheKey = extractFileKey(item?.pageUrl) || extractFileKey(item?.thumbUrl);
+		if (!cacheKey) return null;
 		// 1. In-Memory Cache
-		const mem = signTokenCache.get(uuid);
+		const mem = signTokenCache.get(cacheKey);
 		// FIX perf: identische Refresh-Marge (siehe extractSignedUrlFromHtml)
-		if (mem?.signedUrl && Date.now() < mem.exMs - 5_000) return mem.signedUrl;
+		if (mem?.signedUrl && Date.now() < mem.exMs - 5_000 && signedUrlMatchesKey(mem.signedUrl, cacheKey)) return mem.signedUrl;
 		// 2. IndexedDB Persistent Cache
-		const persisted = await getCachedSignedUrl(uuid);
-		if (persisted) {
+		const persisted = await getCachedSignedUrl(cacheKey);
+		if (persisted && signedUrlMatchesKey(persisted, cacheKey)) {
 			const exParam = Number(new URL(persisted).searchParams.get('ex')) || (Date.now()/1000 + 3600);
-			signTokenCache.set(uuid, { signedUrl: persisted, exMs: exParam * 1000 });
+			signTokenCache.set(cacheKey, { signedUrl: persisted, exMs: exParam * 1000 });
 			return persisted;
 		}
 		return null;
@@ -439,12 +490,15 @@
 
 	function parseSize(sizeText) {
 		if (!sizeText) return 0;
-		let value = 0;
-		if (sizeText.includes('GB')) value = parseFloat(sizeText.replace(' GB|,/g', '')) * 1024 * 1024 * 1024;
-		else if (sizeText.includes('MB')) value = parseFloat(sizeText.replace(' MB|,/g', '')) * 1024 * 1024;
-		else if (sizeText.includes('KB')) value = parseFloat(sizeText.replace(' KB|,/g', '')) * 1024;
-		else if (sizeText.includes('B')) value = parseFloat(sizeText.replace(' B|,/g', ''));
-		return isNaN(value) ? 0 : value;
+		// FIX 1.1: Die alten replace(' GB|,/g', '')-Aufrufe waren Strings, keine Regex —
+		// sie liefen nie. Jetzt echte Normalisierung (Komma-Dezimalen, Einheit weg).
+		const text = String(sizeText).replace(',', '.').trim();
+		const num = parseFloat(text);
+		if (isNaN(num)) return 0;
+		if (/GB/i.test(text)) return num * 1024 * 1024 * 1024;
+		if (/MB/i.test(text)) return num * 1024 * 1024;
+		if (/KB/i.test(text)) return num * 1024;
+		return num;
 	}
 	function parseDate(dateText) {
 		const match = dateText.match(/(\d{2}:\d{2}:\d{2}) (\d{2})\/(\d{2})\/(\d{4})/);
@@ -469,7 +523,12 @@
 			const dateEl = item.querySelector(".theDate");
 			const nameEl = item.querySelector(".theName");
 			const linkEl = item.querySelector('a[href^="/f/"]');
-			const imgEl  = item.querySelector('img');
+			// FIX 1.2.1: Das erste <img> im Item ist das Typ-Badge (/images/image.svg),
+			// nicht das Thumbnail. Vorher landete das Icon in thumbUrl/Preview.
+			const imgEl = item.querySelector('img.grid-images_box-img')
+				|| item.querySelector('.grid-images_box-txt img')
+				|| [...item.querySelectorAll('img')].find(i => !/\/images\//.test(i.getAttribute('src') || ''))
+				|| null;
 
 			// PATCH perf: native lazy + async decode + low fetchpriority for
 			// off-screen gallery thumbnails. Cuts initial image bytes on big
@@ -596,6 +655,184 @@
 
 	function dedupeItems(items) {
 		return takeNewItems(items, new Set());
+	}
+
+	// ==========================================
+	// 5c. ALBUM-DATEN AUS DER ADVANCED-ANSICHT (v2)
+	// ==========================================
+	// v1 holte jede Album-Seite einzeln (100 Karten pro `?page=N`) und probte danach
+	// hinter dem Album-Ende. Die Advanced-Ansicht liefert dagegen das komplette Album
+	// in EINEM Response: `window.albumFiles` enthält alle Dateien als Objekte
+	// ({ id, name, original, slug, type, extension, size, timestamp, thumbnail, … }).
+	// Daraus werden dieselben .theItem-Karten gebaut, die Bunkr selbst ausliefert —
+	// Sortierung, Filter, FastView, Galerie und Favoriten laufen unverändert weiter.
+
+	// Findet das schließende `]` eines Arrays ab `start` — string-bewusst, damit ein
+	// `]` in einem Dateinamen nicht als Array-Ende zählt.
+	function findArrayEnd(text, start) {
+		let depth = 0, inStr = false, quote = '', esc = false;
+		for (let i = start; i < text.length; i++) {
+			const ch = text[i];
+			if (inStr) {
+				if (esc) esc = false;
+				else if (ch === '\\') esc = true;
+				else if (ch === quote) inStr = false;
+				continue;
+			}
+			if (ch === '"' || ch === "'") { inStr = true; quote = ch; continue; }
+			if (ch === '[') depth++;
+			else if (ch === ']' && --depth === 0) return i;
+		}
+		return -1;
+	}
+
+	// `window.albumFiles = [ { id: 1, name: "…" }, … ]` ist JavaScript, kein JSON
+	// (die Keys stehen ohne Anführungszeichen). Keys zu quoten genügt — die Werte
+	// sind ausschließlich Strings und Zahlen. Bewusst kein `new Function`: das wäre
+	// Code-Ausführung aus fremdem HTML, JSON.parse bleibt harmlos.
+	function parseAlbumFilesFromHtml(html) {
+		if (!html) return null;
+		const marker = html.search(/albumFiles\s*=\s*\[/);
+		if (marker < 0) return null;
+		const start = html.indexOf('[', marker);
+		const end = findArrayEnd(html, start);
+		if (end < 0) return null;
+		const json = html.slice(start, end + 1)
+			.replace(/([{,]\s*)([A-Za-z_$][\w$]*)\s*:/g, '$1"$2":');
+		try {
+			const arr = JSON.parse(json);
+			return Array.isArray(arr) ? arr : null;
+		} catch (e) {
+			return null;
+		}
+	}
+
+	const escapeHtml = (value) => String(value ?? '')
+		.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+		.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+	// Karte im selben Aufbau wie Bunkrs Grid: Typ-Badge, Thumbnail, Name, Größe,
+	// Datum und der /f/-Link. An diesen Klassen hängen Sortierung, FastView,
+	// Galerie und der Thumbnail-Fix — sie müssen exakt erhalten bleiben.
+	function buildItemHtml(item, dateText, filePath) {
+		const safeName = escapeHtml(item.name);
+		const safeThumb = item.thumbUrl ? escapeHtml(item.thumbUrl) : '';
+		// Relativer Pfad wie im Original-Grid: FastView & Co. selektieren mit
+		// `a[href^="/f/"]` — eine absolute URL würde dort nicht matchen.
+		const safePage = escapeHtml(filePath);
+		const typeClass = item.isImage ? 'type-Image' : 'type-Video';
+		const icon = item.isImage ? 'image.svg' : 'video.svg';
+		const altText = item.isImage ? 'Image' : 'Video';
+		return `<div class="relative group/item theItem" style="direction:ltr;border-color:#a78bfa59;padding:.625rem;border-width:1px;" title="${safeName}">
+			<span class="absolute flex items-center bg-black bg-opacity-80 text-white text-xs font-semibold px-2 py-1 rounded ${typeClass}" style="top:0;right:0;color:white;background:#a78bfa;border:1px solid #a78bfa59;">
+				<img class="inline-block w-4 h-4" src="/images/${icon}" alt="${altText} icon" style="width:16px;height:16px">
+			</span>
+			<div class="grid-images_box-txt">
+				<p style="display:none;">${safeName}</p>
+				${safeThumb ? `<img class="grid-images_box-img" src="${safeThumb}" alt="${altText.toLowerCase()}" loading="lazy" decoding="async" fetchpriority="low">` : ''}
+			</div>
+			<div class="mt-2 bg-black bg-opacity-80 p-2 text-center text-sm rounded" style="background-color:rgba(167,139,250,.04)">
+				<div class="text-subs font-semibold group-hover/item:text-main mb-1">
+					<p class="truncate theName text-center">${safeName}</p>
+				</div>
+				<p class="text-xs theSize mb-1" style="margin:5px 0">${escapeHtml(formatBytes(item.size))}</p>
+				<p><span class="ic-clock ic-before text-xs before:text-sm before:opacity-60 inline-flex items-center gap-1 py-1 px-2 rounded-full border border-soft theDate">${escapeHtml(dateText)}</span></p>
+				<a class="after:absolute after:z-10 after:inset-0" href="${safePage}" aria-label="download" target="_blank"></a>
+			</div>
+		</div>`;
+	}
+
+	function buildItemFromFile(file) {
+		const slug = String(file.slug);
+		const mime = String(file.type || '');
+		const ext = String(file.extension || '');
+		const name = String(file.original || file.name || slug);
+		const dateText = String(file.timestamp || '');
+		const filePath = '/f/' + slug;
+		const item = {
+			html: '',
+			size: Number(file.size) || 0,
+			date: parseDate(dateText),
+			name,
+			sortName: name.toLowerCase(),
+			isImage: /^image\//i.test(mime) || /^image$/i.test(ext),
+			isVideo: /^video\//i.test(mime) || /^video$/i.test(ext),
+			pageUrl: new URL(filePath, location.origin).href,
+			thumbUrl: isValidHttpUrl(file.thumbnail) ? file.thumbnail : null,
+			downloadUrl: null
+		};
+		item.html = buildItemHtml(item, dateText, filePath);
+		return item;
+	}
+
+	function itemsFromAlbumFiles(files) {
+		const items = [];
+		for (const file of files) {
+			if (!file || !file.slug) continue;
+			items.push(buildItemFromFile(file));
+		}
+		return items;
+	}
+
+	// Kontrolle gegen die Meta-Description ("Explore this album with 606 files."):
+	// eine unvollständige Advanced-Antwort soll nicht 24 h im Cache landen.
+	function readAlbumFileCount() {
+		const meta = document.querySelector('meta[name="description"]')?.content || '';
+		const match = meta.match(/([\d.,]+)\s*files?\b/i);
+		return match ? Number(match[1].replace(/[.,]/g, '')) : 0;
+	}
+
+	function fetchAdvancedHtml(url) {
+		return new Promise((resolve) => {
+			GM_xmlhttpRequest({
+				method: 'GET', url: url, timeout: ADVANCED_TIMEOUT_MS,
+				onload: (r) => resolve(r.status >= 200 && r.status < 300 ? r.responseText : null),
+				onerror: () => resolve(null),
+				ontimeout: () => resolve(null)
+			});
+		});
+	}
+
+	async function loadAlbumItems() {
+		const albumCacheKey = ADVANCED_CACHE_PREFIX + CACHE_KEY;
+
+		// 1) Frischer Cache → Revisit ohne einen einzigen Request.
+		try {
+			const cached = await getCache(albumCacheKey);
+			if (cached?.timestamp && Array.isArray(cached.data) && cached.data.length) {
+				if (Date.now() - cached.timestamp < CACHE_TTL) return cached.data;
+				await clearCache(albumCacheKey);
+			}
+		} catch (e) {
+			await clearCache(albumCacheKey);
+		}
+
+		// 2) Ein Request für das komplette Album.
+		showLoadingIndicator(1, 'Lade Album-Daten...');
+		const html = await fetchAdvancedHtml(`${location.origin}${CACHE_KEY}?advanced=1`);
+		const files = html ? parseAlbumFilesFromHtml(html) : null;
+
+		if (files?.length) {
+			const items = dedupeItems(itemsFromAlbumFiles(files));
+			document.getElementById('bunkr-loader')?.remove();
+
+			const expected = readAlbumFileCount();
+			if (!expected || items.length >= expected) {
+				try { await setCache(albumCacheKey, { timestamp: Date.now(), data: items }); } catch (e) {}
+				// v1-Seitencaches sind jetzt Ballast — und würden einen späteren Fallback
+				// mit veralteten Teilseiten füttern.
+				void clearPageCache(CACHE_KEY);
+				void clearCache(CACHE_KEY);
+			} else {
+				console.warn(`[Bunkr Ultimate v2] Advanced-Ansicht unvollständig: ${items.length} von ${expected} Dateien.`);
+			}
+			return items;
+		}
+
+		// 3) Fallback: Pagination aus v1 (Advanced-Seite nicht lesbar oder leer).
+		document.getElementById('bunkr-loader')?.remove();
+		console.warn('[Bunkr Ultimate v2] Advanced-Ansicht nicht lesbar — Fallback auf Seiten-Pagination.');
+		return loadAllPages();
 	}
 
 	async function loadAllPages() {
@@ -761,11 +998,11 @@
 		document.body.appendChild(bar);
 	}
 
-	function showLoadingIndicator(total) {
+	function showLoadingIndicator(total, label = 'Lade Seiten...') {
 		document.getElementById('bunkr-loader')?.remove();
 		const loader = document.createElement('div');
 		loader.id = 'bunkr-loader';
-		loader.innerHTML = `<div style="margin-bottom: 10px;">Lade Seiten...</div><div id="loader-progress">0 / ${total}</div>`;
+		loader.innerHTML = `<div style="margin-bottom: 10px;">${label}</div><div id="loader-progress">0 / ${total}</div>`;
 		document.body.appendChild(loader);
 	}
 	function updateLoadingIndicator(current, total) { const p = document.getElementById('loader-progress'); if (p) p.textContent = `${current} / ${total}`; }
@@ -785,7 +1022,7 @@
 		if (isLoadingPages) { pendingPrepare = true; return; }
 		if (cachedAllItemsData.length === 0) {
 			isLoadingPages = true;
-			try { cachedAllItemsData = await loadAllPages(); } finally { isLoadingPages = false; }
+			try { cachedAllItemsData = await loadAlbumItems(); } finally { isLoadingPages = false; }
 			if (pendingPrepare) { pendingPrepare = false; return prepareItems(); }
 		}
 
@@ -922,11 +1159,18 @@
 		}
 	});
 
-	// Download nur, wenn Originalbild mindestens die gespeicherte Höhe hat
-	function downloadIfTallEnough(url, name) {
+	// Download nur, wenn Originalbild mindestens die gespeicherte Höhe hat.
+	// FIX 1.1: knownHeight (aus dem bereits geladenen Karussell-/FastView-Bild) vermeidet
+	// den zweiten Download derselben Datei — vorher lud die Probe das Original komplett.
+	function downloadIfTallEnough(url, name, knownHeight) {
+		const min = getMinDownloadHeight();
+		if (Number.isFinite(knownHeight) && knownHeight > 0) {
+			if (knownHeight >= min) GM_download({ url: url, name: name, saveAs: false });
+			return;
+		}
 		const probe = new Image();
 		probe.onload = () => {
-			if (probe.naturalHeight >= getMinDownloadHeight()) {
+			if (probe.naturalHeight >= min) {
 				GM_download({ url: url, name: name, saveAs: false });
 			}
 			// sonst: still überspringen
@@ -951,7 +1195,9 @@
 		let url = fixCDNUrl(item.downloadUrl);
 		let name = item.name;
 		if (!name || name.startsWith('bunkr-image')) name = url.split('/').pop().split('?')[0];
-		downloadIfTallEnough(url, name);
+		// FIX 1.1: Höhe des bereits decodierten Karussell-Bildes nutzen — kein zweiter Download.
+		const knownHeight = carouselState.imageCache.get(carouselState.currentIndex)?.img?.naturalHeight;
+		downloadIfTallEnough(url, name, knownHeight);
 	}
 
 	// --- CAROUSEL NAVIGATION SETUPS ---
@@ -1013,7 +1259,7 @@
 	const RESOLVE_TIMEOUT_MS = 9000;
 	const RESOLVE_CONCURRENCY = 3;
 	const RESOLVE_MAX_TRIES = 3;
-	const urlState = new Map();   // uuid -> { status: 'pending'|'ready'|'error', url, promise, tries }
+	const urlState = new Map();   // Datei-Schlüssel -> { status: 'pending'|'ready'|'error', url, promise, tries }
 	let pendingResolves = 0;
 
 	function createLimiter(max) {
@@ -1098,14 +1344,14 @@
 		if (!item) return Promise.reject(new Error('kein Item'));
 		if (isValidHttpUrl(item.downloadUrl)) return Promise.resolve({ url: item.downloadUrl, isPreview: false });
 
-		const uuid = extractUuidFromUrl(item.pageUrl) || extractUuidFromUrl(item.thumbUrl);
+		const fileKey = extractFileKey(item.pageUrl) || extractFileKey(item.thumbUrl);
 		if (!item.pageUrl) {
 			const prev = getPreviewUrl(item);
 			return prev ? Promise.resolve({ url: prev, isPreview: true }) : Promise.reject(new Error('keine Seiten-URL'));
 		}
 
 		// Kein Cache-Key ableitbar → direkt auflösen, ohne Dedup (kein Blocker).
-		if (!uuid) {
+		if (!fileKey) {
 			return doResolve(item, signal).then(
 				(url) => ({ url, isPreview: false }),
 				(err) => {
@@ -1116,8 +1362,12 @@
 			);
 		}
 
-		const hit = urlState.get(uuid);
-		if (hit?.status === 'ready') return Promise.resolve({ url: hit.url, isPreview: false });
+		const hit = urlState.get(fileKey);
+		if (hit?.status === 'ready') {
+			// FIX 1.2.1: Nur nutzen, wenn die gecachte URL zur Datei passt — sonst neu auflösen.
+			if (signedUrlMatchesKey(hit.url, fileKey)) return Promise.resolve({ url: hit.url, isPreview: false });
+			urlState.delete(fileKey);
+		}
 		if (hit?.status === 'pending') return hit.promise;
 		if (hit?.status === 'error' && hit.tries >= RESOLVE_MAX_TRIES) {
 			const prev = getPreviewUrl(item);
@@ -1126,7 +1376,7 @@
 
 		const prevTries = hit?.tries || 0;
 		const entry = { status: 'pending', url: null, promise: null, tries: prevTries + 1 };
-		urlState.set(uuid, entry);
+		urlState.set(fileKey, entry);
 		pendingResolves++;
 		togglePreloadDot(true);
 
@@ -1156,8 +1406,8 @@
 		const idx = carouselState.currentIndex;
 		const item = carouselState.items[idx];
 		if (!item) return;
-		const uuid = extractUuidFromUrl(item.pageUrl) || extractUuidFromUrl(item.thumbUrl);
-		const entry = uuid ? urlState.get(uuid) : null;
+		const fileKey = extractFileKey(item.pageUrl) || extractFileKey(item.thumbUrl);
+		const entry = fileKey ? urlState.get(fileKey) : null;
 		if (entry) { entry.status = 'error'; entry.tries = 0; entry.promise = null; entry.url = null; }
 		carouselState.imageCache.delete(idx);
 		item.downloadUrl = null;
@@ -1202,8 +1452,9 @@
 				await img.decode();
 			} catch (e) {
 				await new Promise((res2, rej) => {
-					if (img.complete && img.naturalWidth) return res2();
-					img.onload = res2; img.onerror = rej;
+					if (img.complete) return img.naturalWidth ? res2() : rej(new Error('decode failed'));
+					img.addEventListener('load', res2, { once: true });
+					img.addEventListener('error', () => rej(new Error('load failed')), { once: true });
 				});
 			}
 
@@ -1505,9 +1756,10 @@
 		hideScrollbar(); new MutationObserver(hideScrollbar).observe(document, { childList: true, subtree: true });
 
 		// --- FASTVIEW RECHTSKLICK ---
-		let zoomOverlay = null, currentZoomed = null, isFetchingFastView = false, startX=0, startY=0;
+		let zoomOverlay = null, currentZoomed = null, isFetchingFastView = false, startX=0, startY=0, fastViewToken = 0;
 
 		const closeFastView = () => {
+			fastViewToken++; // 1.2.1: späte Antworten eines offenen Bildes entwerten
 			if (zoomOverlay) {
 				zoomOverlay.style.display = 'none';
 				zoomOverlay.innerHTML = ''; // Leert den Spinner oder das alte Bild
@@ -1537,9 +1789,12 @@
 						if (Math.abs(e2.clientX - startX) < 15 && Math.abs(e2.clientY - startY) < 15) {
 							if (isFetchingFastView) return;
 							isFetchingFastView = true;
+							// FIX 1.2.1: Antwort eines älteren Öffnens darf das neue Bild nicht überschreiben.
+							const token = ++fastViewToken;
 
 							const itemUrl = item.querySelector('a[href^="/f/"]').href;
-							const itemObj = { pageUrl: itemUrl, thumbUrl: item.querySelector('img')?.src };
+							// Erstes <img> ist das Typ-Badge (/images/…svg) — die Vorschau muss das Thumbnail sein.
+							const itemObj = { pageUrl: itemUrl, thumbUrl: (item.querySelector('img.grid-images_box-img') || item.querySelector('img'))?.src };
 
 							if (!zoomOverlay) {
 								zoomOverlay = document.createElement('div');
@@ -1573,7 +1828,8 @@
 								currentZoomed.onclick = (e3) => {
 									e3.stopPropagation();
 									if (isOriginal) {
-										downloadIfTallEnough(fixCDNUrl(src), src.split('/').pop().split('?')[0] || 'bunkr_image.jpg');
+										// FIX 1.1: bekannte Bildhöhe aus dem FastView-<img> statt Extra-Probe.
+										downloadIfTallEnough(fixCDNUrl(src), src.split('/').pop().split('?')[0] || 'bunkr_image.jpg', currentZoomed?.naturalHeight);
 									}
 									setTimeout(() => closeFastView(), 200);
 								};
@@ -1599,7 +1855,7 @@
 									isFetchingFastView = false;
 									return;
 								}
-								showFastViewImage(res.url, !res.isPreview);
+								if (token === fastViewToken) showFastViewImage(res.url, !res.isPreview);
 							})();
 						}
 						document.removeEventListener('mouseup', handleMouseUp);
@@ -1829,7 +2085,9 @@
 		}
 
 		// --- SORT & FILTER UI ---
-		if (!/bunkr\.[a-z.]+\/f\//.test(location.href) && !/advanced=1/.test(location.href)) {
+		// FIX 1.1: nur auf Album-Seiten (/a/<id>). Vorher lief loadAllPages() auch auf
+		// Startseite/Settings: Loader-Blitz plus zwei Requests (?page=1 und die Probe).
+		if (/^\/a\//.test(location.pathname) && !/advanced=1/.test(location.href)) {
 			['Size', 'Date', 'Name'].forEach(type => {
 				const btn = document.querySelector(`.btn${type}`);
 				if (btn) btn.addEventListener("click", () => { currentSort = type.toLowerCase(); sortDirections[currentSort] = sortDirections[currentSort] === "desc" ? "asc" : "desc"; prepareItems(); });
@@ -1875,7 +2133,7 @@
 				});
 				const rBtn = document.createElement("button"); rBtn.innerHTML = "↻ Scan Neu"; rBtn.style = "background:#ef4444; color:white; border:none; padding:5px 10px; border-radius:4px; cursor:pointer; font-weight:bold; margin-left:auto;";
 				// 4.6: Seiten-Cache mitlöschen, sonst kommen alte Teilseiten zurück.
-				rBtn.addEventListener("click", async () => { if(confirm("Cache löschen?")) { await clearPageCache(CACHE_KEY); await clearCache(CACHE_KEY); location.reload(); } });
+				rBtn.addEventListener("click", async () => { if(confirm("Cache löschen?")) { await clearCache(ADVANCED_CACHE_PREFIX + CACHE_KEY); await clearPageCache(CACHE_KEY); await clearCache(CACHE_KEY); location.reload(); } });
 
 				wrapper.append(btnC, sInput, rBtn); grid.parentElement.insertBefore(wrapper, grid);
 			}
@@ -1884,9 +2142,14 @@
 			prepareItems();
 
 			// --- GALLERY BUTTON INJECTION ---
+			// FIX 1.1: Polling war unbegrenzt — auf Seiten ohne Toolbar lief der Timer ewig.
+			let galleryTries = 0;
 			const checkGallery = () => {
 				const galBtn = document.querySelector('#lunchGallery');
-				if (!galBtn) { setTimeout(checkGallery, 500); return; }
+				if (!galBtn) {
+					if (++galleryTries < 20) setTimeout(checkGallery, 500);
+					return;
+				}
 				const newBtn = galBtn.cloneNode(true); galBtn.parentNode.replaceChild(newBtn, galBtn);
 				newBtn.addEventListener('click', (e) => {
 					e.preventDefault(); e.stopPropagation();
