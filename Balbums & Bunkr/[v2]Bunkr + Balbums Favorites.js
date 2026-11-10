@@ -1,6 +1,7 @@
 // ==UserScript==
 // @name         Bunkr + Balbums Favorites
-// @namespace    https://local.userscripts.bunkr-gallery-view
+// @namespace    jAstn
+// @author       It's a Me, jAstn!
 // @version      2
 // @description  Shared favorites for bunkr.cr and balbums.st. Buttons are integrated directly into the page (no shadow root).
 // @match        https://bunkr.cr/*
@@ -10,6 +11,7 @@
 // @grant        GM_xmlhttpRequest
 // @icon         https://i.imgur.com/CaXIHsn.png
 // @connect      *
+// @tag          Eigene Scripts
 // ==/UserScript==
 
 (() => {
