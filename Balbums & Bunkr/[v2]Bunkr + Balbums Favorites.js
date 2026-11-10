@@ -1163,7 +1163,7 @@
           background-color: var(--border, rgba(255,255,255,.12));
         }
         .bgv-fav-title { font: 700 14px/1.25 system-ui, sans-serif; margin-bottom: 4px; color: var(--text, #fff); }
-        .bgv-fav-item a { color: var(--accent, #a78bfa); overflow-wrap: anywhere; font: 500 12px system-ui, sans-serif; padding: 56px 1250px 18px 0px; }
+        .bgv-fav-item a { color: var(--accent, #a78bfa); overflow-wrap: anywhere; font: 500 12px system-ui, sans-serif; padding: 55px 1240px 18px 0px }
         .bgv-meta {
           display: flex; gap: 10px; flex-wrap: wrap;
           color: var(--muted, rgba(255,255,255,.72));
