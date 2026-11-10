@@ -2,7 +2,7 @@
 // @name         balbums - Random Pages
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      1
+// @version      2
 // @description  Random AN: zufällige Seiten werden beim Scrollen nachgeladen. Random AUS: die nächste Seite wird der Reihe nach nachgeladen (1→2→3→4…). Klicks auf Seitenzahlen springen im Random-Modus auf Zufallsseiten. Schalter: 🎲-Button unten rechts.
 // @match        https://balbums.st/*
 // @match        https://www.balbums.st/*
@@ -17,6 +17,13 @@
 
 	const KEY = 'balbums_random_sort';
 	const AUTOLOAD = true; // false = kein automatisches Nachladen (z. B. wenn Pagetual das übernimmt)
+	// v2.1: nur auf der Index-Route nachladen. /live schreibt sein Grid alle 5 s per
+	// innerHTML neu, /topalbums & Co. haben weder Album-Grid noch ?page=-Paginierung.
+	const INDEX_ONLY = true;
+	const isIndexRoute = () => {
+		if (!INDEX_ONLY) return true;
+		return location.pathname.replace(/\/+$/, '') === '';
+	};
 	const CARD_SEL = 'a[href*="bunkr.cr/a/"]';
 	const REWRITE_TTL = 3000;   // ms: identische Requests bekommen kurz dieselbe Zufallsseite
 	const EMPTY_LIMIT = 3;      // nach X leeren Ladungen Backoff
@@ -45,7 +52,9 @@
 		if (document.body) {
 			// textContent statt innerText (kein Reflow), EN + DE
 			const txt = document.body.textContent || '';
-			const m = txt.match(/page\s+\d+\s+of\s+(\d+)/i) || txt.match(/seite\s+\d+\s+von\s+(\d+)/i);
+			const m = txt.match(/page\s+\d+\s+of\s+(\d+)/i)          // v2.0: "Page 1 of 20499"
+				|| txt.match(/page\s+\d+\s*\/\s*(\d+)/i)   // v2.1: "PAGE 1 / 20454"
+				|| txt.match(/seite\s+\d+\s+von\s+(\d+)/i);
 			if (m) { totalPages = parseInt(m[1], 10); return totalPages; }
 		}
 		let max = 0;
@@ -202,7 +211,7 @@
 	let emptyStreak = 0;
 	let retryAt = 0;
 	async function loadMorePage() {
-		if (!AUTOLOAD || loading || endReached) return;
+		if (!AUTOLOAD || !isIndexRoute() || loading || endReached) return;
 		if (Date.now() < retryAt) return;
 		syncFromUrl(); // URL-Wechsel (z. B. normale Paginierung) erkennen
 		loading = true;
@@ -266,6 +275,7 @@
 	// ---------- Autoload via IntersectionObserver (+ Scroll-Fallback) ----------
 	let sentinel = null;
 	function ensureSentinel() {
+		if (!isIndexRoute()) return;
 		if (sentinel && sentinel.isConnected) return;
 		const grid = gridContainer();
 		if (!grid) return;

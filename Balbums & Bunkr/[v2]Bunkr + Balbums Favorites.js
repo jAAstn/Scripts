@@ -1,12 +1,13 @@
 // ==UserScript==
 // @name         Bunkr + Balbums Favorites
 // @namespace    https://local.userscripts.bunkr-gallery-view
-// @version      1
+// @version      2
 // @description  Shared favorites for bunkr.cr and balbums.st. Buttons are integrated directly into the page (no shadow root).
 // @match        https://bunkr.cr/*
 // @match        https://balbums.st/*
 // @grant        GM_getValue
 // @grant        GM_setValue
+// @grant        GM_xmlhttpRequest
 // @icon         https://i.imgur.com/CaXIHsn.png
 // @connect      *
 // ==/UserScript==
@@ -14,6 +15,8 @@
 (() => {
 	"use strict";
 
+	// DEBUG = true: zeigt im Favoriten-Panel zusätzlich "Check all" – prüft alle
+	// gespeicherten Alben nacheinander auf ihre aktuelle Dateianzahl.
 	const DEBUG = false;
 	const PREFIX = "[BunkrFavorites]";
 	const STORE_KEYS = { favorites: "bgv:favorites:v1" };
@@ -26,6 +29,15 @@
 			"glb-apisign.cdn.cr", "cdn.cr", ".cdn.cr",
 			"scdn.st", ".scdn.st"
 		],
+		// Dateianzahl: bunkr schreibt die Gesamtzahl in die Meta-Description, auch
+		// ohne ?advanced=1 ("Explore this album with 259 files.").
+		counts: {
+			patterns: [
+				/Explore this album with\s+([\d.,]+)\s+files/i,
+				/<meta[^>]+(?:og:)?description[^>]+content="[^"]*?([\d.,]+)\s+files/i,
+				/<span class="font-semibold">\s*\([^)]*\)\s*([\d.,]+)\s*Files/i
+			]
+		},
 		selectors: {
 			bunkr: {
 				albumTitle:      "main h1, h1",
@@ -50,9 +62,11 @@
 				albumTitle:       "h3",
 				albumCover:       "img.thumb-img, img[src]",
 				albumCount:       ".mono span, span",
-				headerBar:        "body > header > div > div.flex.items-center.gap-4.relative",
-				headerThemeBtn:   "body > header > div > div.flex.items-center.gap-4.relative > button.btn-mode",
+				// v2.1: rechte Header-Gruppe = Favorites-Button + #theme-switcher + LIVE
+				headerBar:        "body > header > div > div.flex.items-center.gap-3",
+				headerThemeBtn:   "#theme-switcher",
 				headerCandidates: [
+					"body > header > div > div.flex.items-center.gap-3",
 					"body > header > div > div.flex.items-center.gap-4.relative",
 					"body > header > div > div.flex",
 					"body > header nav",
@@ -154,12 +168,17 @@
 			if (!raw || !this.isAllowedAlbumUrl(raw.url)) return null;
 			const url = this.normalizeAlbumUrl(raw.url);
 			const cover = this.safeHttpsUrl(raw.cover || "");
+			const files = (raw.fileCount === null || raw.fileCount === undefined || raw.fileCount === "")
+				? NaN
+				: Number(raw.fileCount);
 			return {
 				key:     this.albumKey(url),
 				title:   String(raw.title || "Untitled album").slice(0, 300),
 				url, cover,
 				source:  String(raw.source || "unknown").slice(0, 80),
-				addedAt: Number.isFinite(Date.parse(raw.addedAt)) ? new Date(raw.addedAt).toISOString() : new Date().toISOString()
+				addedAt: Number.isFinite(Date.parse(raw.addedAt)) ? new Date(raw.addedAt).toISOString() : new Date().toISOString(),
+				fileCount: Number.isFinite(files) && files >= 0 ? Math.floor(files) : null,
+				countCheckedAt: Number.isFinite(Date.parse(raw.countCheckedAt)) ? new Date(raw.countCheckedAt).toISOString() : null
 			};
 		},
 		debounce(fn, ms) {
@@ -203,6 +222,58 @@
 				}
 			} catch (err) { warn("GM_setValue failed", err); }
 			localStorage.setItem(key, JSON.stringify(value));
+		}
+	};
+
+	// ---- File-Anzahl ----
+	// bunkr liefert die Gesamtzahl in der Meta-Description, auch ohne ?advanced=1:
+	//   "Explore this album with 259 files."
+	// Auf Albumseiten steht sie direkt im DOM, von balbums.st aus wird sie nachgeladen.
+	const CountService = {
+		parse(text) {
+			const source = String(text || "");
+			for (const re of CONFIG.counts.patterns) {
+				const found = source.match(re);
+				if (!found) continue;
+				const n = parseInt(String(found[1]).replace(/[.,]/g, ""), 10);
+				if (Number.isFinite(n)) return n;
+			}
+			return null;
+		},
+		fromDocument() {
+			const metas = [
+				document.querySelector('meta[name="description"]'),
+				document.querySelector('meta[property="og:description"]')
+			];
+			for (const meta of metas) {
+				const n = this.parse(meta?.content);
+				if (n !== null) return n;
+			}
+			return this.parse(document.querySelector("main header, header")?.textContent || "");
+		},
+		fetch(url) {
+			const target = Utils.normalizeAlbumUrl(url);
+			if (!target) return Promise.reject(new Error("invalid album url"));
+			if (typeof GM_xmlhttpRequest !== "function") return Promise.reject(new Error("GM_xmlhttpRequest unavailable"));
+			return new Promise((resolve, reject) => {
+				GM_xmlhttpRequest({
+					method: "GET",
+					url: target,
+					timeout: 20000,
+					headers: { "Accept": "text/html,application/xhtml+xml" },
+					onload: res => {
+						if (res.status < 200 || res.status >= 300) {
+							reject(new Error(`HTTP ${res.status}`));
+							return;
+						}
+						const n = this.parse(res.responseText);
+						if (n === null) reject(new Error("file count not found"));
+						else resolve(n);
+					},
+					onerror: () => reject(new Error("network error")),
+					ontimeout: () => reject(new Error("timeout"))
+				});
+			});
 		}
 	};
 
@@ -312,20 +383,18 @@
 			const key = Utils.albumKey(url);
 			await this.save((await this.list()).filter(i => i.key !== key));
 		}
-		async importJson(jsonText) {
-			const incoming = JSON.parse(jsonText);
-			if (!Array.isArray(incoming)) throw new Error("JSON must be an array");
-			const current = await this.list();
-			const map = new Map(current.map(i => [i.key, i]));
-			let accepted = 0;
-			for (const raw of incoming) {
-				const n = Utils.normalizeFavorite(raw);
-				if (n) { map.set(n.key, n); accepted++; }
-			}
-			if (!accepted) throw new Error("No valid https://bunkr.cr/a/... albums found");
-			const merged = [...map.values()].sort((a, b) => String(b.addedAt).localeCompare(String(a.addedAt)));
-			await this.save(merged);
-			return accepted;
+		// Dateianzahl eines gespeicherten Albums setzen (null = unbekannt).
+		async setCount(url, fileCount) {
+			const key = Utils.albumKey(url);
+			const list = await this.list();
+			const item = list.find(i => i.key === key);
+			if (!item) return { found: false, changed: false, fileCount: null };
+			const prev = Number.isFinite(item.fileCount) ? item.fileCount : null;
+			const next = Number.isFinite(fileCount) && fileCount >= 0 ? Math.floor(fileCount) : null;
+			item.fileCount = next;
+			item.countCheckedAt = new Date().toISOString();
+			await this.save(list);
+			return { found: true, changed: prev !== next, fileCount: next };
 		}
 	}
 
@@ -352,6 +421,8 @@
 			// Bis zu 6s warten und erneut injizieren, wenn das Markup auftaucht.
 			await this.ensureIntegratedControls(6000);
 			if (Utils.isBalbums()) await this.scanBalbumsCards();
+			// Gespeichertes Album geöffnet? Anzahl gegenprüfen (steht im DOM, kein Request).
+			if (Utils.isBunkrAlbumUrl()) await this.syncCurrentAlbumCount();
 		}
 
 		installNavigationGuard() {
@@ -487,11 +558,12 @@
 				btn.setAttribute("aria-expanded", "false");
 				btn.addEventListener("click", () => this.openFavoritesPanel());
 
-				// Vor Theme-Button einsetzen, sonst ans Ende.
-				const themeBtn =
-					  container.querySelector(':scope > button.btn-mode, :scope button.btn-mode')
+				// v2.1: direkt vor die Theme-Swatches setzen; auf bunkr weiterhin vor
+				// btn-mode, sonst ans Ende der Header-Gruppe.
+				const anchor =
+					  container.querySelector(':scope > #theme-switcher, :scope > button.btn-mode, :scope button.btn-mode')
 				|| document.querySelector(CONFIG.selectors.balbums.headerThemeBtn);
-				if (themeBtn) container.insertBefore(btn, themeBtn);
+				if (anchor && anchor.parentElement) anchor.parentElement.insertBefore(btn, anchor);
 				else container.appendChild(btn);
 			}
 			this.mainBtn = btn;
@@ -622,9 +694,32 @@
 			|| document.title.replace(/\s*\|\s*Bunkr\s*$/i, "")
 			|| "Bunkr album";
 			const cover = document.querySelector(s.albumCover)?.content || "";
-			return { title, url: location.href, cover, source: "bunkr.cr" };
+			return {
+				title, url: location.href, cover, source: "bunkr.cr",
+				fileCount: CountService.fromDocument(),
+				countCheckedAt: new Date().toISOString()
+			};
 		}
 		async toggleCurrentAlbum() { return this.favorites.toggle(this.currentAlbumData()); }
+
+		// Beim Öffnen eines gespeicherten Albums die Anzahl gegenprüfen und ggf. updaten.
+		async syncCurrentAlbumCount() {
+			try {
+				const key = Utils.albumKey(location.href);
+				if (!(await this.favorites.list()).some(i => i.key === key)) return;
+				const n = CountService.fromDocument();
+				if (n === null) return;
+				const res = await this.favorites.setCount(location.href, n);
+				if (res.changed) this.toast(`Files updated: ${n}`);
+			} catch (err) { warn("count sync failed", err); }
+		}
+
+		// Nach dem Speichern eines balbums-Albums die Gesamtzahl nachziehen.
+		async refreshFavoriteCount(url) {
+			const n = await CountService.fetch(url);
+			await this.favorites.setCount(url, n);
+			return n;
+		}
 
 		async scanBalbumsCards() {
 			const cards = [...document.querySelectorAll(CONFIG.selectors.balbums.albumCard)]
@@ -656,7 +751,11 @@
 					const cover = card.querySelector(CONFIG.selectors.balbums.albumCover)?.src || "";
 					try {
 						const saved = await this.favorites.toggle({ title, url: card.href, cover, source: "balbums.st" });
-						if (saved) savedKeys.add(key); else savedKeys.delete(key);
+						if (saved) {
+							savedKeys.add(key);
+							// Gesamtzahl nachziehen (balbums.st -> bunkr.cr ist cross-origin).
+							this.refreshFavoriteCount(card.href).catch(err => warn("file count failed", err));
+						} else savedKeys.delete(key);
 						Icons.set(btn, saved ? "heartFilled" : "heart");
 						btn.title = saved ? "Remove from Favorites" : "Add to Favorites";
 						btn.dataset.saved = saved ? "1" : "0";
@@ -681,36 +780,67 @@
               <option value="title">Title</option>
               <option value="source">Source</option>
             </select>
-            <button class="bgv-btn" data-role="fav-export" type="button">Export JSON</button>
-            <label class="bgv-btn">
-              Import JSON
-              <input data-role="fav-import" type="file" accept="application/json,.json" hidden>
-            </label>
+            <button class="bgv-btn" data-role="fav-random" type="button" title="Liste zufällig mischen">[RANDOM]</button>
+            <button class="bgv-btn" data-role="fav-files" type="button" title="Nach Dateianzahl sortieren (viele zuerst)">FILES &darr;</button>
+            ${DEBUG ? '<button class="bgv-btn" data-role="fav-check-all" type="button" title="Debug: alle Alben nacheinander pr\u00fcfen">Check all</button>' : ""}
             <button class="bgv-btn bgv-danger" data-role="fav-close" type="button">Close</button>
           </header>
           <div class="bgv-fav-list" data-role="fav-list"></div>
         </section>
       `;
 
-			const render = async () => {
+			// null = Sortierung aus dem Select, sonst die zuletzt per Button gewählte.
+			let order = null;
+			const shuffleKeys = list => {
+				const keys = list.map(i => i.key);
+				for (let i = keys.length - 1; i > 0; i--) {
+					const j = Math.floor(Math.random() * (i + 1));
+					[keys[i], keys[j]] = [keys[j], keys[i]];
+				}
+				return keys;
+			};
+			const applyOrder = list => {
+				if (!order) return list;
+				const pos = new Map(order.map((k, i) => [k, i]));
+				const at = item => (pos.has(item.key) ? pos.get(item.key) : Number.MAX_SAFE_INTEGER);
+				return list.sort((a, b) => at(a) - at(b));
+			};
+			const filesOf = item => (Number.isFinite(item.fileCount) ? item.fileCount : -1);
+
+			const render = async action => {
 				const q = this.panel.querySelector('[data-role="fav-search"]').value.toLowerCase().trim();
 				const sort = this.panel.querySelector('[data-role="fav-sort"]').value;
-				const items = (await this.favorites.list())
-				.filter(item => !q || item.title.toLowerCase().includes(q))
-				.sort((a, b) => {
+				const items = (await this.favorites.list()).filter(item => !q || item.title.toLowerCase().includes(q));
+
+				const bySelect = (a, b) => {
 					if (sort === "addedAt") return String(b.addedAt).localeCompare(String(a.addedAt));
 					return String(a[sort] || "").localeCompare(String(b[sort] || ""));
-				});
+				};
+
+				if (action === "random") {
+					// Erst die aktuelle Ansicht herstellen, dann daraus neu mischen –
+					// so liefert jeder Klick garantiert eine andere Reihenfolge.
+					if (order) applyOrder(items); else items.sort(bySelect);
+					order = shuffleKeys(items);
+					applyOrder(items);
+				} else if (action === "files") {
+					order = null;
+					items.sort((a, b) => filesOf(b) - filesOf(a));
+				} else if (order) applyOrder(items);
+				else items.sort(bySelect);
 
 				this.panel.querySelector('[data-role="fav-list"]').innerHTML = items.length ? items.map(item => `
           <article class="bgv-fav-item">
             <img src="${Utils.safeAttrUrl(item.cover)}" alt="">
             <div>
               <div class="bgv-fav-title">${Utils.escapeHtml(item.title)}</div>
-              <div class="bgv-meta">${Utils.escapeHtml(item.source)} · ${Utils.escapeHtml(new Date(item.addedAt).toLocaleString())}</div>
+              <div class="bgv-meta"><span class="bgv-files">${Number.isFinite(item.fileCount) ? Utils.escapeHtml(item.fileCount.toLocaleString()) + " files" : "? files"}</span> · ${Utils.escapeHtml(item.source)} · ${Utils.escapeHtml(new Date(item.addedAt).toLocaleString())}</div>
               <a href="${Utils.safeAttrUrl(item.url)}" target="_blank" rel="noopener">${Utils.escapeHtml(item.url)}</a>
             </div>
-            <button class="bgv-btn bgv-danger" data-remove="${Utils.attr(item.url)}" type="button">Remove</button>
+            <div class="bgv-fav-actions">
+              <button class="bgv-btn" data-count="${Utils.attr(item.url)}" type="button" title="Dateianzahl jetzt prüfen">Manuell</button>
+              <button class="bgv-btn bgv-danger" data-remove="${Utils.attr(item.url)}" type="button">Remove</button>
+            </div>
           </article>
         `).join("") : `<div class="bgv-empty">No favorites yet.</div>`;
 
@@ -721,34 +851,62 @@
 						await this.renderIntegratedControls();
 					});
 				});
+
+				// Manuell: Anzahl genau dieses Albums neu holen.
+				this.panel.querySelectorAll("[data-count]").forEach(btn => {
+					btn.addEventListener("click", async () => {
+						const url = btn.dataset.count;
+						btn.disabled = true;
+						btn.textContent = "…";
+						try {
+							const n = await CountService.fetch(url);
+							const res = await this.favorites.setCount(url, n);
+							this.toast(res.changed ? `Files updated: ${n}` : `Files unchanged: ${n}`);
+							await render();
+						} catch (err) {
+							btn.disabled = false;
+							btn.textContent = "Manuell";
+							this.toast(`Count failed: ${err.message}`, "error");
+						}
+					});
+				});
 			};
 
 			this.panel.querySelector('[data-role="fav-close"]').addEventListener("click", () => this.closeFavoritesPanel());
-			this.panel.querySelector('[data-role="fav-search"]').addEventListener("input", render);
-			this.panel.querySelector('[data-role="fav-sort"]').addEventListener("change", render);
-			this.panel.querySelector('[data-role="fav-export"]').addEventListener("click", async () => {
-				try {
-					const data = JSON.stringify(await this.favorites.list(), null, 2);
-					const blob = new Blob([data], { type: "application/json;charset=utf-8" });
-					const url = URL.createObjectURL(blob);
-					const a = document.createElement("a");
-					a.href = url; a.download = "bunkr-balbums-favorites.json";
-					a.dataset.bgvAllow = "1"; a.dataset.bgv = "1";
-					a.style.display = "none";
-					document.body.appendChild(a); a.click(); a.remove();
-					setTimeout(() => URL.revokeObjectURL(url), 1000);
-					this.toast("Favorites exported.");
-				} catch (err) { this.toast(`Export failed: ${err.message}`, "error"); }
-			});
-			this.panel.querySelector('[data-role="fav-import"]').addEventListener("change", async e => {
-				const file = e.target.files?.[0];
-				if (!file) return;
-				try {
-					await this.favorites.importJson(await file.text());
+			this.panel.querySelector('[data-role="fav-search"]').addEventListener("input", () => render());
+			this.panel.querySelector('[data-role="fav-sort"]').addEventListener("change", () => { order = null; render(); });
+			this.panel.querySelector('[data-role="fav-random"]').addEventListener("click", () => render("random"));
+			this.panel.querySelector('[data-role="fav-files"]').addEventListener("click", () => render("files"));
+
+			// Debug: alle Alben nacheinander prüfen (nur vorhanden, wenn DEBUG = true).
+			this.panel.querySelector('[data-role="fav-check-all"]')?.addEventListener("click", async event => {
+				const btn = event.currentTarget;
+				const items = await this.favorites.list();
+				if (!items.length) { this.toast("No favorites to check."); return; }
+
+				btn.disabled = true;
+				let done = 0, updated = 0, failed = 0;
+				for (const item of items) {
+					if (!this.panel.children.length) return; // Panel zwischenzeitlich geschlossen
+					btn.textContent = `Check all ${done + 1}/${items.length}`;
+					try {
+						const n = await CountService.fetch(item.url);
+						const res = await this.favorites.setCount(item.url, n);
+						if (res.changed) updated++;
+					} catch (err) {
+						failed++;
+						warn("count failed", item.url, err.message);
+					}
+					done++;
+					await Utils.sleep(300); // bunkr nicht fluten
+				}
+
+				this.toast(`Checked ${done} albums · ${updated} updated` + (failed ? ` · ${failed} failed` : ""));
+				if (this.panel.children.length) {
+					btn.disabled = false;
+					btn.textContent = "Check all";
 					await render();
-					await this.renderIntegratedControls();
-					this.toast("Favorites imported.");
-				} catch (err) { this.toast(`Import failed: ${err.message}`, "error"); }
+				}
 			});
 
 			this._favPanelEscape = e => {
@@ -816,16 +974,16 @@
         .bgv-album-actions-slot { margin-left: 4px; }
         .bgv-album-title-slot  { margin-left: 10px; }
 
-        /* ---- Favoriten-Button (Lime default, dunkel im Open-State) ---- */
+        /* ---- Favoriten-Button (Akzentfarbe des Themes, offen = Fläche + Ring) ---- */
         button.bgv-main-btn,
         .bgv-main-btn {
-          background-color: #d4ff3a !important;
-          color: #000000 !important;
-          border: 1px solid #d4ff3a !important;
+          background-color: var(--accent, #d4ff3a) !important;
+          color: var(--accent-fg, #000000) !important;
+          border: 1px solid var(--accent, #d4ff3a) !important;
           border-radius: 8px !important;
-          padding: 8px 14px !important;
-          min-height: 36px !important;
-          font: 700 13px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif !important;
+          padding: 6px 10px !important;
+          min-height: 32px !important;
+          font: 700 12px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif !important;
           cursor: pointer !important;
           box-shadow: 0 6px 18px rgba(0, 0, 0, .25) !important;
           outline: none !important;
@@ -834,34 +992,34 @@
           text-decoration: none !important;
           transition: background-color .15s ease, color .15s ease, border-color .15s ease, box-shadow .15s ease;
           letter-spacing: .01em;
-          right: 180px;
-          position: absolute;
-          z-index: 40;
+          flex: 0 0 auto;
+          margin: 0;
+          position: static;
+          white-space: nowrap;
         }
-        // .bgv-main-btn:hover { filter: brightness(1.04); }
-        // .bgv-main-btn:focus-visible {
-        //   outline: 2px solid #000 !important;
-        //   outline-offset: 2px;
-        // }
-        /* Offen-Panel: dunkler Hintergrund mit Lime-Akzent. */
-        // .bgv-main-btn[aria-expanded="true"],
-        // .bgv-main-btn.is-open {
-        //   background-color: #1a1a1a !important;
-        //   color: #ffffff !important;
-        //   border-color: #1a1a1a !important;
-        //   box-shadow: inset 0 0 0 2px #d4ff3a, 0 6px 18px rgba(0,0,0,.35) !important;
-        // }
-        // .bgv-main-btn[aria-expanded="true"]:hover,
-        // .bgv-main-btn.is-open:hover { filter: brightness(1.15); }
+        .bgv-main-btn:hover { filter: brightness(1.04); }
+        .bgv-main-btn:focus-visible {
+          outline: 2px solid var(--accent, #d4ff3a) !important;
+          outline-offset: 2px;
+        }
+        .bgv-main-btn[aria-expanded="true"],
+        .bgv-main-btn.is-open {
+          background-color: var(--bg-elev, #1a1a1a) !important;
+          color: var(--text, #ffffff) !important;
+          border-color: var(--accent, #d4ff3a) !important;
+          box-shadow: inset 0 0 0 2px var(--accent, #d4ff3a), 0 6px 18px rgba(0,0,0,.35) !important;
+        }
+        .bgv-main-btn[aria-expanded="true"]:hover,
+        .bgv-main-btn.is-open:hover { filter: brightness(1.15); }
 
         /* ---- Heart-Button in Bunkr Albumseiten ---- */
         .bgv-heart-btn {
           width: 40px;
           padding: 5px;
           border-radius: 999px !important;
-          background-color: rgba(15,15,18,.92) !important;
-          color: #ffffff !important;
-          border: 1px solid rgba(255,255,255,.18) !important;
+          background-color: var(--card, #0f0f12) !important;
+          color: var(--text, #ffffff) !important;
+          border: 1px solid var(--border, rgba(255,255,255,.18)) !important;
           font: 800 25px/1 system-ui, sans-serif !important;
           cursor: pointer !important;
           display: inline-grid; place-items: center;
@@ -872,7 +1030,7 @@
           background-color: #ff3b69 !important;
           border-color: #ff3b69 !important;
         }
-        .bgv-heart-btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+        .bgv-heart-btn:focus-visible { outline: 2px solid var(--text, #fff); outline-offset: 2px; }
 
         /* ---- Heart-Button auf Balbums-Karten ---- */
         .bgv-card-fav {
@@ -884,8 +1042,8 @@
           border-radius: 999px !important;
           padding: 0 !important;
           font: 700 23px/1 system-ui, sans-serif !important;
-          background-color: rgba(10,10,12,.78) !important;
-          color: #fff !important;
+          background-color: var(--card, #0a0a0c) !important;
+          color: var(--text, #fff) !important;
           cursor: pointer !important;
           box-shadow: 0 8px 24px rgba(0,0,0,.32) !important;
         }
@@ -901,9 +1059,9 @@
           max-width: min(520px, calc(100vw - 24px));
           padding: 10px 14px;
           border-radius: 8px;
-          background-color: rgba(22,22,26,.94);
-          color: #fff;
-          border: 1px solid rgba(255,255,255,.16);
+          background-color: var(--bg-elev, #16161a);
+          color: var(--text, #fff);
+          border: 1px solid var(--border, rgba(255,255,255,.16));
           box-shadow: 0 18px 60px rgba(0,0,0,.32);
           font: 700 13px/1.35 system-ui, sans-serif;
           text-align: center;
@@ -914,14 +1072,14 @@
 
         /* ---- Panel-Buttons (Export, Import, Close, Remove) ---- */
         .bgv-btn {
-          background-color: #181a1b !important;
-          color: #dddad6 !important;
+          background-color: var(--input-bg, #181a1b) !important;
+          color: var(--text, #dddad6) !important;
           border-top-color: rgba(48, 52, 54, 0.16) !important;
           border-right-color: rgba(48, 52, 54, 0.16) !important;
           border-bottom-color: rgba(48, 52, 54, 0.16) !important;
           border-left-color: rgba(48, 52, 54, 0.16) !important;
-          border: 1px solid rgba(255,255,255,.16) !important;
-          border: 1px solid rgba(255,255,255,.16) !important;
+          border: 1px solid var(--border, rgba(255,255,255,.16)) !important;
+          border: 1px solid var(--border, rgba(255,255,255,.16)) !important;
           border-radius: 8px !important;
           padding: 8px 12px !important;
           min-height: 36px !important;
@@ -932,16 +1090,19 @@
           -webkit-appearance: none !important; appearance: none !important;
         }
         .bgv-btn:hover { filter: brightness(.96); }
+        .bgv-btn[disabled] { opacity: .6; cursor: progress; }
+        .bgv-fav-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+        .bgv-files { color: var(--accent, #a78bfa); font-weight: 700; }
         .bgv-danger { background-color: #ef4444 !important; color: #fff !important; border-color: #ef4444 !important; }
         .bgv-input,
         .bgv-select {
-          background-color: #181a1b !important;
-          color: #dddad6 !important;
+          background-color: var(--input-bg, #181a1b) !important;
+          color: var(--text, #dddad6) !important;
           border-top-color: rgba(48, 52, 54, 0.16) !important;
           border-right-color: rgba(48, 52, 54, 0.16) !important;
           border-bottom-color: rgba(48, 52, 54, 0.16) !important;
           border-left-color: rgba(48, 52, 54, 0.16) !important;
-          border: 1px solid rgba(255,255,255,.16) !important;
+          border: 1px solid var(--border, rgba(255,255,255,.16)) !important;
           border-radius: 8px !important;
           padding: 8px 12px !important;
           min-height: 36px !important;
@@ -956,9 +1117,9 @@
           position: fixed;
           z-index: 2147483647;
           inset: 5vh 5vw;
-          background-color: rgba(18,18,22,.96);
-          color: #ffffff;
-          border: 1px solid rgba(255,255,255,.14);
+          background-color: var(--card, #121216);
+          color: var(--text, #ffffff);
+          border: 1px solid var(--border, rgba(255,255,255,.14));
           border-radius: 10px;
           box-shadow: 0 30px 80px rgba(0,0,0,.55);
           display: grid;
@@ -969,41 +1130,41 @@
           min-height: 56px;
           display: flex; align-items: center; gap: 8px;
           padding: 10px;
-          background-color: rgba(12,12,16,.96);
-          color: #fff;
-          border-bottom: 1px solid rgba(255,255,255,.12);
+          background-color: var(--bg-elev, #0c0c10);
+          color: var(--text, #fff);
+          border-bottom: 1px solid var(--border, rgba(255,255,255,.12));
           backdrop-filter: blur(14px);
           flex-wrap: wrap;
         }
-        .bgv-panel-title { color: #fff; font: 800 14px/1 system-ui, sans-serif; padding: 0 4px 0 2px; }
+        .bgv-panel-title { color: var(--text, #fff); font: 800 14px/1 system-ui, sans-serif; padding: 0 4px 0 2px; }
         .bgv-empty {
-          color: rgba(255,255,255,.75);
+          color: var(--muted, rgba(255,255,255,.75));
           font: 600 15px system-ui, sans-serif;
           text-align: center;
           padding: 24px;
-          background-color: rgba(20,20,26,.92);
+          background-color: var(--card, #14141a);
         }
-        .bgv-fav-list { overflow: auto; padding: 12px; display: grid; gap: 10px; background-color: rgba(20,20,26,.92); }
+        .bgv-fav-list { overflow: auto; padding: 12px; display: grid; gap: 10px; background-color: var(--card, #14141a); }
         .bgv-fav-item {
           display: grid;
           grid-template-columns: 92px minmax(0,1fr) auto;
           gap: 12px; align-items: center;
           padding: 10px;
           border-radius: 8px;
-          border: 1px solid rgba(255,255,255,.12);
-          background-color: rgba(30,30,36,.92);
-          color: #fff;
+          border: 1px solid var(--border, rgba(255,255,255,.12));
+          background-color: var(--bg-elev, #1e1e24);
+          color: var(--text, #fff);
         }
         .bgv-fav-item img {
           width: 92px; aspect-ratio: 4 / 3;
           object-fit: cover; border-radius: 6px;
-          background-color: rgba(255,255,255,.12);
+          background-color: var(--border, rgba(255,255,255,.12));
         }
-        .bgv-fav-title { font: 700 14px/1.25 system-ui, sans-serif; margin-bottom: 4px; color: #fff; }
-        .bgv-fav-item a { color: #a78bfa; overflow-wrap: anywhere; font: 500 12px system-ui, sans-serif; padding: 56px 1250px 18px 0px; }
+        .bgv-fav-title { font: 700 14px/1.25 system-ui, sans-serif; margin-bottom: 4px; color: var(--text, #fff); }
+        .bgv-fav-item a { color: var(--accent, #a78bfa); overflow-wrap: anywhere; font: 500 12px system-ui, sans-serif; padding: 56px 1250px 18px 0px; }
         .bgv-meta {
           display: flex; gap: 10px; flex-wrap: wrap;
-          color: rgba(255,255,255,.72);
+          color: var(--muted, rgba(255,255,255,.72));
           font: 500 12px/1.3 system-ui, sans-serif;
         }
 
@@ -1020,10 +1181,10 @@
           right: max(8px, env(safe-area-inset-right));
           display: inline-flex;
           gap: 8px;
-          background-color: rgba(18,18,22,.92);
+          background-color: var(--card, #121216);
           padding: 6px;
           border-radius: 10px;
-          border: 1px solid rgba(255,255,255,.12);
+          border: 1px solid var(--border, rgba(255,255,255,.12));
           box-shadow: 0 8px 24px rgba(0,0,0,.35);
         }
 
@@ -1032,7 +1193,7 @@
           .bgv-main-btn { padding: 8px 10px !important; }
           .bgv-panel    { inset: 2vh 2vw; }
           .bgv-fav-item { grid-template-columns: 72px minmax(0,1fr); }
-          .bgv-fav-item .bgv-btn { grid-column: 1 / -1; }
+          .bgv-fav-actions { grid-column: 1 / -1; justify-content: flex-start; }
         }
       `;
 		}
