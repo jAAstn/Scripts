@@ -2,7 +2,7 @@
 // @name         Instagram Tweaks QOL+ mit Like
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      2.2
+// @version      2.3
 // @description  ←/→ + A/D + Mausrad für Bilder und Posts. Shift springt direkt zwischen Posts. ESC schließt Posts. Entfernt Werbung. Rechtsklick erlaubt. 1-Linksklick auf IMG: Like + Weiter – KEINE VIDEOS/REELS (Memory Saver).
 // @match        https://www.instagram.com/*
 // @run-at       document-start
@@ -494,6 +494,229 @@
       attributeFilter: ["srcset"]
       // nur srcset beobachten = kaum Performance-Kosten
     });
+  })();
+
+  // src/media-fill.js
+  (function() {
+    "use strict";
+    const MIN_VISIBLE = 150;
+    const FEED_RESERVED = 132;
+    const DIALOG_MARGIN = 24;
+    const MIN_AVAILABLE_HEIGHT = 240;
+    const POST_PATH = /^\/p\/[^/]+\/?$/;
+    const CAROUSEL_CONTROL = [
+      '[aria-label="Next"]',
+      '[aria-label="Weiter"]',
+      '[aria-label="Go back"]',
+      '[aria-label="Zur\xFCck"]',
+      '[aria-label="Previous"]',
+      '[aria-label="Vorherige"]',
+      '[aria-label^="Go to slide"]'
+    ].join(", ");
+    const applied = /* @__PURE__ */ new WeakMap();
+    let viewportVersion = 0;
+    function setImportant(element, property, value) {
+      element.style.setProperty(property, value, "important");
+    }
+    function isNearBlack(value) {
+      const parts = (value.match(/[\d.]+/g) || []).map(Number);
+      if (parts.length < 3) return false;
+      const alpha = parts.length > 3 ? parts[3] : 1;
+      return alpha > 0.5 && parts[0] < 60 && parts[1] < 60 && parts[2] < 60;
+    }
+    function findFrame(img, stop) {
+      let frame = null;
+      let node = img.parentElement;
+      while (node && node !== stop) {
+        if (isNearBlack(getComputedStyle(node).backgroundColor)) frame = node;
+        node = node.parentElement;
+      }
+      return frame || img.parentElement;
+    }
+    function frameExtra(frame) {
+      const style = getComputedStyle(frame);
+      const sum = (properties) => properties.reduce((total, property) => total + (parseFloat(style[property]) || 0), 0);
+      return {
+        width: sum(["borderLeftWidth", "borderRightWidth", "paddingLeft", "paddingRight"]),
+        height: sum(["borderTopWidth", "borderBottomWidth", "paddingTop", "paddingBottom"])
+      };
+    }
+    function columnWidth(frame, fallback) {
+      const parent = frame.parentElement;
+      let width = parent ? parent.getBoundingClientRect().width : fallback.getBoundingClientRect().width;
+      let node = parent;
+      while (node && node !== fallback) {
+        if (getComputedStyle(node).overflowX !== "visible") {
+          width = Math.min(width, node.getBoundingClientRect().width);
+        }
+        node = node.parentElement;
+      }
+      return width;
+    }
+    function targetSize(frame, fallback, standalone, dialog, ratio, naturalWidth) {
+      const extra = frameExtra(frame);
+      const availableWidth = columnWidth(frame, fallback) - extra.width;
+      let availableHeight;
+      if (dialog) {
+        availableHeight = dialog.getBoundingClientRect().bottom - frame.getBoundingClientRect().top;
+      } else {
+        availableHeight = window.innerHeight - (standalone ? DIALOG_MARGIN * 2 : FEED_RESERVED);
+      }
+      availableHeight = Math.max(MIN_AVAILABLE_HEIGHT, availableHeight - extra.height);
+      if (!(ratio > 0)) {
+        return { width: Math.floor(availableWidth), height: Math.floor(availableHeight), fixed: true };
+      }
+      const width = Math.floor(Math.min(availableWidth, naturalWidth, availableHeight * ratio));
+      return { width, height: Math.floor(width / ratio), fixed: false };
+    }
+    function collectCandidates() {
+      const candidates = [...document.querySelectorAll("article img")];
+      if (!POST_PATH.test(location.pathname)) return candidates;
+      if (document.querySelector('div[role="dialog"] article, [role="dialog"] article')) {
+        return candidates;
+      }
+      for (const img of document.querySelectorAll("main img")) {
+        if (img.closest("article")) continue;
+        if (img.closest("a")) continue;
+        if (img.closest('ul[role="list"]')) continue;
+        candidates.push(img);
+      }
+      return candidates;
+    }
+    function fitImage(img) {
+      if (img.tagName !== "IMG") return;
+      const article = img.closest("article");
+      const standalone = !article && POST_PATH.test(location.pathname);
+      if (!article && !standalone) return;
+      if (img.closest('ul[role="list"]')) return;
+      const box = img.parentElement;
+      if (!box) return;
+      const boxRect = box.getBoundingClientRect();
+      if (boxRect.width < MIN_VISIBLE) return;
+      if (boxRect.right <= 0 || boxRect.left >= window.innerWidth) return;
+      const hasNatural = img.naturalWidth > 0 && img.naturalHeight > 0;
+      let ratio = 0;
+      if (hasNatural) {
+        ratio = img.naturalWidth / img.naturalHeight;
+      } else if (boxRect.height >= MIN_VISIBLE) {
+        ratio = boxRect.width / boxRect.height;
+      } else {
+        const attrWidth = parseFloat(img.getAttribute("width"));
+        const attrHeight = parseFloat(img.getAttribute("height"));
+        if (attrWidth > 0 && attrHeight > 0) ratio = attrWidth / attrHeight;
+      }
+      const naturalWidth = hasNatural ? img.naturalWidth : Infinity;
+      const rect = img.getBoundingClientRect();
+      const state = applied.get(img);
+      if (state && !state.fixed && state.version === viewportVersion && state.naturalWidth === img.naturalWidth && state.naturalHeight === img.naturalHeight && Math.abs(rect.width - state.width) <= 2 && Math.abs(rect.height - state.height) <= 2) {
+        return;
+      }
+      if (state && state.fixed && state.frame && state.version === viewportVersion) {
+        const frameRect2 = state.frame.getBoundingClientRect();
+        if (Math.abs(frameRect2.width - state.frameWidth) <= 2 && Math.abs(frameRect2.height - state.frameHeight) <= 2) {
+          return;
+        }
+      }
+      const container = article || document.querySelector("main") || document.body;
+      const dialog = article ? article.closest('div[role="dialog"], [role="dialog"]') : null;
+      const frame = findFrame(img, container);
+      const target = targetSize(frame, container, standalone, dialog, ratio, naturalWidth);
+      if (target.width <= 0 || target.height <= 0) return;
+      let node = img.parentElement;
+      while (node && node !== frame) {
+        const inlineStyle = node.getAttribute("style") || "";
+        if (/(^|;)\s*width\s*:/.test(inlineStyle)) {
+          setImportant(node, "width", target.width + "px");
+        }
+        node = node.parentElement;
+      }
+      setImportant(frame, "box-sizing", "content-box");
+      setImportant(frame, "width", target.width + "px");
+      setImportant(frame, "height", target.fixed ? target.height + "px" : "auto");
+      setImportant(frame, "margin-left", "auto");
+      setImportant(frame, "margin-right", "auto");
+      if (target.fixed) frame.setAttribute("data-media-fill-fixed", "");
+      const ratioBox = img.parentElement;
+      const current = img.getBoundingClientRect();
+      if (target.fixed) {
+        setImportant(ratioBox, "width", target.width + "px");
+        setImportant(ratioBox, "height", target.height + "px");
+        setImportant(ratioBox, "padding", "0");
+        setImportant(ratioBox, "max-width", "none");
+        setImportant(ratioBox, "max-height", "none");
+        setImportant(img, "width", "auto");
+        setImportant(img, "height", "auto");
+        setImportant(img, "max-width", "100%");
+        setImportant(img, "max-height", "100%");
+        setImportant(img, "object-fit", "contain");
+        setImportant(img, "display", "block");
+        setImportant(img, "margin", "auto");
+      } else if (Math.abs(current.width - target.width) > 2 || Math.abs(current.height - target.height) > 2) {
+        setImportant(ratioBox, "width", target.width + "px");
+        setImportant(ratioBox, "height", target.height + "px");
+        setImportant(ratioBox, "padding", "0");
+        setImportant(ratioBox, "max-width", "none");
+        setImportant(ratioBox, "max-height", "none");
+        setImportant(img, "width", "100%");
+        setImportant(img, "height", "100%");
+        setImportant(img, "max-width", "none");
+        setImportant(img, "max-height", "none");
+        setImportant(img, "object-fit", "contain");
+      }
+      const frameRect = frame.getBoundingClientRect();
+      applied.set(img, {
+        version: viewportVersion,
+        naturalWidth: img.naturalWidth,
+        naturalHeight: img.naturalHeight,
+        width: target.width,
+        height: target.height,
+        fixed: target.fixed,
+        frame: target.fixed ? frame : null,
+        frameWidth: target.fixed ? frameRect.width : 0,
+        frameHeight: target.fixed ? frameRect.height : 0
+      });
+    }
+    function scan() {
+      collectCandidates().forEach(fitImage);
+    }
+    let scheduled = false;
+    function schedule() {
+      if (scheduled) return;
+      scheduled = true;
+      requestAnimationFrame(() => {
+        scheduled = false;
+        scan();
+      });
+    }
+    new MutationObserver(schedule).observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["src", "srcset"]
+    });
+    document.addEventListener("load", (event) => {
+      if (event.target && event.target.tagName === "IMG") schedule();
+    }, true);
+    document.addEventListener("click", (event) => {
+      const target = event.target;
+      if (target && target.closest && target.closest(CAROUSEL_CONTROL)) {
+        schedule();
+        setTimeout(schedule, 350);
+      }
+    }, true);
+    window.addEventListener("resize", () => {
+      viewportVersion++;
+      schedule();
+    });
+    function installScrollStability() {
+      if (document.querySelector("#ig-media-fill-scroll")) return;
+      const style = document.createElement("style");
+      style.id = "ig-media-fill-scroll";
+      style.textContent = "html { overflow-anchor: none !important; }";
+      (document.head || document.documentElement).appendChild(style);
+    }
+    installScrollStability();
+    schedule();
   })();
 
   // src/overlay-removal.js

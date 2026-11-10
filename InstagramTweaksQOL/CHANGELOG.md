@@ -1,5 +1,26 @@
 # Changelog
 
+## v2.3 – Scroll-Snap beim Zurückscrollen behoben [2026-11-10]
+
+**Bugfix:** Beim Vorbeiscrollen an einem Post-Bild und anschließendem Zurückscrollen zog der Browser das Bild immer wieder in den Viewport; die Scrollposition ließ sich nicht mehr nach oben bewegen.
+
+**Ursache:** `media-fill.js` hat die Medienfläche erst nach dem Laden des Bildes final dimensioniert. Bei Lazy-Loads unterhalb des Folds wuchs der Post erst beim Scrollen; das Scroll-Anchoring des Browsers glich die Höhenänderung aus und zog die Position ins Bild.
+
+**Geändert:**
+- **Fläche vor dem Load reservieren:** `fitImage` liest das Seitenverhältnis aus der `padding-bottom`-Ratio-Box und setzt Rahmen/Ratio-Box bereits bei `naturalWidth === 0`. Beim Load wird nur noch die Originalbreite als Obergrenze geprüft; im Normalfall ändert sich die Größe nicht mehr.
+- **`overflow-anchor: none`:** Das Modul injiziert einmalig `html { overflow-anchor: none !important; }`, damit späte Korrekturen (kleine Originale, React-Re-Renders) die Scrollposition nicht mehr verschieben.
+- **Kommentar-Anhänge ausgeschlossen:** `ul[role="list"]`-Bilder (Kommentar-GIFs) werden nicht mehr angefasst.
+
+## v2.2 – Post-Bilder so groß wie möglich (keine schwarzen Balken mehr) [2026-11-10]
+
+**Feature:** Bilder in Feed-Posts und im Post-Dialog werden jetzt auf die größte Fläche skaliert, die Bild und Viewport zulassen. Bisher blieb das Medien-Carousel bei Instagrams festem Inline-Limit `min(470px, 100vw)`, während das eigene Stylus-Layout die Medien-Spalte auf volle Breite zieht – übrig blieben breite schwarze Balken links und rechts vom Bild.
+
+**Geändert:**
+- **Neues Modul `src/media-fill.js`:** Sucht das größte Bild eines `<article>`, hebt die Inline-Breitenlimits auf dem Pfad zum Bild an und setzt den schwarzen Medien-Rahmen auf die berechnete Zielbreite. Die Zielbreite ist `min(verfügbare Spaltenbreite, Originalbreite, verfügbare Viewport-Höhe × Seitenverhältnis)` – kein Upscaling über die Originalauflösung, keine Verzerrung. Die Höhe folgt über Instagrams `padding-bottom`-Seitenverhältnis automatisch; ein Fallback setzt sie explizit, falls der Rahmen sie nicht mitzieht (z. B. fester Crop).
+- **Reservierte Höhe:** im Feed 132 px für Kopfzeile/Action-Leiste, im Dialog 86 % der Viewport-Höhe.
+- **Reaktiv:** MutationObserver (neue Bilder, `src`/`srcset`), `load`-Listener für nachgeladene Carousel-Bilder, Klick auf die Carousel-Pfeile und `resize`; pro Bild wird die zuletzt gesetzte Größe gecacht, damit Scans nicht ständig neu layouten.
+- **Nur `<article>`-Bilder:** Profil-Grid, Avatare, Stories und Scroll-Wall bleiben unberührt. Ausschließlich Style-/Attribut-Änderungen – keine React-Knoten werden entfernt oder verschoben.
+
 ## v2.1 – Reels auf der Datenschicht blockieren (lückenloses 5-Spalten-Grid ohne React-Crash) [2026-08-27]
 
 **Feature:** Das Profil-Grid zeigt Reels und Fotos gemischt; Fotos sollen die Plätze der Reels einnehmen (5 Spalten, keine Löcher, kein React-Crash). Die bisherigen DOM-/CSS-Ansätze scheiterten an Reacts DOM-Verwaltung (Verschieben crasht, Ausblenden hinterlässt Löcher). Neu wird deshalb auf der **Datenschicht** eingegriffen: Reels werden aus der Profil-Grid-Antwort entfernt, **bevor React sie überhaupt rendert**. Bekommt React keine Reel-Zeilen, rendert es keine Reel-Zellen → die Fotos füllen die Spalten lückenlos, ganz ohne DOM-Eingriff.

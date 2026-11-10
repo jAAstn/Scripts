@@ -19,6 +19,7 @@ import './reel-blocker.js';
 
 // Bild-/Feed-Verbesserungen
 import './original-res.js';
+import './media-fill.js';
 import './overlay-removal.js';
 import './like-next.js';
 import './memory-saver.js';

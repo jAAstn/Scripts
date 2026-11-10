@@ -1,0 +1,269 @@
+@-moz-document domain("instagram.com") {
+/* Target the pop-up window */
+div[role = "dialog"] {
+	max-height: 90% !important;
+	/* Increase height */
+	max-width: 90% !important;
+	/* Increase width */
+	height: 90% !important;
+	/* Set a larger height */
+	width: 90% !important;
+	/* Set a larger width */
+	/* overflow: auto !important; */
+	overflow: visible !important;
+	/* Enable scrolling if content overflows   
+margin-top: -100px !important;*/
+}
+
+/* Optionally, adjust internal elements if needed */
+div[role = "dialog"] .xjbqb8w {
+	max-height: 100% !important;
+}
+
+/* Versteckt Stories und Reels */
+div[role = "presentation"] > div[aria-label = "Stories"],
+div[role = "presentation"] > div[aria-label = "Reels"],
+div[role = "menu"] > div,
+div.xmnaoh6,
+div.x11fxgd9,
+div.xqtp20y {
+	display: none;
+}
+
+/* Versteckt Kommentare */
+ul[role = "list"] {
+	display: none !important;
+}
+
+._ar45 {
+	font-size: 12.8px;
+}
+
+/* Oben Profile Avatarbox auf gleiche breite wie Posts & Suggested for you */
+.xqui205,
+.x7ep2pv {
+	margin-top: 24px;
+	max-width: none;
+	width: 1421.19px !important;
+	/* 209% /*
+ /* margin-left: -371px; */
+}
+
+/* Anmelde Fenster Fix */
+.html-div.x14z9mp.xat24cr.x1lziwak.xexx8yu.xyri2b.x18d9i69.x1c1uobl.x9f619.xjbqb8w.x78zum5.x15mokao.x1ga7v0g.x16uus16.xbiv7yw.xqui205.x1n2onr6.x1plvlek.xryxfnj.x1c4vz4f.x2lah0s.xdt5ytf.xqjyukv.x1qjc9v5.x1oa3qoh.x1nhvcw1,
+.x7r02ix.x15fl9t6.x1yw9sn2.x1evh3fb.x4giqqa.xb88tzc.xw2csxc.x1odjw0f.x5fp0pe {
+	width: auto !important;
+	height: auto !important;
+	overflow: unset !important;
+}
+
+
+/* Suggested for you Profilbilder Vergrößert
+.xso031l {
+width: 160px;
+height: 248px; }
+*/
+.x14vqqas {
+	margin-top: 0px;
+}
+
+div.x6s0dn4.x78zum5.xdt5ytf.xl56j7k.xz9dl7a.xpdmqnj.xwib8y2.x1g0dm76 {
+	padding-top: 5px;
+	margin-bottom: 7px;
+}
+
+div.html-div.x14z9mp.x1lziwak.xexx8yu.xyri2b.x18d9i69.x1c1uobl.x9f619.xjbqb8w.x78zum5.x15mokao.x1ga7v0g.x16uus16.xbiv7yw.x14vqqas.x12nagc.x1uhb9sk.x1plvlek.xryxfnj.x1c4vz4f.x2lah0s.xdt5ytf.xqjyukv.x1qjc9v5.x1oa3qoh.x1nhvcw1 > a {
+	height: 120px !important;
+	width: 120px !important;
+}
+/*
+div.x1i10hfl.x1qjc9v5.xjbqb8w.xjqpnuy.xc5r6h4.xqeqjp1.x1phubyo.x13fuv20.x18b5jzi.x1q0q8m5.x1t7ytsu.x972fbf.x10w94by.x1qhh985.x14e42zd.x9f619.x1ypdohk.xdl72j9.x2lah0s.x3ct3a4.xdj266r.x14z9mp.xat24cr.x1lziwak.x2lwn1j.xeuugli.xexx8yu.xyri2b.x18d9i69.x1c1uobl.x1n2onr6.x16tdsg8.x1hl2dhg.xggy1nq.x1ja2u2z.x1t137rt.x1q0g3np.x87ps6o.x1lku1pv.x1a2a7pz.x1qnrgzn.x1cek8b2.xb10e19.x19rwo8q.x1lliihq.x193iq5w.xh8yej3,
+div.x78zum5.x1q0g3np.x1c4vz4f.x2lah0s.x6s0dn4.x1n2wch9.x1hmvnq2.xf7dkkf.xv54qhq.x1ixjvfu.x1q0q8m5.xso031l {
+display: none; }
+*/
+.x4giqqa,
+.x1yw9sn2,
+.x1evh3fb,
+.x15fl9t6,
+.x1phlbz0 {
+	border-end-start-radius: 0px;
+	border-start-end-radius: 0px;
+	border-end-end-radius: 0px;
+	border-start-start-radius: 0px;
+}
+
+
+._aa1y {
+	display: none !important;
+	pointer-events: none !important;
+}
+
+#b705b0e5b14434a529cff55fd61131489 {
+	display: none !important;
+}
+
+/* Kugeln/Schwebende Buttons über Bildern die angezeigt werden (Nächsten zwei sind 1:1 das selbe, aber ich teste)	*/
+.xyxf0pu.xyx8ycp.x1vjfegm,
+.xyxf0pu.xyqm7xq.xxp7jga.x10l6tqk.x1vjfegm,
+.x1b3eajl.x1b3eajl {
+	display: none !important;
+	z-index: -1 !important;
+}
+/* Test */
+.x78zum5.xl56j7k.xjkvuk6.xz9dl7a {
+	padding-top: 5px !important;
+	margin-bottom: -5px;
+	z-index: 10000 !important;
+	position: relative
+}
+.x1gslohp {
+	margin-top: -15px;
+}
+
+div.x7a106z.x972fbf.x10w94by.x1qhh985.x14e42zd.x9f619.x78zum5.xdt5ytf.x2lah0s.xdj266r.x14z9mp.xat24cr.x1lziwak.xexx8yu.xyri2b.x18d9i69.x1c1uobl.x1n2onr6.x11njtxf.x1fkh5qu.x1ddbhtg.x1dlrdel > div > span {
+	margin-top: 15px !important;
+}
+
+.x1jm3nie {
+    cursor: auto !important;
+}
+
+/*
+.xyxf0pu.xyx8ycp.x10l6tqk.x1vjfegm {
+	display: none;
+	z-index: -1;
+}
+*/
+/* ENDE */
+}
+
+@-moz-document regexp("^https:\\/\\/www\\.instagram\\.com\\/.*\\/?$"), regexp("^https:\\/\\/www\\.instagram\\.com\\/p\\/[a-zA-Z0-9_-]+\\/?(\\?img_index=\\d+)?$") {
+.x1gslohp {
+	margin-top: 4px;
+}
+}
+
+@-moz-document domain("instagram.com") {
+/* davor */
+
+/* Target the pop-up window 
+    div[role = "dialog"] {
+    max-height: 90% !important;
+    /* Increase height 
+    max-width: 90% !important;
+    /* Increase width 
+    height: 90% !important;
+    /* Set a larger height 
+    width: 90% !important;
+    /* Set a larger width 
+    overflow: auto !important;
+    /* Enable scrolling if content overflows  }
+
+   /* Optionally, adjust internal elements if needed 
+   div[role = "dialog"] .xjbqb8w {
+   max-height: 100% !important;
+    }
+
+  /* Versteckt Stories und Reels 
+  div[role = "presentation"] > div[aria-label = "Stories"],
+  div[role = "presentation"] > div[aria-label = "Reels"],
+  div.xmnaoh6,
+  div.x11fxgd9,
+  section.xc3tme8.xcrlgei.x1682tcd.xtyw845,
+  div.html-div.xdj266r.x14z9mp.xat24cr.x1lziwak.xexx8yu.xyri2b.x18d9i69.x1c1uobl.x78zum5.x124el2t.x1q0q8m5.x1co6499.x17zd0t2.xl56j7k > div:nth-child(2) {
+  display: none !important; }
+
+ /* Versteckt Kommentare 
+ ul[role = "list"] {
+ display: none !important; }
+
+._ar45 {
+font-size: 12.8px; }
+
+/* Explorer Reels 
+.xqtp20y {
+height: 0px;
+display: none; }
+*/
+
+}
+
+@-moz-document domain("instag22ra2m.com") {
+
+/* Target the pop-up window */
+div[role = "dialog"] {
+max-height: 90% !important;
+/* Increase height */
+max-width: 90% !important;
+/* Increase width */
+height: 90% !important;
+/* Set a larger height */
+width: 90% !important;
+/* Set a larger width */
+/* overflow: auto !important; */
+overflow: visible !important;
+/* Enable scrolling if content overflows   
+margin-top: -100px !important;*/
+}
+
+/* Optionally, adjust internal elements if needed */
+div[role = "dialog"] .xjbqb8w {
+max-height: 100% !important; }
+
+/* Versteckt Stories und Reels */
+div[role = "presentation"] > div[aria-label = "Stories"],
+div[role = "presentation"] > div[aria-label = "Reels"],
+div[role = "menu"] > div,
+div.xmnaoh6,
+div.x11fxgd9,
+div.xqtp20y {
+display: none; }
+
+/* Versteckt Kommentare */
+ul[role = "list"] {
+display: none !important; }
+
+._ar45 {
+font-size: 12.8px; }
+
+/* Oben Profile Avatarbox auf gleiche breite wie Posts & Suggested for you */
+.xqui205,
+.x7ep2pv {
+margin-top: 24px;
+max-width: none;
+width: 1421.19px !important;
+/* 209% /*
+ /* margin-left: -371px; */ }
+
+/* Suggested for you Profilbilder Vergrößert
+.xso031l {
+width: 160px;
+height: 248px; }
+*/
+.x14vqqas {
+margin-top: 0px; }
+
+div.x6s0dn4.x78zum5.xdt5ytf.xl56j7k.xz9dl7a.xpdmqnj.xwib8y2.x1g0dm76 {
+padding-top: 5px;
+margin-bottom: 7px; }
+
+div.html-div.x14z9mp.x1lziwak.xexx8yu.xyri2b.x18d9i69.x1c1uobl.x9f619.xjbqb8w.x78zum5.x15mokao.x1ga7v0g.x16uus16.xbiv7yw.x14vqqas.x12nagc.x1uhb9sk.x1plvlek.xryxfnj.x1c4vz4f.x2lah0s.xdt5ytf.xqjyukv.x1qjc9v5.x1oa3qoh.x1nhvcw1 > a {
+height: 120px !important;
+width: 120px !important; }
+
+div.x1i10hfl.x1qjc9v5.xjbqb8w.xjqpnuy.xc5r6h4.xqeqjp1.x1phubyo.x13fuv20.x18b5jzi.x1q0q8m5.x1t7ytsu.x972fbf.x10w94by.x1qhh985.x14e42zd.x9f619.x1ypdohk.xdl72j9.x2lah0s.x3ct3a4.xdj266r.x14z9mp.xat24cr.x1lziwak.x2lwn1j.xeuugli.xexx8yu.xyri2b.x18d9i69.x1c1uobl.x1n2onr6.x16tdsg8.x1hl2dhg.xggy1nq.x1ja2u2z.x1t137rt.x1q0g3np.x87ps6o.x1lku1pv.x1a2a7pz.x1qnrgzn.x1cek8b2.xb10e19.x19rwo8q.x1lliihq.x193iq5w.xh8yej3,
+div.x78zum5.x1q0g3np.x1c4vz4f.x2lah0s.x6s0dn4.x1n2wch9.x1hmvnq2.xf7dkkf.xv54qhq.x1ixjvfu.x1q0q8m5.xso031l {
+display: none; }
+
+.x4giqqa,
+.x1yw9sn2,
+.x1evh3fb,
+.x15fl9t6,
+.x1phlbz0 {
+border-end-start-radius: 0px;
+border-start-end-radius: 0px;
+border-end-end-radius: 0px;
+border-start-start-radius: 0px;
+height: 999px !important;
+max-height: none !important;  }
+}

@@ -10,6 +10,7 @@ Userscript für **https://www.instagram.com/*** – privat genutzt, wird gelegen
 | `reel-skip.js` | Reels werden in der Post-Sequenz automatisch übersprungen (max. 15 Skips, Timer-Überwachung gegen Endlosschleifen). |
 | `like-next.js` | 1-Linksklick auf ein Bild in einem Post: Like + automatisch weiterblättern. Videos/Reels werden NICHT angetastet. |
 | `original-res.js` | Entfernt `srcset`/`sizes` von Instagram-CDN-Bildern → immer Original-Auflösung. |
+| `media-fill.js` | Post-Bilder so groß wie möglich: nutzt die volle Breite des Layouts und die verfügbare Viewport-Höhe (Seitenverhältnis + Originalauflösung als Grenze) → keine schwarzen Balken neben dem Bild. |
 | `reel-blocker.js` | Entfernt Reels aus der Profil-Grid-Antwort auf der **Datenschicht**, bevor React sie rendert (Page-World-`fetch`-Patch): Reels verschwinden komplett und die Fotos füllen lückenlos 5 Spalten – ohne einen einzigen DOM-Eingriff und damit ohne React-`removeChild`-Crash. Nur Profil-Grid; Home-/Tagged-/Explore-Feeds bleiben unberührt. |
 | `memory-saver.js` | Pausiert Videos, blendet Stories-/Reels-Strips aus und blendet alte Feed-Artikel aus (ab 70 → max. 50) – alles React-sicher (ausblenden statt entfernen). (Ehemaliger DOM-5-Spalten-Zwang ist seit v2.1 weg – das übernimmt `reel-blocker.js`.) |
 | `rightclick-save.js` | Blendet Werbe-/Overlay-Klassen aus (CSS) und verhindert das Standard-Kontextmenü → Rechtsklick-Speichern funktioniert. |
