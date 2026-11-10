@@ -2,8 +2,8 @@
 // @name         Bunkr Ultimate (Sort + FastView + Gallery)
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      2
-// @description  2.0: Album-Daten kommen aus der Advanced-Ansicht (?advanced=1) — alle Dateien in einem einzigen Request statt sieben Seiten plus Proben; die v1-Pagination bleibt als Fallback. 1.2.1: FastView-Race und Thumbnail-Quelle gefixt, Cache-Treffer werden gegen die angefragte Datei geprüft. 1.2: Sign-Cache über den Datei-Slug (greift jetzt über Album-Besuche hinweg). 1.1: Guard auf /a/, DB-Handle gecacht, SI-Einheiten, Gallery-Polling begrenzt, doppelte Download-Probe entfernt. All-in-One: High-Performance Sort, Filter, IndexedDB Cache, FastView, Gallery Carousel (Warm-up Toggle, Retry, HD-Status, Bildgröße), Link-Redirects & Cleanup. 4.6.2: Dedupe-Fix — keine vervielfachten Grid-Einträge und keine IndexedDB-Flut mehr, wenn Bunkr ?page=N außerhalb des Bereichs identisch ausliefert; Seiten-Probe stoppt bei der ersten Seite ohne neue Items.
+// @version      2.1
+// @description  2.1: Album-Daten kommen aus der Advanced-Ansicht (?advanced=1) — alle Dateien in einem einzigen Request statt sieben Seiten plus Proben; die v1-Pagination bleibt als Fallback. 1.2.1: FastView-Race und Thumbnail-Quelle gefixt, Cache-Treffer werden gegen die angefragte Datei geprüft. 1.2: Sign-Cache über den Datei-Slug (greift jetzt über Album-Besuche hinweg). 1.1: Guard auf /a/, DB-Handle gecacht, SI-Einheiten, Gallery-Polling begrenzt, doppelte Download-Probe entfernt. All-in-One: High-Performance Sort, Filter, IndexedDB Cache, FastView, Gallery Carousel (Warm-up Toggle, Retry, HD-Status, Bildgröße), Link-Redirects & Cleanup. 4.6.2: Dedupe-Fix — keine vervielfachten Grid-Einträge und keine IndexedDB-Flut mehr, wenn Bunkr ?page=N außerhalb des Bereichs identisch ausliefert; Seiten-Probe stoppt bei der ersten Seite ohne neue Items.
 // @include      https://bunkr.*/*
 // @icon         https://i.imgur.com/CaXIHsn.png
 // @grant        GM_xmlhttpRequest
@@ -191,20 +191,27 @@
 	const isValidHttpUrl = (u) => typeof u === 'string' && /^https?:\/\//i.test(u);
 	const getPreviewUrl = (item) => { const t = item?.thumbUrl; return isValidHttpUrl(t) ? t : null; };
 
-	// FIX #2: Unit-System einmal cachen statt bei jedem formatBytes()-Call neu aus localStorage lesen
-	let currentUnitSystem = localStorage.getItem('bunkr_unit_system') || 'IEC';
-
+	// FIX 2.0.1: Größenanzeige einheitlich IEC (Basis 1024), aber mit den geläufigen
+	// Dezimal-Labels KB/MB/GB statt KiB/MiB/GiB und immer zwei Nachkommastellen
+	// (2.75 MB statt 2.7 MiB). Der frühere SI-Umschalter ist entfallen: er zeigte
+	// dieselben Labels mit Basis 1000 und hätte die Zahlen still verfälscht.
 	function formatBytes(bytes) {
 		if (!bytes || bytes === 0) return '0 B';
-		// FIX 1.1: SI-Zweig fehlte — bei gespeichertem 'SI' kam vorher `undefined` zurück.
-		const si = currentUnitSystem === 'SI';
-		const base = si ? 1000 : 1024;
-		const units = si ? ['B', 'kB', 'MB', 'GB', 'TB'] : ['B', 'KB', 'MB', 'GB', 'TB'];
+		const base = 1024;
+		const units = ['B', 'KB', 'MB', 'GB', 'TB'];
 		let value = bytes;
 		let i = 0;
 		while (value >= base && i < units.length - 1) { value /= base; i++; }
 		return (i === 0 ? value.toFixed(0) : value.toFixed(2)) + ' ' + units[i];
 	}
+
+	// 	function formatBytes(bytes) {
+	// 	if (!bytes || bytes <= 0) return '';
+	// 		if (bytes >= 1024 * 1024 * 1024) return ` ${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+	// 		if (bytes >= 1024 * 1024) return ` ${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+	// 		if (bytes >= 1024)        return ` ${(bytes / 1024).toFixed(2)} KB`;
+	// 		return ` ${bytes} B`;
+	// }
 
 	const signTokenCache = new Map();
 	const MAX_SIGN_CACHE_SIZE = 200; // FIX #2: LRU-Limit gegen unbegrenztes Wachstum
@@ -495,9 +502,11 @@
 		const text = String(sizeText).replace(',', '.').trim();
 		const num = parseFloat(text);
 		if (isNaN(num)) return 0;
-		if (/GB/i.test(text)) return num * 1024 * 1024 * 1024;
-		if (/MB/i.test(text)) return num * 1024 * 1024;
-		if (/KB/i.test(text)) return num * 1024;
+		// FIX 2.0.1: auch IEC-Schreibweisen (KiB/MiB/GiB) erkennen — vorher landete
+		// "2.7 MiB" als 2.7 Bytes im Item und verfälschte Sortierung und Filter.
+		if (/G(i)?B/i.test(text)) return num * 1024 * 1024 * 1024;
+		if (/M(i)?B/i.test(text)) return num * 1024 * 1024;
+		if (/K(i)?B/i.test(text)) return num * 1024;
 		return num;
 	}
 	function parseDate(dateText) {
@@ -540,9 +549,14 @@
 				if (!imgEl.hasAttribute('fetchpriority')) imgEl.setAttribute('fetchpriority', 'low');
 			}
 
+			// FIX 2.0.1: Die Grid-Größe kommt immer aus formatBytes — Bunkrs eigener Text
+			// (unbekannte Schreibweise/Genauigkeit) wird also nicht einfach durchgereicht.
+			const size = sizeEl ? parseSize(sizeEl.textContent) : 0;
+			if (sizeEl && size > 0) sizeEl.textContent = formatBytes(size);
+
 			result.push({
 				html: item.outerHTML,
-				size: sizeEl ? parseSize(sizeEl.textContent) : 0,
+				size,
 				date: dateEl ? parseDate(dateEl.textContent) : new Date(0),
 				name: nameEl ? nameEl.textContent.trim() : '',
 				sortName: nameEl ? nameEl.textContent.toLowerCase() : '',
@@ -1687,10 +1701,6 @@
                             <input type="number" id="preload-count-input" min="0" max="10" value="${carouselState.preloadCount}">
                             <span id="carousel-preload-dot" class="preload-indicator">●</span>
                         </div>
-                        <div class="carousel-preload-setting" style="display: none;">
-                            <label>Format:</label>
-                            <button id="carousel-unit-toggle" class="carousel-toggle">${currentUnitSystem}</button>
-                        </div>
                     </div>
                 </div>
                 <div class="carousel-progress-bar"></div>
@@ -1725,13 +1735,6 @@
 			localStorage.setItem('bunkr_preload_count', val);
 			if (carouselState.isOpen) preloadImagesAround(carouselState.currentIndex);
 		});
-		document.getElementById('carousel-unit-toggle').addEventListener('click', (e) => {
-			currentUnitSystem = currentUnitSystem === 'IEC' ? 'SI' : 'IEC';
-			localStorage.setItem('bunkr_unit_system', currentUnitSystem);
-			e.target.textContent = currentUnitSystem;
-			updateCarouselMeta(carouselState.currentIndex);
-		});
-
 		setupCompleteNavigation();
 		setupSmartClickNavigation();
 		return wrapper;
