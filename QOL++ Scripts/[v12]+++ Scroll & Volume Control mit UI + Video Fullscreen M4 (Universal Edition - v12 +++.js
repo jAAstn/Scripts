@@ -22,20 +22,6 @@
 	dbg('aktiv:', location.hostname, window.self === window.top ? '(Top-Frame)' : '(iframe)');
 
 	// =================================================================================
-	// FIX für eporner.com - Rechtsklick-Scroll der Extension "Überall scrollen" über Videos
-	// Ursache: Der generische Rechtsklick-Blocker (weiter unten) ruft bei 'pointerdown'
-	// preventDefault() auf. Dadurch feuert der Browser KEIN 'mousedown' mehr, und die
-	// Extension (die nur auf mousedown hört) kann nie starten. -> Nur über <video> kaputt.
-	// Lösung: Unser Listener läuft VOR dem Blocker und stoppt für die rechte Taste nur
-	// die Weitergabe von 'pointerdown' - ohne preventDefault. Das Kontextmenü bleibt
-	// weiterhin über den 'contextmenu'-Teil des Blockers unterdrückt.
-	// =================================================================================
-	if (/(^|\.)eporner\.com$/i.test(location.hostname)) {
-		window.addEventListener('pointerdown', function (e) {
-			if (e.button === 2) e.stopImmediatePropagation();
-		}, { capture: true, passive: true });
-	}
-	// =================================================================================
 	// FIX für rule34video.com - Verhindert nach verlassen des fullscreens das scrollIntoView
 	// =================================================================================
 	if (/(^|\.)rule34video\.com$/i.test(location.hostname)) {
@@ -792,31 +778,38 @@
 	document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
 
 	// =================================================================================
-	// FIX: Rechtsklick-Blocker für Player-Bereiche – auch OHNE Fullscreen und in iframes
-	// - Fullscreen: alles innerhalb des Fullscreen-Elements wird blockiert
-	// - Ohne Fullscreen: nur Klicks direkt auf video / echte Player-Container
-	// - In Player-iframes (DoodStream, LuluStream): das ganze Dokument ist Player
-	// Listener auf window + capture, damit er VOR JW Player/video.js greift.
+	// FIX (Ursache): Blocker fängt nur noch 'contextmenu' ab
+	// preventDefault() auf 'pointerdown' setzt das PREVENT MOUSE EVENT Flag der
+	// Pointer-Events-Spec: mousedown/mouseup werden für diesen Klick nicht mehr
+	// gefeuert. Jedes Tool, das auf mousedown hört, ist damit blind.
+	// Für das Kontextmenü genügt 'contextmenu' - nur dort gibt es eine
+	// Default-Aktion, die wir unterdrücken wollen.
 	// =================================================================================
-	['mousedown', 'pointerdown', 'contextmenu'].forEach(type => {
-		window.addEventListener(type, function (e) {
-			if (e.button !== 2) return;
-			const t = e.target;
-			if (!(t instanceof Element)) return;
+	function isPlayerRightClickTarget(t) {
+		if (!(t instanceof Element)) return false;
+		const fsEl = getActiveFsEl();
+		const inFullscreen = !!(fsEl && (fsEl === document.documentElement || fsEl.contains(t)));
+		const strongHit = !!t.closest?.('video, ' + STRONG_PLAYER_CONTAINER_SELECTOR);
+		const inPlayerFrame = window.self !== window.top && !!document.querySelector('video');
+		return inFullscreen || strongHit || inPlayerFrame;
+	}
 
-			const fsEl = getActiveFsEl();
-			const inFullscreen = !!(fsEl && (fsEl === document.documentElement || fsEl.contains(t)));
-			const strongHit = t.closest?.('video, ' + STRONG_PLAYER_CONTAINER_SELECTOR);
-			const inPlayerFrame = window.self !== window.top && !!document.querySelector('video');
+	window.addEventListener('contextmenu', function (e) {
+		if (e.button !== 2) return;
+		if (!isPlayerRightClickTarget(e.target)) return;
+		e.preventDefault();            // natives Menü unterdrücken
+		e.stopImmediatePropagation();  // eigene Menüs der Player gar nicht erst öffnen
+		if (!matchesSite('pornone.com')) setTimeout(() => sweepPlayerContextMenus(document.body), 0);
+	}, { capture: true, passive: false });
 
-			if (inFullscreen || strongHit || inPlayerFrame) {
-				e.preventDefault();
-				e.stopImmediatePropagation();
-				// Falls doch schon ein Menü offen ist: sofort wegräumen
-				if (!matchesSite('pornone.com')) setTimeout(() => sweepPlayerContextMenus(document.body), 0);
-			}
-		}, { capture: true, passive: false });
-	});
+	// Player, die ihr Menü schon bei 'pointerdown' aufziehen, werden nicht mehr am
+	// Event gehindert (das traf fremde Listener), sondern direkt danach aufgeräumt.
+	// Rein passiv: kein preventDefault, kein stopPropagation.
+	window.addEventListener('pointerdown', function (e) {
+		if (e.button !== 2) return;
+		if (!isPlayerRightClickTarget(e.target)) return;
+		if (!matchesSite('pornone.com')) setTimeout(() => sweepPlayerContextMenus(document.body), 0);
+	}, { capture: true, passive: true });
 
 	// =================================================================================
 	// MOUSE WHEEL CONTROL (Volume & Seek)
