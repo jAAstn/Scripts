@@ -17,10 +17,24 @@
 (function () {
 	'use strict';
 	// DEBUG: Zeigt pro Frame, ob das Skript überhaupt läuft (wichtig für iframes wie luluvdo.com)
-	const DEBUG = true; // auf false setzen, wenn alles funktioniert
+	const DEBUG = false; // auf false setzen, wenn alles funktioniert
 	const dbg = (...a) => { if (DEBUG) console.log('[Scroll.js]', ...a); };
 	dbg('aktiv:', location.hostname, window.self === window.top ? '(Top-Frame)' : '(iframe)');
 
+	// =================================================================================
+	// FIX für eporner.com - Rechtsklick-Scroll der Extension "Überall scrollen" über Videos
+	// Ursache: Der generische Rechtsklick-Blocker (weiter unten) ruft bei 'pointerdown'
+	// preventDefault() auf. Dadurch feuert der Browser KEIN 'mousedown' mehr, und die
+	// Extension (die nur auf mousedown hört) kann nie starten. -> Nur über <video> kaputt.
+	// Lösung: Unser Listener läuft VOR dem Blocker und stoppt für die rechte Taste nur
+	// die Weitergabe von 'pointerdown' - ohne preventDefault. Das Kontextmenü bleibt
+	// weiterhin über den 'contextmenu'-Teil des Blockers unterdrückt.
+	// =================================================================================
+	if (/(^|\.)eporner\.com$/i.test(location.hostname)) {
+		window.addEventListener('pointerdown', function (e) {
+			if (e.button === 2) e.stopImmediatePropagation();
+		}, { capture: true, passive: true });
+	}
 	// =================================================================================
 	// FIX für rule34video.com - Verhindert nach verlassen des fullscreens das scrollIntoView
 	// =================================================================================
