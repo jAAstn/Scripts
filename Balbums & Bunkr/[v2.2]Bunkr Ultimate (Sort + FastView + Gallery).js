@@ -2,8 +2,8 @@
 // @name         Bunkr Ultimate (Sort + FastView + Gallery)
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      2.1
-// @description  2.1: Album-Daten kommen aus der Advanced-Ansicht (?advanced=1) — alle Dateien in einem einzigen Request statt sieben Seiten plus Proben; die v1-Pagination bleibt als Fallback. 1.2.1: FastView-Race und Thumbnail-Quelle gefixt, Cache-Treffer werden gegen die angefragte Datei geprüft. 1.2: Sign-Cache über den Datei-Slug (greift jetzt über Album-Besuche hinweg). 1.1: Guard auf /a/, DB-Handle gecacht, SI-Einheiten, Gallery-Polling begrenzt, doppelte Download-Probe entfernt. All-in-One: High-Performance Sort, Filter, IndexedDB Cache, FastView, Gallery Carousel (Warm-up Toggle, Retry, HD-Status, Bildgröße), Link-Redirects & Cleanup. 4.6.2: Dedupe-Fix — keine vervielfachten Grid-Einträge und keine IndexedDB-Flut mehr, wenn Bunkr ?page=N außerhalb des Bereichs identisch ausliefert; Seiten-Probe stoppt bei der ersten Seite ohne neue Items.
+// @version      2.2
+// @description  2.2: MOV-Player-Fix — Bunkrs <source type="video/quicktime"> wird als video/mp4 angemeldet, damit .mov-Videos im Player laufen. 2.1: Album-Daten kommen aus der Advanced-Ansicht (?advanced=1) — alle Dateien in einem einzigen Request statt sieben Seiten plus Proben; die v1-Pagination bleibt als Fallback. 1.2.1: FastView-Race und Thumbnail-Quelle gefixt, Cache-Treffer werden gegen die angefragte Datei geprüft. 1.2: Sign-Cache über den Datei-Slug (greift jetzt über Album-Besuche hinweg). 1.1: Guard auf /a/, DB-Handle gecacht, SI-Einheiten, Gallery-Polling begrenzt, doppelte Download-Probe entfernt. All-in-One: High-Performance Sort, Filter, IndexedDB Cache, FastView, Gallery Carousel (Warm-up Toggle, Retry, HD-Status, Bildgröße), Link-Redirects & Cleanup. 4.6.2: Dedupe-Fix — keine vervielfachten Grid-Einträge und keine IndexedDB-Flut mehr, wenn Bunkr ?page=N außerhalb des Bereichs identisch ausliefert; Seiten-Probe stoppt bei der ersten Seite ohne neue Items.
 // @include      https://bunkr.*/*
 // @icon         https://i.imgur.com/CaXIHsn.png
 // @grant        GM_xmlhttpRequest
@@ -1741,6 +1741,70 @@
 	}
 
 	// ==========================================
+	// 6d. MOV-PLAYER-FIX (Bunkrs eigener Player, /f/-Seiten)
+	// ==========================================
+	// Bunkr setzt bei .mov-Dateien <source type="video/quicktime">. Chrome lehnt den
+	// Typ ab, obwohl der Inhalt normales H.264/AAC ist → das Video bleibt schwarz.
+	// Wir melden die Quelle als video/mp4 an und laden neu, wenn der Player sie
+	// vorher schon verworfen hat. Der Player entsteht erst nach einem Signatur-Request,
+	// deshalb bleibt ein Observer auf neuen Quellen.
+	const MOV_EXT_RE = /\.(mov|qt)([?#]|$)/i;
+
+	function isMovSource(source) {
+		const type = (source.getAttribute('type') || '').toLowerCase();
+		return type === 'video/quicktime' || MOV_EXT_RE.test(source.getAttribute('src') || '');
+	}
+
+	function fixMovVideo(video) {
+		if (!video || video.dataset.movFixDone === '1') return;
+
+		const sources = Array.from(video.querySelectorAll('source')).filter(isMovSource);
+		if (sources.length === 0) return;
+
+		video.dataset.movFixDone = '1';
+		for (const source of sources) source.type = 'video/mp4';
+
+		// Wurde die Quelle vorher schon verworfen (z. B. Klick direkt nach dem Laden),
+		// muss der Player neu laden, damit die korrigierte Quelle greift.
+		if (video.error || video.networkState === HTMLMediaElement.NETWORK_NO_SOURCE) {
+			video.load();
+			const p = video.play();
+			if (p && typeof p.catch === 'function') p.catch(() => {});
+		}
+
+		console.info('[Bunkr MOV Fix] .mov-Quelle als video/mp4 angemeldet.');
+	}
+
+	function scanMovVideos(root) {
+		if (!root || root.nodeType !== 1) return;
+		if (root.tagName === 'VIDEO') fixMovVideo(root);
+		if (root.querySelectorAll) root.querySelectorAll('video').forEach(fixMovVideo);
+	}
+
+	function installMovPlayerFix() {
+		if (!/^\/f\//.test(location.pathname)) return;
+		scanMovVideos(document.body);
+
+		new MutationObserver((mutations) => {
+			for (const mutation of mutations) {
+				for (const node of mutation.addedNodes) {
+					if (node.nodeType === 1) scanMovVideos(node);
+				}
+				// Seite (oder ein anderes Script) setzt die Quelle nachträglich.
+				if (mutation.type === 'attributes' && mutation.target.tagName === 'SOURCE') {
+					const video = mutation.target.closest('video');
+					if (video && video.dataset.movFixDone !== '1') fixMovVideo(video);
+				}
+			}
+		}).observe(document.documentElement, {
+			childList: true,
+			subtree: true,
+			attributes: true,
+			attributeFilter: ['type', 'src'],
+		});
+	}
+
+	// ==========================================
 	// 7. INITIALISIERUNG ALLER MODULE
 	// ==========================================
 	window.addEventListener("load", () => {
@@ -2178,5 +2242,9 @@
 			checkGallery();
 		}
 	});
+
+	// 6d: läuft direkt (document-end), nicht erst nach window.load — der Player
+	// kann früher aufgebaut werden.
+	installMovPlayerFix();
 
 })();
