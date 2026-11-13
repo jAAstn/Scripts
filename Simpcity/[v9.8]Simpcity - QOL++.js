@@ -20,8 +20,8 @@
 	// ========== KONFIGURATION ==========
 	const CONFIG = {
 		minImageHeight: 1000,
-		blockedDomains: ['cdn.turbo.cr', 'turbovid.cr', 'turbo.cr', 'redgifs.com', 'youtube.com', 'cyberdrop.cr'],
-		// blockedDomains: ['redgifs.com'],
+		blockedDomains: ['cdn.turbo.cr', 'turbovid.cr', 'turbo.cr', 'iwantclips.com', 'redgifs.com', 'youtube.com', 'cyberdrop.cr'],
+		// blockedDomains: ['cdn.turbo.cr', 'turbovid.cr', 'turbo.cr', 'redgifs.com', 'youtube.com', 'cyberdrop.cr', 'iwantclips.com'],
 		domainPatterns: [
 			/:\/\/(?:[^\/]*\.)?bunkr\./i,
 			/:\/\/(?:[^\/]*\.)?gofile\.io\//i,
