@@ -2,8 +2,8 @@
 // @name         Simpcity - QOL++
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      9.8
-// @description  FastView mit Carousel-Navigation, Downloads, Link-Umbruch, Header-Collapse. Goonbox-API nur on-demand beim Klick (kein Seitenladen-Overhead).
+// @version      9.9
+// @description  FastView mit Carousel-Navigation, Downloads, Link-Umbruch, Header-Collapse, leere Posts (ohne Bild/Link) ausblenden. Goonbox-API nur on-demand beim Klick (kein Seitenladen-Overhead).
 // @match        https://simpcity.cr/*
 // @connect      *
 // @connect      goonbox.cr
@@ -54,7 +54,9 @@
 		removeBrBetweenImages: true,
 		// Nur relevant bei ch142: false. Quell-Host als "@@host@@" vor den Dateinamen setzen, damit die
 		// Ordner-Extension (Intelligenter Download Manager >= 2.6) den Host bei Blob-Downloads erkennt.
-		hostMarker: false
+		hostMarker: false,
+		// true = Posts ohne Bild, ohne Link (und ohne Video/Embed/Anhang) komplett ausblenden.
+		removeEmptyPosts: true
 	};
 
 	// ========== GLOBALE STYLES ==========
@@ -797,6 +799,23 @@
 		});
 	};
 
+	// Entfernt komplette Posts ohne Mehrwert: kein Bild und kein Link (ebenso kein Video/Embed).
+	// Posts mit Inhalt bleiben unveraendert.
+	const MEDIA_SELECTOR = 'img, a[href], video, audio, picture, iframe, embed, object';
+	const removeEmptyPosts = (root = document) => {
+		if (!CONFIG.removeEmptyPosts) return;
+		const articles = root.matches?.('article.message--post')
+			? [root]
+			: Array.from(root.querySelectorAll?.('article.message--post') || []);
+		articles.forEach(article => {
+			const body = article.querySelector('.message-body') || article.querySelector('.bbWrapper');
+			if (!body) return;
+			if (body.querySelector(MEDIA_SELECTOR)) return;
+			console.log('[Simpcity] Leerer Post (kein Bild/Link) entfernt');
+			article.remove();
+		});
+	};
+
 	const processWrapper = (wrapper) => {
 		wrapper.querySelectorAll('a[href]').forEach(link => {
 			if (CONFIG.domainPatterns.some(p => p.test(link.href)) && (!link.nextSibling || link.nextSibling.nodeName !== 'BR')) {
@@ -855,6 +874,7 @@
 		document.querySelectorAll('div.bbWrapper').forEach(processWrapper);
 		cleanJsLbImage(document.body);
 		document.querySelectorAll('iframe, span[data-s9e-mediaembed="redgifs"]').forEach(checkAndRemoveElement);
+		removeEmptyPosts();
 		// KEINE processRedirectLink mehr!
 	};
 
@@ -867,6 +887,7 @@
 				w.setAttribute('data-processed', 'true');
 			});
 			document.querySelectorAll('iframe, span[data-s9e-mediaembed="redgifs"]').forEach(checkAndRemoveElement);
+			removeEmptyPosts();
 		}, 100);
 	};
 
