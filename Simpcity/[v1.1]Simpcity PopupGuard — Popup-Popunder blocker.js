@@ -1,17 +1,16 @@
 // ==UserScript==
 // @name         Simpcity PopupGuard — Popup/Popunder blocker
-// @namespace    SimpcityPopupGuard
-// @version      1.0.0
-// @license      GPLv2
+// @namespace    jAstn
+// @author       It's a Me, jAstn!
+// @version      1.1
 // @description  Locks window.open to an allowlist and removes ClickAdu popunder loaders, promo bars, ad slots and ad nav links site-wide.
 // @match        *://simpcity.cr/*
 // @match        *://*.simpcity.cr/*
 // @match        *://simpcity.su/*
 // @match        *://*.simpcity.su/*
+// @icon         https://i.imgur.com/dwQoMTK.png
 // @run-at       document-start
 // @grant        none
-// @downloadURL https://update.greasyfork.org/scripts/605203/Simpcity%20PopupGuard%20%E2%80%94%20PopupPopunder%20blocker.user.js
-// @updateURL https://update.greasyfork.org/scripts/605203/Simpcity%20PopupGuard%20%E2%80%94%20PopupPopunder%20blocker.meta.js
 // ==/UserScript==
 
 (() => {
@@ -64,6 +63,25 @@
 	const isBlocked = (u) => !!u && BLOCK_HOSTS.some((r) => r.test(hostOf(u)));
 	const isBlockedScript = (u) => isBlocked(u) || (!!u && SCRIPT_ONLY_BLOCK.some((r) => r.test(hostOf(u))));
 	const isAllowedOpen = (h) => h === location.hostname || OPEN_ALLOW.some((r) => r.test(h));
+
+	// ---------- empty embed containers ----------
+	// Every embed sits in a .generic2wide-iframe-div wrapper. When the inner
+	// iframe is blocked, the wrapper stays behind as an empty box. Remove it
+	// once it has nothing left to show (short delay: a legit embed may still
+	// be filled in right after the wrapper is inserted).
+	const WRAP_SELECTOR = '.generic2wide-iframe-div';
+	const wrapperHasContent = (w) =>
+	w.querySelector('iframe[src], img, video, audio, object, embed') !== null ||
+		  (w.textContent || '').trim() !== '';
+
+	let sweepTimer;
+	function sweepEmptyWrappers() {
+		sweepTimer = undefined;
+		for (const w of document.querySelectorAll(WRAP_SELECTOR)) {
+			if (!wrapperHasContent(w)) { note('empty embed wrapper', w.className || 'generic2wide-iframe-div'); w.remove(); }
+		}
+	}
+	const queueSweep = () => { if (!sweepTimer) sweepTimer = setTimeout(sweepEmptyWrappers, 150); };
 
 	// ---------- 1. window.open allowlist ----------
 	const nativeOpen = window.open;
@@ -119,7 +137,7 @@
 			if (this instanceof HTMLScriptElement && isBlockedScript(value)) {
 				this.type = 'javascript/blocked'; note('script[src]', value); return;
 			}
-			if (this instanceof HTMLIFrameElement && isBlocked(value)) { note('iframe[src]', value); return; }
+			if (this instanceof HTMLIFrameElement && isBlocked(value)) { note('iframe[src]', value); queueSweep(); return; }
 		}
 		return nativeSetAttr.call(this, name, value);
 	};
@@ -132,7 +150,7 @@
 	for (const m of ['appendChild', 'insertBefore', 'replaceChild']) {
 		const orig = Node.prototype[m];
 		Node.prototype[m] = function (node, ...rest) {
-			if (badNode(node)) { note('insert:' + m, node.getAttribute('src') || node.tagName); return node; }
+			if (badNode(node)) { note('insert:' + m, node.getAttribute('src') || node.tagName); queueSweep(); return node; }
 			return orig.call(this, node, ...rest);
 		};
 	}
@@ -183,7 +201,7 @@
 			return;
 		}
 		if (n.tagName === 'IFRAME' && isBlocked(n.getAttribute('src'))) {
-			note('iframe', n.getAttribute('src')); n.remove(); return;
+			note('iframe', n.getAttribute('src')); n.remove(); queueSweep(); return;
 		}
 		if (n.matches(AD_SELECTOR)) {
 			note('ad element', n.className || 'data-cl-spot'); n.remove(); return;
@@ -201,6 +219,7 @@
 		if (n.nodeType !== 1) return;
 		scrub(n);
 		if (n.isConnected && n.querySelectorAll) n.querySelectorAll(SCAN_SELECTOR).forEach(scrub);
+		if (n.matches?.(WRAP_SELECTOR) || n.querySelector?.(WRAP_SELECTOR)) queueSweep();
 	}
 
 	new MutationObserver((muts) => {
@@ -220,6 +239,7 @@
 
 	document.addEventListener('DOMContentLoaded', () => {
 		document.querySelectorAll(SCAN_SELECTOR).forEach(scrub);
+		sweepEmptyWrappers();
 		log(`ready — ${stats.blocked.length} item(s) blocked so far. Inspect window.__popupGuard for details.`);
 	});
 })();
