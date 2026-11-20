@@ -9,6 +9,8 @@ import { getFavoritesCount, fetchFavoritesPage, enrichPostMetadata, isAbortError
 import { createHeaderUI, displayScanStatus, applyCurrentFiltersAndRender, updateNewButtonState, refreshCacheInfo } from './ui.js';
 import { highlightFavs } from './highlight.js';
 
+const FAVORITES_PER_PAGE = 50;
+
 // ── Extraction ──────────────────────────────────────────────────────────────
 export function extractImagesAndTags(doc, loadedImgs, pageNumber = null) {
   const postScores = new Map();
@@ -173,22 +175,56 @@ export async function retryFailedPages() {
     setScanInProgress(false);
   }
 }
+// Notfall-Quelle für die Seitenzahl, wenn der Profil-Count nicht abrufbar ist
+// (Timeout, Cloudflare-Challenge): Die Favoriten-Seite nennt in ihrer eigenen
+// Pagination den pid der letzten Seite (`a[name="lastpage"]`). Der höchste pid
+// im Paginator bestimmt damit die Gesamtzahl der Seiten – auch ohne exakte
+// Favoriten-Anzahl. Ohne Paginator (einzelne Seite) bleibt genau eine Seite.
+function favoritePageCountFromDocument() {
+  let maxPid = 0;
+  document.querySelectorAll('a[onclick], a[href*="pid="]').forEach(anchor => {
+    const raw = `${anchor.getAttribute('onclick') || ''} ${anchor.getAttribute('href') || ''}`;
+    for (const match of raw.matchAll(/pid=(\d+)/g)) {
+      maxPid = Math.max(maxPid, Number(match[1]));
+    }
+  });
+  if (maxPid > 0) return Math.floor(maxPid / FAVORITES_PER_PAGE) + 1;
+  return document.querySelectorAll('.thumb img[src]').length > 0 ? 1 : null;
+}
+
 export async function scan() {
   if (state.scanInProgress) return;
-
-  if (state.needScan && !Number.isFinite(state.actualFavCount)) {
-    displayScanStatus('favorites count unavailable');
-    return;
-  }
 
   const controller = new AbortController();
   state.scanAbortController = controller;
   setScanInProgress(true);
   resetScanStatus();
-  state.results = [];
-  state.resultIds = new Set();
 
   try {
+    // Der Count wird hier erneut geholt (am 5s-Cache vorbei). Vorher hat ein
+    // einziger fehlgeschlagener Profil-Request den Scan für die ganze Sitzung
+    // blockiert: "favorites count unavailable", und jeder Klick auf Search lief
+    // sofort ins Leere, ohne einen zweiten Versuch.
+    if (state.needScan && !Number.isFinite(state.actualFavCount)) {
+      const count = await getFavoritesCount(state.userId, { force: true });
+      if (Number.isFinite(count)) {
+        state.actualFavCount = count;
+        state.favCountOnLastUpdate = count;
+      } else {
+        const pages = favoritePageCountFromDocument();
+        if (!pages) {
+          displayScanStatus('favorites count unavailable');
+          return;
+        }
+        // Entspricht der Rundung in pagedFetch: ceil(pages * 50 / 50) = pages.
+        state.actualFavCount = pages * FAVORITES_PER_PAGE;
+        displayScanStatus('scanning (count estimated)');
+      }
+    }
+
+    state.results = [];
+    state.resultIds = new Set();
+
     if (state.needScan) {
       if (state.fullScan) {
         state.allImages = [];
@@ -233,7 +269,7 @@ async function loadAllPages(signal) {
 // nur noch die Extraktion + Status-Logik. Liefert totalPages zurück.
 
 async function pagedFetch({ startPage = 0, maxPages = Infinity, statusSuffix = '', signal } = {}) {
-  const totalPages = Math.min(maxPages, Math.ceil((Number(state.actualFavCount) || 0) / 50));
+  const totalPages = Math.min(maxPages, Math.ceil((Number(state.actualFavCount) || 0) / FAVORITES_PER_PAGE));
   let loadedCount  = Math.max(0, startPage);
 
   const pages = [];
@@ -436,7 +472,7 @@ async function init() {
       state.actualFavCount = null;
       state.needScan = true;
       state.fullScan = true;
-      displayScanStatus('favorites count unavailable');
+      displayScanStatus('favorites count unavailable – click Search');
       return;
     }
     state.actualFavCount       = favoritesCount;

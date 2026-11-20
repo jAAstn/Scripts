@@ -2,7 +2,7 @@
 // @name         Rule34 Favorites Enhancer
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      4.32
+// @version      4.33
 // @description  Favoriten hervorheben, alle laden & sortieren (Score/Random) – direkt in der rule34-Galerie
 // @match        https://rule34.xxx/index.php?page=post&s=list*
 // @match        https://rule34.xxx/index.php?page=post&s=view&id=*
@@ -375,8 +375,8 @@
   }
 
   // src/config.js
-  var injectedUserId = true ? "5598646" : "";
-  var injectedApiKey = true ? "df635ee14f0702f7ec17ca9cc26c866cdcb1b7cec6a83797abb9b36a75324b1085aea48d4f6dafec920719e053dd856e9e0ad1bb667872146e06d97c36c53e0f" : "";
+  var injectedUserId = true ? "" : "";
+  var injectedApiKey = true ? "" : "";
   var API_CONFIG = Object.freeze({
     origin: "https://api.rule34.xxx",
     userId: injectedUserId.trim(),
@@ -684,15 +684,16 @@
   var favCountCache = { uid: null, value: null, at: 0 };
   var favCountInFlight = /* @__PURE__ */ new Map();
   function getFavoritesCount(uid, options = {}) {
+    const { force = false, ...requestOptions } = options;
     const key = String(uid);
     const now = Date.now();
-    if (favCountCache.uid === key && now - favCountCache.at < FAV_COUNT_TTL_MS) {
+    if (!force && favCountCache.uid === key && now - favCountCache.at < FAV_COUNT_TTL_MS) {
       return Promise.resolve(favCountCache.value);
     }
     if (!favCountInFlight.has(key)) {
       const requestPromise = request(
         `https://rule34.xxx/index.php?page=account&s=profile&id=${encodeURIComponent(key)}`,
-        { ...options, limiter: options.limiter ?? pageRequestLimiter, responseType: "text" }
+        { ...requestOptions, limiter: requestOptions.limiter ?? pageRequestLimiter, responseType: "text" }
       ).then((html) => {
         const doc = new DOMParser().parseFromString(html, "text/html");
         const favLink = Array.from(doc.querySelectorAll("a")).find((a) => a.href.includes("page=favorites&s=view"));
@@ -1346,6 +1347,7 @@
   }
 
   // src/scan.js
+  var FAVORITES_PER_PAGE = 50;
   function extractImagesAndTags(doc, loadedImgs, pageNumber = null) {
     const postScores = /* @__PURE__ */ new Map();
     if (loadedImgs) {
@@ -1478,19 +1480,41 @@
       setScanInProgress(false);
     }
   }
+  function favoritePageCountFromDocument() {
+    let maxPid = 0;
+    document.querySelectorAll('a[onclick], a[href*="pid="]').forEach((anchor) => {
+      const raw = `${anchor.getAttribute("onclick") || ""} ${anchor.getAttribute("href") || ""}`;
+      for (const match of raw.matchAll(/pid=(\d+)/g)) {
+        maxPid = Math.max(maxPid, Number(match[1]));
+      }
+    });
+    if (maxPid > 0) return Math.floor(maxPid / FAVORITES_PER_PAGE) + 1;
+    return document.querySelectorAll(".thumb img[src]").length > 0 ? 1 : null;
+  }
   async function scan() {
     if (state.scanInProgress) return;
-    if (state.needScan && !Number.isFinite(state.actualFavCount)) {
-      displayScanStatus("favorites count unavailable");
-      return;
-    }
     const controller = new AbortController();
     state.scanAbortController = controller;
     setScanInProgress(true);
     resetScanStatus();
-    state.results = [];
-    state.resultIds = /* @__PURE__ */ new Set();
     try {
+      if (state.needScan && !Number.isFinite(state.actualFavCount)) {
+        const count = await getFavoritesCount(state.userId, { force: true });
+        if (Number.isFinite(count)) {
+          state.actualFavCount = count;
+          state.favCountOnLastUpdate = count;
+        } else {
+          const pages = favoritePageCountFromDocument();
+          if (!pages) {
+            displayScanStatus("favorites count unavailable");
+            return;
+          }
+          state.actualFavCount = pages * FAVORITES_PER_PAGE;
+          displayScanStatus("scanning (count estimated)");
+        }
+      }
+      state.results = [];
+      state.resultIds = /* @__PURE__ */ new Set();
       if (state.needScan) {
         if (state.fullScan) {
           state.allImages = [];
@@ -1530,7 +1554,7 @@
     await finishScanAndDisplay(signal);
   }
   async function pagedFetch({ startPage = 0, maxPages = Infinity, statusSuffix = "", signal } = {}) {
-    const totalPages = Math.min(maxPages, Math.ceil((Number(state.actualFavCount) || 0) / 50));
+    const totalPages = Math.min(maxPages, Math.ceil((Number(state.actualFavCount) || 0) / FAVORITES_PER_PAGE));
     let loadedCount = Math.max(0, startPage);
     const pages = [];
     for (let page = Math.max(0, startPage); page < totalPages; page++) pages.push(page);
@@ -1694,7 +1718,7 @@
         state.actualFavCount = null;
         state.needScan = true;
         state.fullScan = true;
-        displayScanStatus("favorites count unavailable");
+        displayScanStatus("favorites count unavailable \u2013 click Search");
         return;
       }
       state.actualFavCount = favoritesCount;

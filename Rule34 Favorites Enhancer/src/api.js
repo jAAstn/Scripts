@@ -308,16 +308,19 @@ const FAV_COUNT_TTL_MS = 5_000;
 let favCountCache = { uid: null, value: null, at: 0 };
 const favCountInFlight = new Map();
 
+// `force` umgeht den 5s-Cache (auch den cacheten Fehlerwert), damit ein
+// fehlgeschlagener Count beim Klick auf Search erneut versucht wird.
 export function getFavoritesCount(uid, options = {}) {
+  const { force = false, ...requestOptions } = options;
   const key = String(uid);
   const now = Date.now();
-  if (favCountCache.uid === key && now - favCountCache.at < FAV_COUNT_TTL_MS) {
+  if (!force && favCountCache.uid === key && now - favCountCache.at < FAV_COUNT_TTL_MS) {
     return Promise.resolve(favCountCache.value);
   }
   if (!favCountInFlight.has(key)) {
     const requestPromise = request(
       `https://rule34.xxx/index.php?page=account&s=profile&id=${encodeURIComponent(key)}`,
-      { ...options, limiter: options.limiter ?? pageRequestLimiter, responseType: 'text' },
+      { ...requestOptions, limiter: requestOptions.limiter ?? pageRequestLimiter, responseType: 'text' },
     )
       .then(html => {
         const doc = new DOMParser().parseFromString(html, 'text/html');

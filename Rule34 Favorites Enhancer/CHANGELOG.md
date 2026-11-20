@@ -31,6 +31,32 @@
 
 ---
 
+## v4.33 – „favorites count unavailable“ blockiert den Scan nicht mehr
+
+**Problem:** Der Favoriten-Count wurde beim Seitenaufbau genau einmal geholt.
+Scheiterte dieser eine Request (Timeout, Cloudflare-Challenge, kurzer
+Netzwerkfehler), blieb `state.actualFavCount` leer und `scan()` stieg bei jedem
+Klick auf **Search** sofort wieder aus – Status dauerhaft „favorites count
+unavailable“, es passierte nichts mehr.
+
+- **Retry beim Klick:** Fehlt der Count, holt `scan()` ihn jetzt erneut – mit
+  `force: true` am 5s-Cache (auch am gecachten Fehlerwert) vorbei. Gelingt der
+  Request, läuft der Scan normal weiter.
+- **Notfall-Seitenzahl:** Schlägt auch der zweite Versuch fehl, wird die
+  Seitenzahl aus der Pagination der aktuellen Favoriten-Seite gelesen (höchster
+  `pid` im Paginator, `a[name="lastpage"]`). `actualFavCount` ist dann
+  `Seiten × 50` – für die Seitenplanung exakt (`ceil(count / 50)` = Seiten), nur
+  die Anzeige des Counts bleibt geschätzt. Der Scan ist damit auch dann möglich,
+  wenn rule34 den Profil-Request blockt.
+- **Status:** Beim Laden heißt es jetzt „favorites count unavailable – click
+  Search“, damit der Retry sichtbar ist; während eines geschätzten Scans steht
+  „scanning (count estimated)“.
+
+**Betroffen:** `api.js` (`getFavoritesCount` mit `force`), `scan.js`
+(`scan()`-Ablauf, Notfall-Seitenzahl), Build-Artefakt @version 4.33.
+
+---
+
 ## v4.32 – Export/Import mit Storage-Snapshot
 
 - **Export:** Die JSON-Datei enthält neben dem Favoriten-Cache jetzt ein
