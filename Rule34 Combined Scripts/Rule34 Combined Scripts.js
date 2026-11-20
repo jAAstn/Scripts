@@ -2,7 +2,7 @@
 // @name         Rule34 Combined Scripts
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      5.41
+// @version      5.42
 // @description  Combines multiple scripts for rule34 with performance improvements, UI Panel, API key support + integrated Tag Hider++ (live toggle, no reload).
 // @match        https://rule34.xxx/*
 // @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAAAAGVQALYondf////+67aQPAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC
@@ -1632,6 +1632,8 @@
       const notice = document.querySelector(".status-notice");
       if (!notice || !notice.innerText.includes("This post was deleted.")) return;
       const postId = getRoute().id;
+      const existingContainer = document.getElementById("fit-to-screen");
+      if (existingContainer && existingContainer.dataset.r34thRestored === postId) return;
       if (!postId) return;
       const apiKey = await GM.getValue(API_KEY_NAME, "");
       const userId = await GM.getValue(USER_ID_NAME, "");
@@ -1694,6 +1696,7 @@
       if (container) {
         container.innerHTML = "";
         container.appendChild(mediaElement);
+        container.dataset.r34thRestored = postId;
         notice.innerText += `
 [Userscript] Restored deleted media.`;
       }

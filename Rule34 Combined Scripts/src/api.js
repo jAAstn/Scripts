@@ -128,6 +128,14 @@ import { API_MODAL_CSS } from './css.js';
             if (!notice || !notice.innerText.includes("This post was deleted.")) return;
 
             const postId = getRoute().id;
+
+            // Idempotent: init.js ruft restoreDeletedPost() beim Start UND nach
+            // jedem Route-Scan erneut auf. Ohne Guard wurde das Medium jedes Mal
+            // neu eingesetzt und die "Restored"-Meldung mehrfach angehängt.
+            // Der Marker hängt am Container – nach einem echten Re-Render der
+            // Post-Ansicht ist er weg und die Restauration läuft korrekt erneut.
+            const existingContainer = document.getElementById('fit-to-screen');
+            if (existingContainer && existingContainer.dataset.r34thRestored === postId) return;
             if (!postId) return;
 
             const apiKey = await GM.getValue(API_KEY_NAME, '');
@@ -192,6 +200,7 @@ import { API_MODAL_CSS } from './css.js';
             if (container) {
                 container.innerHTML = '';
                 container.appendChild(mediaElement);
+                container.dataset.r34thRestored = postId;
                 notice.innerText += `\n[Userscript] Restored deleted media.`;
             }
         } catch (err) {
