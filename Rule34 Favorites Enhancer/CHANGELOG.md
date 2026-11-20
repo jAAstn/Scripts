@@ -31,6 +31,38 @@
 
 ---
 
+## v4.34 – Count-Ausfall blockiert den Cache nicht mehr (kein Voll-Scan pro Klick)
+
+**Problem (aus v4.33):** Fiel der Profil-Count-Request aus, stieg `init()` direkt
+aus – **bevor** der IndexedDB-Cache geladen wurde. Folgen: Status dauerhaft
+„favorites count unavailable“, `state.fullScan` blieb `true`, und jeder Klick auf
+**Search** scannte alle Seiten neu (bei 84769 Favoriten: 1696 Seiten). Ein manuell
+korrigiertes `prevFavCount` half nicht, weil `init()` die Vergleichslogik nie
+erreichte. Außerdem landete die gerundete Seitengrenze als Baseline im Storage
+(`prevFavCount: 84800` statt `84769`).
+
+- **`init()` rechnet mit der Seitenzahl weiter:** Schlägt der Count fehl, wird er
+  aus der Pagination der Favoriten-Seite abgeleitet (`favCountEstimated`). Erst
+  wenn auch die fehlt, bleibt es beim alten Abbruch. Cache-Laden,
+  Erste-ID-Vergleich und „scanned“/„scanned (new)“ laufen normal weiter – bei
+  unverändertem Bestand steht nach dem Laden wieder „scanned“, und Search rendert
+  den Cache statt 1696 Seiten zu laden.
+- **Keine falsche Baseline mehr:** `finishScanAndDisplay()` speichert bei
+  geschätztem Count `state.allImages.length` (die tatsächlich gecachte Menge)
+  statt `Seiten × 50`.
+- **Kein Fehlalarm durch Rundung:** `favCountOnLastUpdate` bleibt bei geschätztem
+  Count leer (sonst hätte der Tab-Wechsel-Check 84800 ≠ 84769 als „neu“ gewertet
+  und die Seite wiederholt neu geladen); der Zahlenvergleich in `init()` entfällt
+  dann zugunsten des Erste-ID-Vergleichs.
+- **`fullScan` wird nach einem abgeschlossenen Scan zurückgesetzt:** ein zweiter
+  Klick auf Search prüft inkrementell (max. 10 Seiten) statt erneut alle Seiten
+  zu laden. Ein Voll-Scan bleibt über „Cache neu scannen“ möglich.
+
+**Betroffen:** `core.js` (`state.favCountEstimated`), `scan.js` (`init()`,
+`scan()`, `finishScanAndDisplay()`), Build-Artefakt @version 4.34.
+
+---
+
 ## v4.33 – „favorites count unavailable“ blockiert den Scan nicht mehr
 
 **Problem:** Der Favoriten-Count wurde beim Seitenaufbau genau einmal geholt.

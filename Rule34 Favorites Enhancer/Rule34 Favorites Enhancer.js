@@ -2,7 +2,7 @@
 // @name         Rule34 Favorites Enhancer
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      4.33
+// @version      4.34
 // @description  Favoriten hervorheben, alle laden & sortieren (Score/Random) – direkt in der rule34-Galerie
 // @match        https://rule34.xxx/index.php?page=post&s=list*
 // @match        https://rule34.xxx/index.php?page=post&s=view&id=*
@@ -55,6 +55,9 @@
     needScan: false,
     fullScan: false,
     actualFavCount: void 0,
+    // true, wenn actualFavCount nur aus der Seitenzahl der Favoriten-Seite
+    // abgeleitet ist (Profil-Count nicht abrufbar) – dann nie als Baseline speichern.
+    favCountEstimated: false,
     prevFavCount: void 0,
     appendLoadedSave: false,
     prevUserId: void 0,
@@ -1503,6 +1506,7 @@
         if (Number.isFinite(count)) {
           state.actualFavCount = count;
           state.favCountOnLastUpdate = count;
+          state.favCountEstimated = false;
         } else {
           const pages = favoritePageCountFromDocument();
           if (!pages) {
@@ -1510,6 +1514,7 @@
             return;
           }
           state.actualFavCount = pages * FAVORITES_PER_PAGE;
+          state.favCountEstimated = true;
           displayScanStatus("scanning (count estimated)");
         }
       }
@@ -1619,7 +1624,8 @@
           state.newSinceLastScan = new Set(state.results.map((p) => String(p.id)).filter((id) => !oldIds.has(id)));
         }
         await saveAllImagesToIndexedDB();
-        localStorage.setItem("prevFavCount", JSON.stringify(state.actualFavCount));
+        const baselineCount = state.favCountEstimated ? state.allImages.length : state.actualFavCount;
+        localStorage.setItem("prevFavCount", JSON.stringify(baselineCount));
         localStorage.setItem("userId", JSON.stringify(state.userId));
         clearRemovalQueue();
         clearAdditionalQueue();
@@ -1630,6 +1636,7 @@
       displayScanStatus(`scan incomplete (${state.failedScanPages.size} page(s) failed)`);
     }
     updateRetryButtonVisibility();
+    state.fullScan = false;
     state.baseResults = [...state.results];
     updateNewButtonState();
     refreshCacheInfo();
@@ -1644,6 +1651,7 @@
     const favCount = await getFavoritesCount(state.userId);
     if (!Number.isFinite(favCount)) return false;
     state.actualFavCount = favCount;
+    state.favCountEstimated = false;
     if (!Number.isFinite(state.favCountOnLastUpdate)) {
       state.favCountOnLastUpdate = favCount;
       return false;
@@ -1713,16 +1721,22 @@
     }, true);
     document.addEventListener("visibilitychange", visibilityChangeHandler);
     try {
-      const favoritesCount = await getFavoritesCount(state.userId);
+      let favoritesCount = await getFavoritesCount(state.userId);
+      state.favCountEstimated = false;
       if (!Number.isFinite(favoritesCount) || favoritesCount < 0) {
-        state.actualFavCount = null;
-        state.needScan = true;
-        state.fullScan = true;
-        displayScanStatus("favorites count unavailable \u2013 click Search");
-        return;
+        const pages = favoritePageCountFromDocument();
+        if (!pages) {
+          state.actualFavCount = null;
+          state.needScan = true;
+          state.fullScan = true;
+          displayScanStatus("favorites count unavailable \u2013 click Search");
+          return;
+        }
+        favoritesCount = pages * FAVORITES_PER_PAGE;
+        state.favCountEstimated = true;
       }
       state.actualFavCount = favoritesCount;
-      state.favCountOnLastUpdate = favoritesCount;
+      if (!state.favCountEstimated) state.favCountOnLastUpdate = favoritesCount;
       const loadedImgs = await new Promise((resolve) => loadAllImagesFromIndexedDB(resolve));
       const removalSet2 = new Set(getRemovalQueue());
       state.loadedImages = loadedImgs.filter((img) => !removalSet2.has(img.id));
@@ -1744,7 +1758,8 @@
               displayScanStatus("need scan");
               return;
             }
-            if (loadedFirstId !== actualFirstId && !state.fromBack || favoritesCount !== state.prevFavCount) {
+            const countDiffers = !state.favCountEstimated && favoritesCount !== state.prevFavCount;
+            if (loadedFirstId !== actualFirstId && !state.fromBack || countDiffers) {
               displayScanStatus("scanned (new)");
               refreshCacheInfo();
             } else {

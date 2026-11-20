@@ -35,6 +35,9 @@ export const state = {
   needScan: false,
   fullScan: false,
   actualFavCount: undefined,
+  // true, wenn actualFavCount nur aus der Seitenzahl der Favoriten-Seite
+  // abgeleitet ist (Profil-Count nicht abrufbar) – dann nie als Baseline speichern.
+  favCountEstimated: false,
   prevFavCount: undefined,
   appendLoadedSave: false,
   prevUserId: undefined,

@@ -210,6 +210,7 @@ export async function scan() {
       if (Number.isFinite(count)) {
         state.actualFavCount = count;
         state.favCountOnLastUpdate = count;
+        state.favCountEstimated = false;
       } else {
         const pages = favoritePageCountFromDocument();
         if (!pages) {
@@ -218,6 +219,7 @@ export async function scan() {
         }
         // Entspricht der Rundung in pagedFetch: ceil(pages * 50 / 50) = pages.
         state.actualFavCount = pages * FAVORITES_PER_PAGE;
+        state.favCountEstimated = true;
         displayScanStatus('scanning (count estimated)');
       }
     }
@@ -345,7 +347,11 @@ async function finishScanAndDisplay(signal) {
         state.newSinceLastScan = new Set(state.results.map(p => String(p.id)).filter(id => !oldIds.has(id)));
       }
       await saveAllImagesToIndexedDB();
-      localStorage.setItem('prevFavCount', JSON.stringify(state.actualFavCount));
+      // Bei geschätztem Count nicht die gerundete Seitengrenze (84800) als
+      // Baseline speichern, sondern die tatsächlich gecachte Menge (84769) –
+      // sonst meldet der nächste Seitenaufbau fälschlich "scanned (new)".
+      const baselineCount = state.favCountEstimated ? state.allImages.length : state.actualFavCount;
+      localStorage.setItem('prevFavCount', JSON.stringify(baselineCount));
       localStorage.setItem('userId', JSON.stringify(state.userId));
       clearRemovalQueue();
       clearAdditionalQueue();
@@ -356,6 +362,9 @@ async function finishScanAndDisplay(signal) {
     displayScanStatus(`scan incomplete (${state.failedScanPages.size} page(s) failed)`);
   }
   updateRetryButtonVisibility();
+  // Ein abgeschlossener Scan ist die neue Baseline: der nächste Search-Klick
+  // prüft inkrementell (max. 10 Seiten) statt erneut alle Seiten zu laden.
+  state.fullScan = false;
   // Basisliste für die "Original"-Sortierung merken (Reihenfolge des Scans).
   state.baseResults = [...state.results];
   updateNewButtonState();
@@ -378,6 +387,8 @@ async function fastCheckForScanIsNeeded() {
   // veralteten Wert als prevFavCount zurück – der nächste Aufruf meldet
   // daraufhin fälschlich "scanned (new)".
   state.actualFavCount = favCount;
+  // Ein erfolgreicher Count ersetzt eine Schätzung aus init().
+  state.favCountEstimated = false;
   if (!Number.isFinite(state.favCountOnLastUpdate)) {
     // Keine belastbare Baseline (z. B. Count beim Laden nicht verfügbar):
     // übernehmen, aber keinen Reload auslösen.
@@ -467,16 +478,30 @@ async function init() {
   }, true);
   document.addEventListener('visibilitychange', visibilityChangeHandler);
   try {
-    const favoritesCount = await getFavoritesCount(state.userId);
+    // Der Count ist nur eine Abkürzung – die Favoriten-Seite kennt ihre
+    // Seitenzahl selbst (Pagination). Fällt der Profil-Request aus (Timeout,
+    // Cloudflare-Challenge), wird mit der Seitenzahl weitergerechnet. Vorher
+    // brach init() hier komplett ab: Der Cache wurde nie geladen, fullScan
+    // blieb true und jeder Search-Klick scannte alle Seiten neu.
+    let favoritesCount = await getFavoritesCount(state.userId);
+    state.favCountEstimated = false;
     if (!Number.isFinite(favoritesCount) || favoritesCount < 0) {
-      state.actualFavCount = null;
-      state.needScan = true;
-      state.fullScan = true;
-      displayScanStatus('favorites count unavailable – click Search');
-      return;
+      const pages = favoritePageCountFromDocument();
+      if (!pages) {
+        state.actualFavCount = null;
+        state.needScan = true;
+        state.fullScan = true;
+        displayScanStatus('favorites count unavailable – click Search');
+        return;
+      }
+      favoritesCount = pages * FAVORITES_PER_PAGE;
+      state.favCountEstimated = true;
     }
-    state.actualFavCount       = favoritesCount;
-    state.favCountOnLastUpdate = favoritesCount;
+    state.actualFavCount = favoritesCount;
+    // Bei geschätztem Count bleibt favCountOnLastUpdate leer: sonst würde der
+    // Tab-Wechsel-Check die Rundungsdifferenz (84800 ≠ 84769) als "neue
+    // Favoriten" werten und die Seite wiederholt neu laden.
+    if (!state.favCountEstimated) state.favCountOnLastUpdate = favoritesCount;
 
     // Wir warten sauber mit einem Promise, bis loadAllImages fertig geladen und migriert hat
     const loadedImgs = await new Promise(resolve => loadAllImagesFromIndexedDB(resolve));
@@ -507,7 +532,10 @@ async function init() {
             displayScanStatus('need scan');
             return;
           }
-          if ((loadedFirstId !== actualFirstId && !state.fromBack) || (favoritesCount !== state.prevFavCount)) {
+          // Bei geschätztem Count ist der Zahlenvergleich wertlos (Seitengrenze
+          // statt exakter Anzahl) – dann entscheidet nur die erste ID.
+          const countDiffers = !state.favCountEstimated && favoritesCount !== state.prevFavCount;
+          if ((loadedFirstId !== actualFirstId && !state.fromBack) || countDiffers) {
             displayScanStatus('scanned (new)');
             refreshCacheInfo();
           } else {

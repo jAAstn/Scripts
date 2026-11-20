@@ -1,2 +1,2 @@
 // Eine Quelle für die Versionsnummer (@version im Build)
-export const VERSION = '4.33';
+export const VERSION = '4.34';
