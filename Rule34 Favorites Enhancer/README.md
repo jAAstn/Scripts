@@ -3,7 +3,7 @@
 > Userscript für https://rule34.xxx – hebt gespeicherte Favoriten hervor, lädt alle
 > Favoriten eines Nutzers und sortiert sie direkt in der rule34-Galerie (Score/Random).
 
-**Stand: v4.31** – Quelltext in `src/`, Build-Artefakt `Rule34 Favorites Enhancer.js`.
+**Stand: v4.35** – Quelltext in `src/`, Build-Artefakt `Rule34 Favorites Enhancer.js`.
 Änderungen stehen mit Begründung im [CHANGELOG](CHANGELOG.md).
 
 ## ✨ Features
@@ -18,6 +18,14 @@
   (parallel, mit Retry/Backoff bei Rate-Limits) und speichert sie in einem
   IndexedDB-Cache. Schlägt eine Seite fehl, erscheint ein **„Retry“-Button**, der
   nur genau diese Seiten nachlädt (kein kompletter Neu-Scan).
+- **Resume** – ein Voll-Scan sichert seinen Teilfortschritt alle 25 Seiten unter
+  `scanPartial`; nach Cancel, Reload oder Absturz überspringt der nächste Scan
+  die bereits geladenen Seiten. Der Status zeigt „scan incomplete (N/M) – click
+  Search to resume“.
+- **Count aus der Pagination** – die Seitenzahl kommt aus der Favoriten-Seite
+  selbst (höchster `pid`), nicht aus einem zusätzlichen Profil-Request. Der
+  Profil-Count wird nur ohne Pagination gefragt; fällt er aus, läuft der Scan
+  trotzdem.
 - **Sortierung** – Original / Score (absteigend) / Random direkt über Header-Buttons.
 - **Diff-Modus** – „New (n)“-Button zeigt nur Favoriten, die beim letzten Scan neu
   hinzukamen (Ein/Aus schaltbar).
@@ -28,19 +36,24 @@
   Übertragen der Anmeldung nötig. Import lädt die Daten **direkt** (kein erneuter Scan nötig).
 - **Auto-Scan** – optionales Hintergrund-Polling (Aus / 5 Min / 15 Min) über das
   Cache-Panel; bei neuen Favoriten startet ein Incremental-Scan.
-- **Cache-Info-Panel** – zeigt Bildanzahl + letztes Scan-Datum, mit Buttons
-  „Cache neu scannen“ (Voll-Scan) und „Cache löschen“ (Reset + Reload).
+- **Cache-Info-Panel** – zeigt Bildanzahl, letztes Scan-Datum, Count-Quelle
+  (exakt/geschätzt), laufenden bzw. unterbrochenen Scan und den letzten
+  Seitenfehler, mit Buttons „Cache neu scannen“ (Voll-Scan) und „Cache löschen“
+  (Reset + Reload).
 - **Galerie-Renderer** – Ergebnisse werden chunked/lazy in die bestehende
   rule34-Gallery gerendert; „Remove“-Link entfernt Posts per `fetch` ohne
   Seiten-Reload (inkl. Cache-Bereinigung), danach erscheint ein **„Undo“**-Button,
   der den Post per Server-Add (`addfav.php`) wirklich wiederherstellt.
 - **Netzwerk-Freundlichkeit** – alle Seiten- und Aktions-Fetches laufen durch einen
   zentralen Client mit Timeout, exponentiellem Backoff, Jitter, `Retry-After` und
-  separaten Rate-Limitern (HTML: 2 parallel/1 Request pro Sekunde; Metadaten:
-  1 Request pro Sekunde).
+  separaten Rate-Limitern (HTML: 2 parallel, 450 ms Startabstand; Metadaten:
+  1 Request pro Sekunde). Die 450 ms sind gemessen: 6 Seiten mit 1 s Abstand =
+  6,3 s, mit 0,35 s = 3,2 s, beide vollständig HTTP 200. Eine Cloudflare-CAPTCHA-
+  Seite (HTTP 200 ohne Thumbnails) pausiert den Limiter 30 s.
 - **Score-Nachtrag** – wenn lokale API-Zugangsdaten vorhanden sind, werden bis zu
   fünf Posts, deren Score im HTML nicht gefunden wurde, über die offizielle
-  Rule34-API nachgetragen. Nur der **Score** – er ist der einzige von der API
+  Rule34-API nachgetragen – seit v4.35 **nach** dem Rendern, die Galerie erscheint
+  also sofort. Nur der **Score** – er ist der einzige von der API
   gelieferte Wert, den die Galerie auch anzeigt (Score-Sortierung, Thumb-Tooltip).
   Die API antwortet unabhängig von einem `fields`-Parameter mit dem vollen Satz,
   deshalb wird keiner gesendet. Die Favoriten-Seiten selbst bleiben HTML-Endpunkte,
@@ -67,7 +80,8 @@ npm run test:core     # ID-Extraktion + Queues (core.js/storage.js)
 npm run test:features # Extraktion + Diff-Modus
 npm run test:api      # Timeout, Retry, Rate-Limiter, Abbruch, Score-Nachtrag
 npm run test:secrets  # Secret-Leak-Schutz für Quell-, Konfig- und Bundle-Dateien
-npm run test:smoke    # Mock-Browser-Test: Bundle vs. Git-Stand, inkl. Scan-Flow
+npm run test:smoke    # Mock-Browser-Test: Bundle vs. Git-Stand, inkl. Scan-Flow,
+                      # Count-Fallback (Profil-Request scheitert) und Incremental-Scan
 npm run test:imports  # prüft, ob alle Module-Imports vollständig sind
 npm test              # alles oben inkl. ESLint in einem Durchgang
 npm run lint          # ESLint – eslint:recommended + eqeqeq
@@ -167,13 +181,16 @@ funktionsfähig und die Anreicherung entfällt.
 | Key | Ort | Bedeutung |
 |---|---|---|
 | `R34FavDB` / `favoritesStore` / `allImagesPayload` | IndexedDB | Favoriten-Cache (global, Version 4) |
+| `scanPartial` | IndexedDB | Teilfortschritt eines unterbrochenen Voll-Scans (Seitenliste + Bilder), wird bei Erfolg gelöscht |
 | `allImagesPayload:{userId}` | IndexedDB | alter user-scoped Key – wird einmalig migriert |
 | `removalQueue` | localStorage | entfernte Favoriten (Warteschlange) |
 | `additionalQueue` | localStorage | frisch favorisierte Posts (Cross-Tab-Sync) |
 | `fromBack`, `prevFavCount`, `userId` | localStorage | Scan-Status pro Nutzer |
 | `borderFavs` | localStorage | roter Rahmen an/aus |
 
-Der Cache-Payload je Post ist bewusst klein: `id`, `link`, `src`, `score`. Die
+Der Cache-Payload je Post ist bewusst klein: `id`, `link`, `src`, `score` und
+optional `page` (für den fortgesetzten Scan; alte Caches ohne das Feld bleiben
+gültig). Die
 API liefert zwar deutlich mehr (Maße, Rating, Full-File-URL), das Script zeigte
 davon nie etwas – diese Felder werden seit v4.31 nicht mehr gespeichert.
 `CACHE_VERSION` bleibt bei **4**: Altbestände werden ignoriert und beim nächsten

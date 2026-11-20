@@ -23,6 +23,9 @@ export class AbortError extends Error {
 
 const RETRYABLE_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
 const NO_RETRY_STATUSES = new Set([400, 401, 403, 404, 422]);
+// Cloudflare antwortet bei Verdacht mit HTTP 200 und einer CAPTCHA-Seite.
+const CAPTCHA_MARKER = /Rule34\.xxx CAPTCHA|captcha-box/i;
+const CAPTCHA_COOLDOWN_MS = 30_000;
 
 export class RateLimiter {
   constructor({ concurrency, minIntervalMs }) {
@@ -84,6 +87,13 @@ export class RateLimiter {
       entry.resolve();
       return;
     }
+  }
+
+  // Sperrt wartende und neue Requests für `ms` – z. B. nach einer
+  // Cloudflare-CAPTCHA-Seite, damit nicht alle parallelen Seiten weiterlaufen.
+  pauseFor(ms) {
+    if (!Number.isFinite(ms) || ms <= 0) return;
+    this.nextStartAt = Math.max(this.nextStartAt, Date.now() + ms);
   }
 
   async #waitForTurn(signal) {
@@ -380,6 +390,12 @@ export async function fetchFavoritesPage(page, options = {}) {
       responseType: 'text',
       timeoutMs: options.timeoutMs ?? API_CONFIG.page.timeoutMs,
     });
+    // CAPTCHA statt Fehlerseite: kein Retry-Hagel, sondern eine Pause für den
+    // gesamten Seiten-Limiter. Die Seite gilt als fehlgeschlagen (Retry-Button).
+    if (CAPTCHA_MARKER.test(html)) {
+      pageRequestLimiter.pauseFor(CAPTCHA_COOLDOWN_MS);
+      throw new RequestError(`CAPTCHA on page ${page}`, { kind: 'challenge', status: 200 });
+    }
     const doc = new DOMParser().parseFromString(html, 'text/html');
     if (!doc.querySelector('.thumb img[src]')) {
       throw new RequestError('Favorites page contains no thumbnails', { kind: 'parse' });
@@ -387,6 +403,7 @@ export async function fetchFavoritesPage(page, options = {}) {
     return doc;
   } catch (error) {
     if (isAbortError(error)) throw error;
+    state.lastScanError = `page ${page}: ${error.message}`;
     console.error(`Page ${page}: failed after retries.`, error.message);
     return null;
   }

@@ -2,7 +2,7 @@
 // @name         Rule34 Favorites Enhancer
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      4.34
+// @version      4.35
 // @description  Favoriten hervorheben, alle laden & sortieren (Score/Random) – direkt in der rule34-Galerie
 // @match        https://rule34.xxx/index.php?page=post&s=list*
 // @match        https://rule34.xxx/index.php?page=post&s=view&id=*
@@ -58,6 +58,12 @@
     // true, wenn actualFavCount nur aus der Seitenzahl der Favoriten-Seite
     // abgeleitet ist (Profil-Count nicht abrufbar) – dann nie als Baseline speichern.
     favCountEstimated: false,
+    scanProgress: null,
+    // { loaded, total, startedAt } während eines pagedFetch
+    partialScanInfo: null,
+    // { loaded, total } eines unterbrochenen Scans (IndexedDB)
+    lastScanError: null,
+    // letzter Netzwerk-/Seitenfehler für das Cache-Panel
     prevFavCount: void 0,
     appendLoadedSave: false,
     prevUserId: void 0,
@@ -140,6 +146,17 @@
     if (!digits) return null;
     const count = Number(digits);
     return Number.isSafeInteger(count) && count >= 0 ? count : null;
+  }
+  function favoritePageCountFromPid(maxPid, perPage = 50) {
+    const pid = Number(maxPid);
+    if (!Number.isFinite(pid) || pid < 0 || !Number.isFinite(perPage) || perPage < 1) return null;
+    const pages = Math.floor(pid / perPage) + 1;
+    return Number.isSafeInteger(pages) && pages > 0 ? pages : null;
+  }
+  function indexOfCachedId(images, id) {
+    if (!Array.isArray(images) || id === null || id === void 0) return -1;
+    const target = String(id);
+    return images.findIndex((img) => String(img?.id ?? getPostIdFromLink(img?.link)) === target);
   }
   function normalizeCacheImages(payload) {
     if (Array.isArray(payload)) return payload.filter((image) => image && image.id);
@@ -237,24 +254,18 @@
       callback([]);
     }
   }
+  function mapImageForCache(img) {
+    if (!img) return null;
+    const id = getImageId(img);
+    if (!id) return null;
+    const src = typeof img.getAttribute === "function" ? img.getAttribute("src") : img.src;
+    const page = Number.isFinite(img.__r34Page) ? img.__r34Page : Number.isFinite(img.page) ? img.page : null;
+    return { src, link: `index.php?page=post&s=view&id=${id}`, id, score: img.score, page };
+  }
   async function saveAllImagesToIndexedDB() {
-    const data = state.allImages.map((img) => {
-      const id = getImageId(img);
-      if (!id) return null;
-      return {
-        src: img.getAttribute("src"),
-        link: `index.php?page=post&s=view&id=${id}`,
-        id,
-        score: img.score
-      };
-    }).filter(Boolean);
+    const data = state.allImages.map(mapImageForCache).filter(Boolean);
     if (state.appendLoadedSave) {
-      data.push(...state.loadedImages.filter((img) => img?.id).map((img) => ({
-        src: img.src,
-        link: img.link,
-        id: img.id,
-        score: img.score
-      })));
+      data.push(...state.loadedImages.map(mapImageForCache).filter(Boolean));
     }
     const payload = {
       version: CACHE_VERSION,
@@ -269,6 +280,35 @@
       throw e;
     }
     return data.length;
+  }
+  var PARTIAL_SCAN_KEY = "scanPartial";
+  async function savePartialScan({ totalPages, loadedPages }) {
+    const images = state.allImages.map(mapImageForCache).filter(Boolean);
+    await idbSet(PARTIAL_SCAN_KEY, {
+      userId: state.userId,
+      totalPages,
+      loadedPages: [...loadedPages],
+      updatedAt: Date.now(),
+      images
+    });
+    return images.length;
+  }
+  async function loadPartialScan() {
+    try {
+      return await idbGet(PARTIAL_SCAN_KEY);
+    } catch (e) {
+      console.warn("Teilfortschritt konnte nicht gelesen werden:", e?.message || e);
+      return null;
+    }
+  }
+  async function clearPartialScan() {
+    try {
+      await idbDelete(PARTIAL_SCAN_KEY);
+      return true;
+    } catch (e) {
+      console.warn("Teilfortschritt konnte nicht gel\xF6scht werden:", e?.message || e);
+      return false;
+    }
   }
   var SNAPSHOT_LS_KEYS = ["removalQueue", "additionalQueue", "fromBack", "prevFavCount", "userId", "borderFavs"];
   var SNAPSHOT_COOKIE_NAMES = ["user_id"];
@@ -390,9 +430,13 @@
     maxBackoffMs: 3e4,
     retryBaseMs: 1e3,
     retryJitterMs: 500,
+    // v4.35: 450 ms statt 1000 ms pro Request. Gemessen gegen rule34 (6 Seiten,
+    // 50 Thumbnails je Seite): 1 s Abstand = 6,3 s, 0,35 s Abstand = 3,2 s – beide
+    // vollständig HTTP 200 und ohne CAPTCHA. 450 ms bleibt bewusst über dem
+    // gemessenen Minimum (Reserve für längere Läufe über 1696 Seiten).
     page: Object.freeze({
       concurrency: 2,
-      minIntervalMs: 1e3,
+      minIntervalMs: 450,
       timeoutMs: 2e4
     }),
     metadata: Object.freeze({
@@ -426,6 +470,8 @@
   };
   var RETRYABLE_STATUSES = /* @__PURE__ */ new Set([408, 425, 429, 500, 502, 503, 504]);
   var NO_RETRY_STATUSES = /* @__PURE__ */ new Set([400, 401, 403, 404, 422]);
+  var CAPTCHA_MARKER = /Rule34\.xxx CAPTCHA|captcha-box/i;
+  var CAPTCHA_COOLDOWN_MS = 3e4;
   var _RateLimiter_instances, acquire_fn, releaseNext_fn, waitForTurn_fn;
   var RateLimiter = class {
     constructor({ concurrency, minIntervalMs }) {
@@ -453,6 +499,12 @@
         this.active -= 1;
         __privateMethod(this, _RateLimiter_instances, releaseNext_fn).call(this);
       }
+    }
+    // Sperrt wartende und neue Requests für `ms` – z. B. nach einer
+    // Cloudflare-CAPTCHA-Seite, damit nicht alle parallelen Seiten weiterlaufen.
+    pauseFor(ms) {
+      if (!Number.isFinite(ms) || ms <= 0) return;
+      this.nextStartAt = Math.max(this.nextStartAt, Date.now() + ms);
     }
   };
   _RateLimiter_instances = new WeakSet();
@@ -750,6 +802,10 @@
         responseType: "text",
         timeoutMs: options.timeoutMs ?? API_CONFIG.page.timeoutMs
       });
+      if (CAPTCHA_MARKER.test(html)) {
+        pageRequestLimiter.pauseFor(CAPTCHA_COOLDOWN_MS);
+        throw new RequestError(`CAPTCHA on page ${page}`, { kind: "challenge", status: 200 });
+      }
       const doc = new DOMParser().parseFromString(html, "text/html");
       if (!doc.querySelector(".thumb img[src]")) {
         throw new RequestError("Favorites page contains no thumbnails", { kind: "parse" });
@@ -757,6 +813,7 @@
       return doc;
     } catch (error) {
       if (isAbortError(error)) throw error;
+      state.lastScanError = `page ${page}: ${error.message}`;
       console.error(`Page ${page}: failed after retries.`, error.message);
       return null;
     }
@@ -1170,6 +1227,27 @@
     const line1 = document.createElement("div");
     line1.textContent = `Cache: ${count} Bilder \xB7 letzter Scan: ${updated}`;
     lines.appendChild(line1);
+    const countLine = document.createElement("div");
+    if (state.favCountEstimated && Number.isFinite(state.actualFavCount) && state.actualFavCount > 0) {
+      countLine.textContent = `Favoriten: ${Math.round(state.actualFavCount / 50)} Seiten (Count gesch\xE4tzt aus Pagination)`;
+    } else {
+      countLine.textContent = `Favoriten: ${Number.isFinite(state.actualFavCount) ? state.actualFavCount : "\u2013"} (exakt)`;
+    }
+    lines.appendChild(countLine);
+    const progressLine = document.createElement("div");
+    if (state.scanProgress) {
+      progressLine.textContent = `Scan l\xE4uft: ${state.scanProgress.loaded} / ${state.scanProgress.total} Seiten`;
+    } else if (state.partialScanInfo) {
+      progressLine.textContent = `Unterbrochen: ${state.partialScanInfo.loaded} / ${state.partialScanInfo.total} Seiten (Search setzt fort)`;
+    } else {
+      progressLine.textContent = "Scan: bereit";
+    }
+    lines.appendChild(progressLine);
+    if (state.lastScanError) {
+      const errorLine = document.createElement("div");
+      errorLine.textContent = `Letzter Fehler: ${state.lastScanError}`;
+      lines.appendChild(errorLine);
+    }
     const line2 = document.createElement("div");
     line2.style.marginTop = "4px";
     const label = document.createElement("span");
@@ -1210,6 +1288,7 @@
       if (!confirm("Cache wirklich l\xF6schen? Alle gespeicherten Favoriten-Daten gehen verloren.")) return;
       try {
         await idbDelete("allImagesPayload");
+        await clearPartialScan();
       } catch (e) {
         console.error("Cache l\xF6schen fehlgeschlagen:", e);
       }
@@ -1352,6 +1431,7 @@
 
   // src/scan.js
   var FAVORITES_PER_PAGE = 50;
+  var PARTIAL_SAVE_EVERY = 25;
   function extractImagesAndTags(doc, loadedImgs, pageNumber = null) {
     const postScores = /* @__PURE__ */ new Map();
     if (loadedImgs) {
@@ -1492,8 +1572,19 @@
         maxPid = Math.max(maxPid, Number(match[1]));
       }
     });
-    if (maxPid > 0) return Math.floor(maxPid / FAVORITES_PER_PAGE) + 1;
+    const pages = maxPid > 0 ? favoritePageCountFromPid(maxPid, FAVORITES_PER_PAGE) : null;
+    if (pages) return pages;
     return document.querySelectorAll(".thumb img[src]").length > 0 ? 1 : null;
+  }
+  function formatDuration(ms) {
+    const total = Math.max(0, Math.round(ms / 1e3));
+    return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+  }
+  function scanEtaSuffix(loaded, total, startedAt) {
+    if (!Number.isFinite(total) || total <= 0 || loaded <= 0 || !startedAt) return "";
+    const elapsed = Date.now() - startedAt;
+    if (elapsed < 3e3) return "";
+    return ` \xB7 ETA ${formatDuration(elapsed / loaded * (total - loaded))}`;
   }
   async function scan() {
     if (state.scanInProgress) return;
@@ -1502,21 +1593,21 @@
     setScanInProgress(true);
     resetScanStatus();
     try {
-      if (state.needScan && !Number.isFinite(state.actualFavCount)) {
-        const count = await getFavoritesCount(state.userId, { force: true });
-        if (Number.isFinite(count)) {
-          state.actualFavCount = count;
-          state.favCountOnLastUpdate = count;
-          state.favCountEstimated = false;
-        } else {
-          const pages = favoritePageCountFromDocument();
-          if (!pages) {
+      state.lastScanError = null;
+      if (state.needScan) {
+        const pageCount = favoritePageCountFromDocument();
+        if (pageCount && (state.fullScan || !Number.isFinite(state.actualFavCount))) {
+          state.actualFavCount = pageCount * FAVORITES_PER_PAGE;
+          state.favCountEstimated = true;
+        } else if (!Number.isFinite(state.actualFavCount)) {
+          const count = await getFavoritesCount(state.userId, { force: true });
+          if (!Number.isFinite(count)) {
             displayScanStatus("favorites count unavailable");
             return;
           }
-          state.actualFavCount = pages * FAVORITES_PER_PAGE;
-          state.favCountEstimated = true;
-          displayScanStatus("scanning (count estimated)");
+          state.actualFavCount = count;
+          state.favCountOnLastUpdate = count;
+          state.favCountEstimated = false;
         }
       }
       state.results = [];
@@ -1559,11 +1650,25 @@
     extractImagesAndTags(false, state.loadedImages);
     await finishScanAndDisplay(signal);
   }
-  async function pagedFetch({ startPage = 0, maxPages = Infinity, statusSuffix = "", signal } = {}) {
+  async function pagedFetch({ startPage = 0, maxPages = Infinity, statusSuffix = "", signal, skipPages = null, trackProgress = false } = {}) {
     const totalPages = Math.min(maxPages, Math.ceil((Number(state.actualFavCount) || 0) / FAVORITES_PER_PAGE));
-    let loadedCount = Math.max(0, startPage);
+    const skipped = new Set([...skipPages || []].filter((p) => Number.isInteger(p) && p >= 0 && p < totalPages));
+    const loadedPages = new Set(skipped);
+    const startedAt = Date.now();
+    state.scanProgress = { loaded: loadedPages.size, total: totalPages, startedAt };
     const pages = [];
-    for (let page = Math.max(0, startPage); page < totalPages; page++) pages.push(page);
+    for (let page = Math.max(0, startPage); page < totalPages; page++) {
+      if (!skipped.has(page)) pages.push(page);
+    }
+    let partialInFlight = false;
+    const savePartialIfDue = () => {
+      if (!trackProgress || partialInFlight || loadedPages.size === 0) return;
+      if (loadedPages.size % PARTIAL_SAVE_EVERY !== 0) return;
+      partialInFlight = true;
+      savePartialScan({ totalPages, loadedPages }).catch((err) => console.warn("Teilfortschritt nicht gespeichert:", err?.message || err)).finally(() => {
+        partialInFlight = false;
+      });
+    };
     await Promise.all(pages.map(async (page) => {
       try {
         const doc = await fetchFavoritesPage(page, { signal });
@@ -1572,24 +1677,53 @@
           return;
         }
         extractImagesAndTags(doc, void 0, page);
-        if (state.images && state.images.length > 0) loadedCount++;
-        displayScanStatus(`scanning: ${loadedCount} / ${totalPages}${statusSuffix}`);
+        loadedPages.add(page);
+        state.scanProgress = { loaded: loadedPages.size, total: totalPages, startedAt };
+        displayScanStatus(`scanning: ${loadedPages.size} / ${totalPages}${statusSuffix}${scanEtaSuffix(loadedPages.size, totalPages, startedAt)}`);
+        savePartialIfDue();
       } catch (err) {
         if (isAbortError(err)) throw err;
         markScanIncomplete(page, err);
       }
     }));
+    state.scanProgress = null;
     return totalPages;
   }
+  async function prepareResume() {
+    const partial = await loadPartialScan();
+    if (!partial || String(partial.userId) !== String(state.userId)) return null;
+    const totalPages = Math.ceil((Number(state.actualFavCount) || 0) / FAVORITES_PER_PAGE);
+    const loadedPages = new Set(
+      (Array.isArray(partial.loadedPages) ? partial.loadedPages : []).filter((page) => Number.isInteger(page) && page >= 0 && page < totalPages)
+    );
+    if (loadedPages.size === 0) return null;
+    const images = Array.isArray(partial.images) ? partial.images : [];
+    for (const img of images) {
+      if (!Number.isFinite(img?.page) || img.page >= totalPages) continue;
+      const id = getImageId(img);
+      if (!id || state.allImageIds.has(id)) continue;
+      state.allImageIds.add(id);
+      state.allImages.push({ ...img, __r34Page: img.page });
+      if (!state.resultIds.has(String(id))) {
+        state.resultIds.add(String(id));
+        state.results.push({ link: img.link, src: img.src, id: String(id), score: img.score, page: img.page });
+      }
+    }
+    state.partialScanInfo = { loaded: loadedPages.size, total: partial.totalPages };
+    displayScanStatus(`resuming: ${loadedPages.size} / ${totalPages} pages cached`);
+    return loadedPages;
+  }
   async function searchAllPages(startPage = 0, signal) {
+    let resumePages = null;
     if (startPage === 0) {
       state.allImages = [];
       state.allImageIds = /* @__PURE__ */ new Set();
       state.results = [];
       state.resultIds = /* @__PURE__ */ new Set();
       state.appendLoadedSave = false;
+      resumePages = await prepareResume();
     }
-    await pagedFetch({ startPage, statusSuffix: "  (full)", signal });
+    await pagedFetch({ startPage, statusSuffix: "  (full)", signal, skipPages: resumePages, trackProgress: true });
     sortScanResultsByPage();
     await finishScanAndDisplay(signal);
   }
@@ -1598,38 +1732,72 @@
     state.results = [];
     state.allImageIds = /* @__PURE__ */ new Set();
     state.resultIds = /* @__PURE__ */ new Set();
-    const totalPages = await pagedFetch({ maxPages: 10, signal });
-    sortScanResultsByPage();
-    const lastResultId = state.lastImageId;
-    const indexToDelete = state.loadedImages.findIndex((item) => getPostIdFromLink(item.link) === lastResultId);
-    if (indexToDelete !== -1) {
-      state.loadedImages.splice(0, indexToDelete + 1);
-      extractImagesAndTags(false, state.loadedImages);
-      state.appendLoadedSave = true;
-      await finishScanAndDisplay(signal);
-    } else if (totalPages <= 10) {
-      resetScanStatus();
-      await searchAllPages(0, signal);
-    } else {
-      await searchAllPages(10, signal);
+    const totalPages = Math.ceil((Number(state.actualFavCount) || 0) / FAVORITES_PER_PAGE);
+    const cachedIds = new Set(
+      (state.loadedImages || []).map((img) => String(img?.id ?? getPostIdFromLink(img?.link))).filter(Boolean)
+    );
+    let boundaryId = null;
+    for (let page = 0; page < totalPages; page++) {
+      const doc = await fetchFavoritesPage(page, { signal });
+      if (!doc) {
+        markScanIncomplete(page);
+        break;
+      }
+      const pageIds = Array.from(doc.querySelectorAll(".thumb img[src]")).map((img) => getImageId(img)).filter(Boolean);
+      extractImagesAndTags(doc, void 0, page);
+      displayScanStatus(`scanning: page ${page + 1} / ${totalPages} (new)`);
+      const hit = pageIds.find((id) => cachedIds.has(String(id)));
+      if (hit) {
+        boundaryId = hit;
+        break;
+      }
+      if (pageIds.length === 0) break;
     }
+    sortScanResultsByPage();
+    if (boundaryId) {
+      const boundaryIndex = indexOfCachedId(state.loadedImages, boundaryId);
+      if (boundaryIndex !== -1) {
+        state.loadedImages.splice(0, boundaryIndex + 1);
+        extractImagesAndTags(false, state.loadedImages);
+        state.appendLoadedSave = true;
+        await finishScanAndDisplay(signal);
+        return;
+      }
+    }
+    if (state.failedScanPages.size === 0) {
+      state.loadedImages = [];
+      state.appendLoadedSave = false;
+    } else {
+      state.scanIncomplete = true;
+    }
+    await finishScanAndDisplay(signal);
   }
   async function finishScanAndDisplay(signal) {
-    if (state.needScan && !state.scanIncomplete) await enrichScannedResults(signal);
-    if (state.needScan && !state.scanIncomplete) {
+    const willSave = state.needScan && !state.scanIncomplete;
+    if (willSave) {
+      if (state.appendLoadedSave) {
+        state.newSinceLastScan = new Set(state.allImages.map((img) => String(getImageId(img))).filter(Boolean));
+      } else {
+        const oldIds = new Set((state.loadedImages || []).map((img) => String(img.id)));
+        state.newSinceLastScan = new Set(state.results.map((p) => String(p.id)).filter((id) => !oldIds.has(id)));
+      }
+    }
+    state.fullScan = false;
+    state.baseResults = [...state.results];
+    updateNewButtonState();
+    applyCurrentFiltersAndRender();
+    if (willSave) {
       try {
-        if (state.appendLoadedSave) {
-          state.newSinceLastScan = new Set(state.allImages.map((img) => String(getImageId(img))).filter(Boolean));
-        } else {
-          const oldIds = new Set((state.loadedImages || []).map((img) => String(img.id)));
-          state.newSinceLastScan = new Set(state.results.map((p) => String(p.id)).filter((id) => !oldIds.has(id)));
-        }
+        await enrichScannedResults(signal);
         const savedCount = await saveAllImagesToIndexedDB();
         const baselineCount = state.favCountEstimated ? savedCount : state.actualFavCount;
         localStorage.setItem("prevFavCount", JSON.stringify(baselineCount));
         localStorage.setItem("userId", JSON.stringify(state.userId));
         clearRemovalQueue();
         clearAdditionalQueue();
+        await clearPartialScan();
+        state.partialScanInfo = null;
+        displayScanStatus(state.newSinceLastScan.size ? `scanned (new ${state.newSinceLastScan.size})` : "scanned");
       } catch {
         displayScanStatus("scan saved failed");
       }
@@ -1637,11 +1805,7 @@
       displayScanStatus(`scan incomplete (${state.failedScanPages.size} page(s) failed)`);
     }
     updateRetryButtonVisibility();
-    state.fullScan = false;
-    state.baseResults = [...state.results];
-    updateNewButtonState();
     refreshCacheInfo();
-    applyCurrentFiltersAndRender();
   }
   async function fastCheckForScanIsNeeded() {
     const savedUserId = loadSavedUserId();
@@ -1722,25 +1886,37 @@
     }, true);
     document.addEventListener("visibilitychange", visibilityChangeHandler);
     try {
-      let favoritesCount = await getFavoritesCount(state.userId);
+      const pageCount = favoritePageCountFromDocument();
+      let favoritesCount = null;
       state.favCountEstimated = false;
-      if (!Number.isFinite(favoritesCount) || favoritesCount < 0) {
-        const pages = favoritePageCountFromDocument();
-        if (!pages) {
+      if (pageCount) {
+        favoritesCount = pageCount * FAVORITES_PER_PAGE;
+        state.favCountEstimated = true;
+      } else {
+        favoritesCount = await getFavoritesCount(state.userId);
+        if (!Number.isFinite(favoritesCount) || favoritesCount < 0) {
           state.actualFavCount = null;
           state.needScan = true;
           state.fullScan = true;
           displayScanStatus("favorites count unavailable \u2013 click Search");
           return;
         }
-        favoritesCount = pages * FAVORITES_PER_PAGE;
-        state.favCountEstimated = true;
       }
       state.actualFavCount = favoritesCount;
       if (!state.favCountEstimated) state.favCountOnLastUpdate = favoritesCount;
       const loadedImgs = await new Promise((resolve) => loadAllImagesFromIndexedDB(resolve));
       const removalSet2 = new Set(getRemovalQueue());
       state.loadedImages = loadedImgs.filter((img) => !removalSet2.has(img.id));
+      const partial = await loadPartialScan();
+      const partialPages = Array.isArray(partial?.loadedPages) ? partial.loadedPages.length : 0;
+      if (partial && String(partial.userId) === String(state.userId) && partialPages > 0) {
+        state.partialScanInfo = { loaded: partialPages, total: partial.totalPages };
+        state.needScan = true;
+        state.fullScan = true;
+        displayScanStatus(`scan incomplete (${partialPages}/${partial.totalPages}) \u2013 click Search to resume`);
+        refreshCacheInfo();
+        return;
+      }
       state.needScan = true;
       state.fullScan = true;
       if (state.prevUserId) {

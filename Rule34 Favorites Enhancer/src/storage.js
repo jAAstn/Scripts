@@ -104,6 +104,20 @@ export async function loadAllImagesFromIndexedDB(callback) {
     callback([]);
   }
 }
+// Cache-Eintrag aus einem DOM-<img> oder einem bereits gecachten Objekt.
+// `page` ist optional (alte Caches haben es nicht) und wird für den
+// fortgesetzten Scan gebraucht, um die Seitenreihenfolge wiederherzustellen.
+function mapImageForCache(img) {
+  if (!img) return null;
+  const id = getImageId(img);
+  if (!id) return null;
+  const src = typeof img.getAttribute === 'function' ? img.getAttribute('src') : img.src;
+  const page = Number.isFinite(img.__r34Page)
+    ? img.__r34Page
+    : (Number.isFinite(img.page) ? img.page : null);
+  return { src, link: `index.php?page=post&s=view&id=${id}`, id, score: img.score, page };
+}
+
 // Gibt die Anzahl der tatsächlich geschriebenen Einträge zurück. Nur diese Zahl
 // taugt als Baseline für prevFavCount: Bei inkrementellen Scans enthält
 // state.allImages ausschließlich die neu geladenen Seiten.
@@ -111,23 +125,9 @@ export async function saveAllImagesToIndexedDB() {
   // v4.31: nur Felder, die das Script auch verwendet. Die API liefert zwar
   // deutlich mehr zurück, aber rating/fileURL/previewURL/width/height wurden
   // nie angezeigt – sie wucherten nur im Cache.
-  const data = state.allImages.map(img => {
-    const id = getImageId(img);
-    if (!id) return null;
-    return {
-      src:   img.getAttribute('src'),
-      link:  `index.php?page=post&s=view&id=${id}`,
-      id,
-      score: img.score
-    };
-  }).filter(Boolean);
+  const data = state.allImages.map(mapImageForCache).filter(Boolean);
   if (state.appendLoadedSave) {
-    data.push(...state.loadedImages.filter(img => img?.id).map(img => ({
-      src:   img.src,
-      link:  img.link,
-      id:    img.id,
-      score: img.score
-    })));
+    data.push(...state.loadedImages.map(mapImageForCache).filter(Boolean));
   }
   const payload = {
     version: CACHE_VERSION,
@@ -142,6 +142,43 @@ export async function saveAllImagesToIndexedDB() {
     throw e;
   }
   return data.length;
+}
+
+// ── Teilfortschritt eines unterbrochenen Scans ──────────────────────────────
+// Eigener Key, damit der reguläre Cache unangetastet bleibt: bricht ein
+// 1696-Seiten-Scan ab (Cancel, Reload, Absturz), gehen die bereits geladenen
+// Seiten nicht verloren und werden beim nächsten Voll-Scan übersprungen.
+const PARTIAL_SCAN_KEY = 'scanPartial';
+
+export async function savePartialScan({ totalPages, loadedPages }) {
+  const images = state.allImages.map(mapImageForCache).filter(Boolean);
+  await idbSet(PARTIAL_SCAN_KEY, {
+    userId: state.userId,
+    totalPages,
+    loadedPages: [...loadedPages],
+    updatedAt: Date.now(),
+    images,
+  });
+  return images.length;
+}
+
+export async function loadPartialScan() {
+  try {
+    return await idbGet(PARTIAL_SCAN_KEY);
+  } catch (e) {
+    console.warn('Teilfortschritt konnte nicht gelesen werden:', e?.message || e);
+    return null;
+  }
+}
+
+export async function clearPartialScan() {
+  try {
+    await idbDelete(PARTIAL_SCAN_KEY);
+    return true;
+  } catch (e) {
+    console.warn('Teilfortschritt konnte nicht gelöscht werden:', e?.message || e);
+    return false;
+  }
 }
 
 // ── localStorage + Cookie Snapshot (Export/Import) ─────────────────────────

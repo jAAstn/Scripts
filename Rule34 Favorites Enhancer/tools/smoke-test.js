@@ -152,11 +152,32 @@ const FAV_HTML = '<html><body><div class="image-list">'
     + '<span class="thumb"><a href="index.php?page=post&s=view&id=2"><img src="https://img.rule34.xxx/2/thumb_2.jpg?2"></a></span>'
     + '</div></body></html>';
 
-function makeScanEnv() {
+function makeScanEnv(options = {}) {
+    const {
+        profileFails = false,
+        cachedImages = null,
+        pagerMaxPid = null,
+        firstThumbId = null,
+        savedUserId = null,
+        prevFavCount = null,
+    } = options;
     const storage = new Map();      // localStorage-Backing
     const idbStore = new Map();     // IndexedDB-Backing
     const elements = [];            // alle per createElement erzeugten Elemente
     let galleryInsertCount = 0;
+    let profileFetches = 0;
+    let favoritesFetches = 0;
+
+    if (savedUserId !== null) storage.set('userId', JSON.stringify(String(savedUserId)));
+    if (prevFavCount !== null) storage.set('prevFavCount', JSON.stringify(prevFavCount));
+    if (cachedImages) {
+        idbStore.set('allImagesPayload', {
+            version: 4,
+            userId: savedUserId === null ? '1234' : String(savedUserId),
+            updatedAt: Date.now(),
+            images: cachedImages,
+        });
+    }
 
     const mkEl = (tag = 'DIV') => {
         const el = {
@@ -217,8 +238,28 @@ function makeScanEnv() {
         createElement: (tag) => mkEl(tag),
         createDocumentFragment: () => ({ appendChild() {}, insertBefore() {} }),
         getElementById,
-        querySelector: (sel) => (sel === '#content > div.image-list' ? gallery : null),
-        querySelectorAll: () => [],
+        querySelector: (sel) => {
+            if (sel === '#content > div.image-list') return gallery;
+            // init() liest die erste Thumb-ID direkt aus der aktuellen Seite.
+            if (sel === '.thumb img' && firstThumbId !== null) {
+                return { parentElement: { href: `index.php?page=post&s=view&id=${firstThumbId}` } };
+            }
+            return null;
+        },
+        querySelectorAll: (sel) => {
+            // Pagination-Quelle: der Anker mit dem höchsten pid.
+            if (typeof sel === 'string' && sel.includes('pid=') && pagerMaxPid !== null) {
+                return [{
+                    getAttribute: (name) => (name === 'onclick'
+                        ? `document.location='?page=favorites&s=view&id=1234&pid=${pagerMaxPid}'; return false;`
+                        : null),
+                }];
+            }
+            if (sel === '.thumb img[src]' && firstThumbId !== null) {
+                return [{ src: 'https://img.rule34.xxx/1/thumb_1.jpg?1', closest: () => ({ href: `index.php?page=post&s=view&id=${firstThumbId}` }) }];
+            }
+            return [];
+        },
         addEventListener() {},
     };
 
@@ -230,6 +271,7 @@ function makeScanEnv() {
             const tx = {
                 objectStore: () => ({
                     put: (val, key) => { idbStore.set(key, val); },
+                    delete: (key) => { idbStore.delete(key); },
                     get: (key) => {
                         const req = { onsuccess: null, onerror: null, result: idbStore.get(key) };
                         queueMicrotask(() => req.onsuccess && req.onsuccess());
@@ -287,8 +329,15 @@ function makeScanEnv() {
         },
         history: { pushState() {}, replaceState() {} },
         fetch: async (url) => {
-            if (String(url).includes('page=account')) return { ok: true, status: 200, text: async () => PROFILE_HTML };
-            if (String(url).includes('page=favorites')) return { ok: true, status: 200, text: async () => FAV_HTML };
+            if (String(url).includes('page=account')) {
+                profileFetches++;
+                if (profileFails) throw new TypeError('profile request blocked');
+                return { ok: true, status: 200, text: async () => PROFILE_HTML };
+            }
+            if (String(url).includes('page=favorites')) {
+                favoritesFetches++;
+                return { ok: true, status: 200, text: async () => FAV_HTML };
+            }
             return { ok: false, status: 404, text: async () => '' };
         },
         MutationObserver: class { observe() {} disconnect() {} },
@@ -299,6 +348,8 @@ function makeScanEnv() {
         // Assertions-Helfer
         elements, storage, idbStore, gallery, getElementById,
         get galleryInsertCount() { return galleryInsertCount; },
+        get profileFetches() { return profileFetches; },
+        get favoritesFetches() { return favoritesFetches; },
     };
 }
 
@@ -329,8 +380,10 @@ async function runScanFlow() {
         // daher pollen statt fixem Delay.
         const searchBtn = env.elements.find(el => el.textContent === 'Search');
         searchBtn.onclick();
+        // v4.35: erst wird gerendert, dann (Score-Nachtrag +) gespeichert. Auf
+        // den gespeicherten prevFavCount warten, nicht auf den Status.
         await waitFor(
-            () => env.galleryInsertCount > 0 && /scanning/.test(env.getElementById('progress').textContent),
+            () => env.galleryInsertCount > 0 && env.storage.get('prevFavCount') !== null,
             10000, 'Scan-Flow'
         );
 
@@ -351,7 +404,7 @@ async function runScanFlow() {
             // v4.31: Der Cache enthält genau die Felder, die das Script auch
             // verwendet. Die ungenutzten API-Metadaten (rating/fileURL/
             // previewURL/width/height) dürfen nicht mehr mitschreiben.
-            const expectedKeys = ['id', 'link', 'src', 'score'];
+            const expectedKeys = ['id', 'link', 'page', 'score', 'src'];
             const unexpected = Object.keys(payload.images[0])
                 .filter(key => !expectedKeys.includes(key));
             if (unexpected.length) {
@@ -361,12 +414,77 @@ async function runScanFlow() {
                 problems.push('Cache-Felder unvollständig');
             }
         }
-        if (!status.includes('scanning')) {
+        if (!/^scanned/.test(status)) {
             problems.push(`Status unerwartet: "${status}"`);
         }
 
         if (problems.length) return 'FEHLER: ' + problems.join('; ');
         return `OK – Status "${status}", prevFavCount=50, Galerie gerendert, IDB: ${payload.images.length} Bilder`;
+    });
+}
+
+// ── Count-Fallback: Profil-Request fällt aus, Pagination liefert die Seitenzahl
+async function runPaginationFallbackFlow() {
+    const env = makeScanEnv({
+        profileFails: true,
+        pagerMaxPid: 50,        // 2 Seiten → Count 100 (geschätzt)
+        firstThumbId: 1,
+        savedUserId: '1234',
+        prevFavCount: 100,
+        cachedImages: [
+            { id: '1', link: 'index.php?page=post&s=view&id=1', src: 'a.jpg', score: null, page: 0 },
+            { id: '2', link: 'index.php?page=post&s=view&id=2', src: 'b.jpg', score: null, page: 0 },
+        ],
+    });
+    return withEnv(env, async () => {
+        vm.runInThisContext(fs.readFileSync(BUILT, 'utf8'), { filename: BUILT });
+        await waitFor(
+            () => env.getElementById('progress').textContent === 'scanned',
+            3000, 'init() mit Pagination-Count'
+        );
+        const problems = [];
+        if (env.profileFetches !== 0) problems.push(`Profil-Request trotz Pagination: ${env.profileFetches}`);
+        if (env.favoritesFetches !== 0) problems.push(`Seiten-Requests ohne Scan: ${env.favoritesFetches}`);
+        const payload = env.idbStore.get('allImagesPayload');
+        if (!payload || payload.images.length !== 2) problems.push('Cache wurde verändert');
+        if (problems.length) return 'FEHLER: ' + problems.join('; ');
+        return 'OK – Status "scanned", 0 Requests, Cache unverändert';
+    });
+}
+
+// ── Inkrementell: neuer Favorit oben → genau eine Seite, kein Voll-Scan
+async function runIncrementalFlow() {
+    const env = makeScanEnv({
+        pagerMaxPid: 0,         // 1 Seite
+        firstThumbId: 1,        // neu oben (Cache beginnt mit id 2)
+        savedUserId: '1234',
+        prevFavCount: 50,
+        cachedImages: [
+            { id: '2', link: 'index.php?page=post&s=view&id=2', src: 'b.jpg', score: null, page: 0 },
+        ],
+    });
+    return withEnv(env, async () => {
+        vm.runInThisContext(fs.readFileSync(BUILT, 'utf8'), { filename: BUILT });
+        await waitFor(
+            () => env.getElementById('progress').textContent === 'scanned (new)',
+            3000, 'init() erkennt neuen Favoriten'
+        );
+        const searchBtn = env.elements.find(el => el.textContent === 'Search');
+        searchBtn.onclick();
+        await waitFor(
+            () => env.storage.get('prevFavCount') !== '50',
+            10000, 'inkrementeller Scan'
+        );
+        const problems = [];
+        const status = env.getElementById('progress').textContent;
+        if (env.favoritesFetches !== 1) problems.push(`Seiten-Requests: ${env.favoritesFetches} (erwartet 1)`);
+        const payload = env.idbStore.get('allImagesPayload');
+        if (!payload || payload.images.length !== 2) {
+            problems.push(`Cache: ${payload ? payload.images?.length : 'kein Payload'} Bilder (erwartet 2)`);
+        }
+        if (!/^scanned/.test(status)) problems.push(`Status unerwartet: "${status}"`);
+        if (problems.length) return 'FEHLER: ' + problems.join('; ');
+        return `OK – 1 Seiten-Request, Cache 2 Bilder, Status "${status}"`;
     });
 }
 
@@ -401,5 +519,23 @@ async function runScanFlow() {
         console.log('Scan-Flow: FEHLER: ' + e.message);
     }
 
-    process.exit(baselineOk && scanOk ? 0 : 1);
+    let paginationOk = false;
+    try {
+        const result = await runPaginationFallbackFlow();
+        console.log('Count-Fallback:', result);
+        paginationOk = result.startsWith('OK');
+    } catch (e) {
+        console.log('Count-Fallback: FEHLER: ' + e.message);
+    }
+
+    let incrementalOk = false;
+    try {
+        const result = await runIncrementalFlow();
+        console.log('Incremental:', result);
+        incrementalOk = result.startsWith('OK');
+    } catch (e) {
+        console.log('Incremental: FEHLER: ' + e.message);
+    }
+
+    process.exit(baselineOk && scanOk && paginationOk && incrementalOk ? 0 : 1);
 })();

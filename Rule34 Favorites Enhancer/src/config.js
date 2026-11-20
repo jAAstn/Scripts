@@ -15,9 +15,13 @@ export const API_CONFIG = Object.freeze({
   maxBackoffMs: 30_000,
   retryBaseMs: 1_000,
   retryJitterMs: 500,
+  // v4.35: 450 ms statt 1000 ms pro Request. Gemessen gegen rule34 (6 Seiten,
+  // 50 Thumbnails je Seite): 1 s Abstand = 6,3 s, 0,35 s Abstand = 3,2 s – beide
+  // vollständig HTTP 200 und ohne CAPTCHA. 450 ms bleibt bewusst über dem
+  // gemessenen Minimum (Reserve für längere Läufe über 1696 Seiten).
   page: Object.freeze({
     concurrency: 2,
-    minIntervalMs: 1_000,
+    minIntervalMs: 450,
     timeoutMs: 20_000,
   }),
   metadata: Object.freeze({

@@ -38,6 +38,9 @@ export const state = {
   // true, wenn actualFavCount nur aus der Seitenzahl der Favoriten-Seite
   // abgeleitet ist (Profil-Count nicht abrufbar) – dann nie als Baseline speichern.
   favCountEstimated: false,
+  scanProgress: null,     // { loaded, total, startedAt } während eines pagedFetch
+  partialScanInfo: null,  // { loaded, total } eines unterbrochenen Scans (IndexedDB)
+  lastScanError: null,    // letzter Netzwerk-/Seitenfehler für das Cache-Panel
   prevFavCount: undefined,
   appendLoadedSave: false,
   prevUserId: undefined,
@@ -128,6 +131,24 @@ export function parseFavoriteCount(value) {
   const count = Number(digits);
   return Number.isSafeInteger(count) && count >= 0 ? count : null;
 }
+// Seitenzahl aus dem höchsten pid der Favoriten-Pagination: pid zählt in
+// 50er-Schritten, floor(pid / perPage) ist die nullbasierte letzte Seite.
+// Pure Funktion, damit die Pagination-Quelle ohne DOM testbar ist.
+export function favoritePageCountFromPid(maxPid, perPage = 50) {
+  const pid = Number(maxPid);
+  if (!Number.isFinite(pid) || pid < 0 || !Number.isFinite(perPage) || perPage < 1) return null;
+  const pages = Math.floor(pid / perPage) + 1;
+  return Number.isSafeInteger(pages) && pages > 0 ? pages : null;
+}
+// Index der ID im (absteigend sortierten) Cache – Basis für die Grenze des
+// inkrementellen Scans. Funktioniert für Cache-Objekte (id) und DOM-Bilder
+// (link), ohne dass der Aufrufer beide Formen kennen muss.
+export function indexOfCachedId(images, id) {
+  if (!Array.isArray(images) || id === null || id === undefined) return -1;
+  const target = String(id);
+  return images.findIndex(img => String(img?.id ?? getPostIdFromLink(img?.link)) === target);
+}
+
 export function normalizeCacheImages(payload) {
   if (Array.isArray(payload)) return payload.filter(image => image && image.id);
   if (!payload || typeof payload !== 'object' || !Array.isArray(payload.images)) return [];

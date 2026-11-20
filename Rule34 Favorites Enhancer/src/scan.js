@@ -1,15 +1,21 @@
 // scan.js – Extraktion, Scan-Orchestrierung, init() und Entry-Points.
 // Entry-Modul des Builds: importiert alles und startet das Script.
-import { state, PageType, pageType, getIdFromUrl, getPostIdFromLink, getImageId } from './core.js';
+import {
+  state, PageType, pageType, getIdFromUrl, getPostIdFromLink, getImageId,
+  favoritePageCountFromPid, indexOfCachedId,
+} from './core.js';
 import {
   loadSavedData, loadSavedUserId, loadAllImagesFromIndexedDB, saveAllImagesToIndexedDB,
   getRemovalQueue, clearRemovalQueue, clearAdditionalQueue, addToRemovalQueue, removeFromAdditionalQueue,
+  savePartialScan, loadPartialScan, clearPartialScan,
 } from './storage.js';
 import { getFavoritesCount, fetchFavoritesPage, enrichPostMetadata, isAbortError } from './api.js';
 import { createHeaderUI, displayScanStatus, applyCurrentFiltersAndRender, updateNewButtonState, refreshCacheInfo } from './ui.js';
 import { highlightFavs } from './highlight.js';
 
 const FAVORITES_PER_PAGE = 50;
+// Alle N geladenen Seiten wird der Teilfortschritt gesichert (siehe storage.js).
+const PARTIAL_SAVE_EVERY = 25;
 
 // ── Extraction ──────────────────────────────────────────────────────────────
 export function extractImagesAndTags(doc, loadedImgs, pageNumber = null) {
@@ -188,8 +194,24 @@ function favoritePageCountFromDocument() {
       maxPid = Math.max(maxPid, Number(match[1]));
     }
   });
-  if (maxPid > 0) return Math.floor(maxPid / FAVORITES_PER_PAGE) + 1;
+  // maxPid 0 heißt "kein Paginator gefunden", nicht "eine Seite": ohne
+  // Pagination entscheidet die Anzahl der Thumbnails.
+  const pages = maxPid > 0 ? favoritePageCountFromPid(maxPid, FAVORITES_PER_PAGE) : null;
+  if (pages) return pages;
   return document.querySelectorAll('.thumb img[src]').length > 0 ? 1 : null;
+}
+
+// Restzeit für den Status: nur eine grobe Schätzung ab 3 s Laufzeit.
+function formatDuration(ms) {
+  const total = Math.max(0, Math.round(ms / 1000));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+}
+
+function scanEtaSuffix(loaded, total, startedAt) {
+  if (!Number.isFinite(total) || total <= 0 || loaded <= 0 || !startedAt) return '';
+  const elapsed = Date.now() - startedAt;
+  if (elapsed < 3_000) return '';
+  return ` · ETA ${formatDuration((elapsed / loaded) * (total - loaded))}`;
 }
 
 export async function scan() {
@@ -201,26 +223,26 @@ export async function scan() {
   resetScanStatus();
 
   try {
-    // Der Count wird hier erneut geholt (am 5s-Cache vorbei). Vorher hat ein
-    // einziger fehlgeschlagener Profil-Request den Scan für die ganze Sitzung
-    // blockiert: "favorites count unavailable", und jeder Klick auf Search lief
-    // sofort ins Leere, ohne einen zweiten Versuch.
-    if (state.needScan && !Number.isFinite(state.actualFavCount)) {
-      const count = await getFavoritesCount(state.userId, { force: true });
-      if (Number.isFinite(count)) {
-        state.actualFavCount = count;
-        state.favCountOnLastUpdate = count;
-        state.favCountEstimated = false;
-      } else {
-        const pages = favoritePageCountFromDocument();
-        if (!pages) {
+    state.lastScanError = null;
+    // Primärquelle ist die Pagination der aktuellen Seite (kein Request, kann
+    // nicht an Cloudflare scheitern). Der Profil-Count wird nur noch ohne
+    // Pagination gefragt. Ein Voll-Scan übernimmt immer die aktuelle
+    // Seitenzahl – bei neuen Favoriten während der Sitzung wäre der alte Wert
+    // zu klein und die letzte Seite würde fehlen.
+    if (state.needScan) {
+      const pageCount = favoritePageCountFromDocument();
+      if (pageCount && (state.fullScan || !Number.isFinite(state.actualFavCount))) {
+        state.actualFavCount = pageCount * FAVORITES_PER_PAGE;
+        state.favCountEstimated = true;
+      } else if (!Number.isFinite(state.actualFavCount)) {
+        const count = await getFavoritesCount(state.userId, { force: true });
+        if (!Number.isFinite(count)) {
           displayScanStatus('favorites count unavailable');
           return;
         }
-        // Entspricht der Rundung in pagedFetch: ceil(pages * 50 / 50) = pages.
-        state.actualFavCount = pages * FAVORITES_PER_PAGE;
-        state.favCountEstimated = true;
-        displayScanStatus('scanning (count estimated)');
+        state.actualFavCount = count;
+        state.favCountOnLastUpdate = count;
+        state.favCountEstimated = false;
       }
     }
 
@@ -270,12 +292,28 @@ async function loadAllPages(signal) {
 // Steuerung übernimmt der zentrale pageRequestLimiter (api.js) – hier bleibt
 // nur noch die Extraktion + Status-Logik. Liefert totalPages zurück.
 
-async function pagedFetch({ startPage = 0, maxPages = Infinity, statusSuffix = '', signal } = {}) {
+async function pagedFetch({ startPage = 0, maxPages = Infinity, statusSuffix = '', signal, skipPages = null, trackProgress = false } = {}) {
   const totalPages = Math.min(maxPages, Math.ceil((Number(state.actualFavCount) || 0) / FAVORITES_PER_PAGE));
-  let loadedCount  = Math.max(0, startPage);
+  const skipped = new Set([...(skipPages || [])].filter(p => Number.isInteger(p) && p >= 0 && p < totalPages));
+  const loadedPages = new Set(skipped);
+  const startedAt = Date.now();
+  state.scanProgress = { loaded: loadedPages.size, total: totalPages, startedAt };
 
   const pages = [];
-  for (let page = Math.max(0, startPage); page < totalPages; page++) pages.push(page);
+  for (let page = Math.max(0, startPage); page < totalPages; page++) {
+    if (!skipped.has(page)) pages.push(page);
+  }
+
+  // Teilfortschritt sichern, aber nie zwei Schreibvorgänge überlagern.
+  let partialInFlight = false;
+  const savePartialIfDue = () => {
+    if (!trackProgress || partialInFlight || loadedPages.size === 0) return;
+    if (loadedPages.size % PARTIAL_SAVE_EVERY !== 0) return;
+    partialInFlight = true;
+    savePartialScan({ totalPages, loadedPages })
+      .catch(err => console.warn('Teilfortschritt nicht gespeichert:', err?.message || err))
+      .finally(() => { partialInFlight = false; });
+  };
 
   await Promise.all(pages.map(async (page) => {
     try {
@@ -285,67 +323,151 @@ async function pagedFetch({ startPage = 0, maxPages = Infinity, statusSuffix = '
         return;
       }
       extractImagesAndTags(doc, undefined, page);
-      if (state.images && state.images.length > 0) loadedCount++;
-      displayScanStatus(`scanning: ${loadedCount} / ${totalPages}${statusSuffix}`);
+      loadedPages.add(page);
+      state.scanProgress = { loaded: loadedPages.size, total: totalPages, startedAt };
+      displayScanStatus(`scanning: ${loadedPages.size} / ${totalPages}${statusSuffix}${scanEtaSuffix(loadedPages.size, totalPages, startedAt)}`);
+      savePartialIfDue();
     } catch (err) {
       if (isAbortError(err)) throw err;
       markScanIncomplete(page, err);
     }
   }));
+  state.scanProgress = null;
   return totalPages;
 }
+// Setzt einen unterbrochenen Voll-Scan fort: Die bereits geladenen Seiten aus
+// dem Teilfortschritt werden als Basis übernommen und nicht erneut geladen.
+// Best-effort – verschieben sich Seiten durch neue Favoriten, kann es an den
+// Seitengrenzen zu Doppeln kommen; die Dedupe über die Post-ID fängt das ab.
+async function prepareResume() {
+  const partial = await loadPartialScan();
+  if (!partial || String(partial.userId) !== String(state.userId)) return null;
+
+  const totalPages = Math.ceil((Number(state.actualFavCount) || 0) / FAVORITES_PER_PAGE);
+  const loadedPages = new Set(
+    (Array.isArray(partial.loadedPages) ? partial.loadedPages : [])
+      .filter(page => Number.isInteger(page) && page >= 0 && page < totalPages),
+  );
+  if (loadedPages.size === 0) return null;
+
+  const images = Array.isArray(partial.images) ? partial.images : [];
+  for (const img of images) {
+    if (!Number.isFinite(img?.page) || img.page >= totalPages) continue;
+    const id = getImageId(img);
+    if (!id || state.allImageIds.has(id)) continue;
+    state.allImageIds.add(id);
+    state.allImages.push({ ...img, __r34Page: img.page });
+    if (!state.resultIds.has(String(id))) {
+      state.resultIds.add(String(id));
+      state.results.push({ link: img.link, src: img.src, id: String(id), score: img.score, page: img.page });
+    }
+  }
+
+  state.partialScanInfo = { loaded: loadedPages.size, total: partial.totalPages };
+  displayScanStatus(`resuming: ${loadedPages.size} / ${totalPages} pages cached`);
+  return loadedPages;
+}
+
 async function searchAllPages(startPage = 0, signal) {
+  let resumePages = null;
   if (startPage === 0) {
     state.allImages = [];
     state.allImageIds = new Set();
     state.results = [];
     state.resultIds = new Set();
     state.appendLoadedSave = false;
+    resumePages = await prepareResume();
   }
-  await pagedFetch({ startPage, statusSuffix: '  (full)', signal });
+  await pagedFetch({ startPage, statusSuffix: '  (full)', signal, skipPages: resumePages, trackProgress: true });
   sortScanResultsByPage();
   await finishScanAndDisplay(signal);
 }
+
+// Inkrementeller Scan: lädt die neuesten Seiten, bis eine Seite eine bereits
+// gecachte ID enthält. Die Grenze ist damit inhaltlich bestimmt (IDs sind nicht
+// monoton – Favoriten werden nach Favorisier-Zeitpunkt sortiert), und es gibt
+// keinen "nicht gefunden → alles neu"-Fallback mehr.
 async function searchNewPages(signal) {
   state.allImages = [];
   state.results = [];
   state.allImageIds = new Set();
   state.resultIds = new Set();
-  const totalPages = await pagedFetch({ maxPages: 10, signal });
-  sortScanResultsByPage();
-  const lastResultId = state.lastImageId;
-  const indexToDelete = state.loadedImages.findIndex(item => getPostIdFromLink(item.link) === lastResultId);
-  if (indexToDelete !== -1) {
-    state.loadedImages.splice(0, indexToDelete + 1);
-    extractImagesAndTags(false, state.loadedImages);
-    state.appendLoadedSave = true;
-    await finishScanAndDisplay(signal);
-  } else if (totalPages <= 10) {
-    // The first pass covered every page, but the cached tail was not
-    // found. Rebuild from page 0 instead of displaying a partial list.
-    resetScanStatus();
-    await searchAllPages(0, signal);
-  } else {
-    await searchAllPages(10, signal);
+
+  const totalPages = Math.ceil((Number(state.actualFavCount) || 0) / FAVORITES_PER_PAGE);
+  const cachedIds = new Set(
+    (state.loadedImages || [])
+      .map(img => String(img?.id ?? getPostIdFromLink(img?.link)))
+      .filter(Boolean),
+  );
+
+  let boundaryId = null;
+  for (let page = 0; page < totalPages; page++) {
+    const doc = await fetchFavoritesPage(page, { signal });
+    if (!doc) {
+      markScanIncomplete(page);
+      break;
+    }
+    const pageIds = Array.from(doc.querySelectorAll('.thumb img[src]'))
+      .map(img => getImageId(img))
+      .filter(Boolean);
+    extractImagesAndTags(doc, undefined, page);
+    displayScanStatus(`scanning: page ${page + 1} / ${totalPages} (new)`);
+    const hit = pageIds.find(id => cachedIds.has(String(id)));
+    if (hit) { boundaryId = hit; break; }
+    if (pageIds.length === 0) break;
   }
+
+  sortScanResultsByPage();
+
+  if (boundaryId) {
+    const boundaryIndex = indexOfCachedId(state.loadedImages, boundaryId);
+    if (boundaryIndex !== -1) {
+      state.loadedImages.splice(0, boundaryIndex + 1);
+      extractImagesAndTags(false, state.loadedImages);
+      state.appendLoadedSave = true;
+      await finishScanAndDisplay(signal);
+      return;
+    }
+  }
+
+  if (state.failedScanPages.size === 0) {
+    // Keine gecachte ID gefunden, aber alle Seiten wurden bereits geladen:
+    // der Cache ist veraltet und wird durch die frischen Seiten ersetzt –
+    // ohne zweiten Durchlauf über 1696 Seiten.
+    state.loadedImages = [];
+    state.appendLoadedSave = false;
+  } else {
+    state.scanIncomplete = true;
+  }
+  await finishScanAndDisplay(signal);
 }
 
 // ── finishScanAndDisplay ────────────────────────────────────────────────────
 async function finishScanAndDisplay(signal) {
-  // Metadaten werden nur nach einem echten HTML-Scan angereichert. Ein
-  // reines Cache-Render soll nicht ungefragt bis zu fünf API-Requests auslösen.
-  if (state.needScan && !state.scanIncomplete) await enrichScannedResults(signal);
-  if (state.needScan && !state.scanIncomplete) {
+  const willSave = state.needScan && !state.scanIncomplete;
+
+  // Diff-Modus (4a): VOR dem Überschreiben des Caches bestimmen, welche IDs neu
+  // sind. Bei Incremental-Scans sind das die frisch gefetchten Seiten, bei
+  // Voll-Scans der Unterschied zum alten Cache-Stand.
+  if (willSave) {
+    if (state.appendLoadedSave) {
+      state.newSinceLastScan = new Set(state.allImages.map(img => String(getImageId(img))).filter(Boolean));
+    } else {
+      const oldIds = new Set((state.loadedImages || []).map(img => String(img.id)));
+      state.newSinceLastScan = new Set(state.results.map(p => String(p.id)).filter(id => !oldIds.has(id)));
+    }
+  }
+
+  // Erst rendern: der Nutzer sieht die Galerie sofort. Der Score-Nachtrag (bis
+  // zu fünf API-Requests) und das Speichern laufen erst danach.
+  state.fullScan = false;
+  state.baseResults = [...state.results];
+  updateNewButtonState();
+  applyCurrentFiltersAndRender();
+
+  if (willSave) {
     try {
-      // Diff-Modus (4a): VOR dem Überschreiben des Caches bestimmen, welche
-      // IDs neu sind. Bei Incremental-Scans sind das die frisch gefetchten
-      // Seiten, bei Voll-Scans der Unterschied zum alten Cache-Stand.
-      if (state.appendLoadedSave) {
-        state.newSinceLastScan = new Set(state.allImages.map(img => String(getImageId(img))).filter(Boolean));
-      } else {
-        const oldIds = new Set((state.loadedImages || []).map(img => String(img.id)));
-        state.newSinceLastScan = new Set(state.results.map(p => String(p.id)).filter(id => !oldIds.has(id)));
-      }
+      await enrichScannedResults(signal);
       // Anzahl der tatsächlich geschriebenen Einträge: Bei inkrementellen Scans
       // enthält state.allImages nur die neuen Seiten, der übernommene Cache-Teil
       // steckt in state.loadedImages – allImages.length wäre dort viel zu klein.
@@ -358,21 +480,18 @@ async function finishScanAndDisplay(signal) {
       localStorage.setItem('userId', JSON.stringify(state.userId));
       clearRemovalQueue();
       clearAdditionalQueue();
+      await clearPartialScan();
+      state.partialScanInfo = null;
+      displayScanStatus(state.newSinceLastScan.size ? `scanned (new ${state.newSinceLastScan.size})` : 'scanned');
     } catch {
       displayScanStatus('scan saved failed');
     }
   } else if (state.scanIncomplete) {
     displayScanStatus(`scan incomplete (${state.failedScanPages.size} page(s) failed)`);
   }
+
   updateRetryButtonVisibility();
-  // Ein abgeschlossener Scan ist die neue Baseline: der nächste Search-Klick
-  // prüft inkrementell (max. 10 Seiten) statt erneut alle Seiten zu laden.
-  state.fullScan = false;
-  // Basisliste für die "Original"-Sortierung merken (Reihenfolge des Scans).
-  state.baseResults = [...state.results];
-  updateNewButtonState();
   refreshCacheInfo();
-  applyCurrentFiltersAndRender();
 }
 
 // ── Visibility / Tab-Wechsel ────────────────────────────────────────────────
@@ -481,24 +600,24 @@ async function init() {
   }, true);
   document.addEventListener('visibilitychange', visibilityChangeHandler);
   try {
-    // Der Count ist nur eine Abkürzung – die Favoriten-Seite kennt ihre
-    // Seitenzahl selbst (Pagination). Fällt der Profil-Request aus (Timeout,
-    // Cloudflare-Challenge), wird mit der Seitenzahl weitergerechnet. Vorher
-    // brach init() hier komplett ab: Der Cache wurde nie geladen, fullScan
-    // blieb true und jeder Search-Klick scannte alle Seiten neu.
-    let favoritesCount = await getFavoritesCount(state.userId);
+    // Primärquelle ist die Pagination der aktuellen Seite: Sie liefert die
+    // Seitenzahl ohne zusätzlichen Request und kann nicht an Cloudflare
+    // scheitern. Nur ohne Pagination wird der Profil-Count gefragt.
+    const pageCount = favoritePageCountFromDocument();
+    let favoritesCount = null;
     state.favCountEstimated = false;
-    if (!Number.isFinite(favoritesCount) || favoritesCount < 0) {
-      const pages = favoritePageCountFromDocument();
-      if (!pages) {
+    if (pageCount) {
+      favoritesCount = pageCount * FAVORITES_PER_PAGE;
+      state.favCountEstimated = true;
+    } else {
+      favoritesCount = await getFavoritesCount(state.userId);
+      if (!Number.isFinite(favoritesCount) || favoritesCount < 0) {
         state.actualFavCount = null;
         state.needScan = true;
         state.fullScan = true;
         displayScanStatus('favorites count unavailable – click Search');
         return;
       }
-      favoritesCount = pages * FAVORITES_PER_PAGE;
-      state.favCountEstimated = true;
     }
     state.actualFavCount = favoritesCount;
     // Bei geschätztem Count bleibt favCountOnLastUpdate leer: sonst würde der
@@ -511,6 +630,19 @@ async function init() {
 
     const removalSet = new Set(getRemovalQueue());
     state.loadedImages = loadedImgs.filter(img => !removalSet.has(img.id));
+
+    // Ein unterbrochener Voll-Scan liegt als Teilfortschritt in IndexedDB und
+    // wird beim nächsten Search fortgesetzt statt bei Seite 0 zu beginnen.
+    const partial = await loadPartialScan();
+    const partialPages = Array.isArray(partial?.loadedPages) ? partial.loadedPages.length : 0;
+    if (partial && String(partial.userId) === String(state.userId) && partialPages > 0) {
+      state.partialScanInfo = { loaded: partialPages, total: partial.totalPages };
+      state.needScan = true;
+      state.fullScan = true;
+      displayScanStatus(`scan incomplete (${partialPages}/${partial.totalPages}) – click Search to resume`);
+      refreshCacheInfo();
+      return;
+    }
 
     state.needScan = true;
     state.fullScan = true;

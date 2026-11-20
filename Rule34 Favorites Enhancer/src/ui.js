@@ -2,7 +2,7 @@
 // v4.29: Tag-Filter entfernt (Feld + Awesomplete + Tags im Cache) – geblieben
 // sind Sortierung, Scan, Diff-Modus, Export/Import und Cache-Panel/Auto-Scan.
 import { state, CACHE_VERSION, parseStoredJson } from './core.js';
-import { idbGet, idbSet, idbDelete, getRemovalQueue, removeFromAdditionalQueue, addToRemovalQueue, removeFromRemovalQueue, collectStorageSnapshot, restoreStorageSnapshot } from './storage.js';
+import { idbGet, idbSet, idbDelete, getRemovalQueue, removeFromAdditionalQueue, addToRemovalQueue, removeFromRemovalQueue, collectStorageSnapshot, restoreStorageSnapshot, clearPartialScan } from './storage.js';
 import { addFavorite, removeFavorite } from './api.js';
 import { scan, retryFailedPages, applyAutoScanSetting, cancelScan } from './scan.js';
 
@@ -435,6 +435,34 @@ async function buildCachePanelContent(panel) {
   line1.textContent = `Cache: ${count} Bilder · letzter Scan: ${updated}`;
   lines.appendChild(line1);
 
+  // Diagnose (v4.35): Woher kommt der Count, wie weit ist der Scan, was war
+  // der letzte Fehler? Bisher stand das nur in der Konsole.
+  // Bei geschätztem Count wäre die gerundete Seitengrenze (84800) irreführend –
+  // dann lieber die Seitenzahl zeigen, die tatsächlich gescannt wird.
+  const countLine = document.createElement('div');
+  if (state.favCountEstimated && Number.isFinite(state.actualFavCount) && state.actualFavCount > 0) {
+    countLine.textContent = `Favoriten: ${Math.round(state.actualFavCount / 50)} Seiten (Count geschätzt aus Pagination)`;
+  } else {
+    countLine.textContent = `Favoriten: ${Number.isFinite(state.actualFavCount) ? state.actualFavCount : '–'} (exakt)`;
+  }
+  lines.appendChild(countLine);
+
+  const progressLine = document.createElement('div');
+  if (state.scanProgress) {
+    progressLine.textContent = `Scan läuft: ${state.scanProgress.loaded} / ${state.scanProgress.total} Seiten`;
+  } else if (state.partialScanInfo) {
+    progressLine.textContent = `Unterbrochen: ${state.partialScanInfo.loaded} / ${state.partialScanInfo.total} Seiten (Search setzt fort)`;
+  } else {
+    progressLine.textContent = 'Scan: bereit';
+  }
+  lines.appendChild(progressLine);
+
+  if (state.lastScanError) {
+    const errorLine = document.createElement('div');
+    errorLine.textContent = `Letzter Fehler: ${state.lastScanError}`;
+    lines.appendChild(errorLine);
+  }
+
 
   // Auto-Scan (1b)
   const line2 = document.createElement('div');
@@ -478,6 +506,7 @@ async function buildCachePanelContent(panel) {
     if (!confirm('Cache wirklich löschen? Alle gespeicherten Favoriten-Daten gehen verloren.')) return;
     try {
       await idbDelete('allImagesPayload');
+      await clearPartialScan();
     } catch (e) { console.error('Cache löschen fehlgeschlagen:', e); }
     ['prevFavCount', 'userId', 'fromBack', 'removalQueue', 'additionalQueue'].forEach(k => localStorage.removeItem(k));
     state.indexedDbImagesPromise = null;

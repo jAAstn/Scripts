@@ -9,6 +9,7 @@ const {
   PageType, getPageType, getIdFromUrl,
   getPostIdFromLink, getImageId, getThumbImgId,
   parseStoredJson, parseFavoriteCount, normalizeCacheImages,
+  favoritePageCountFromPid, indexOfCachedId,
 } = await import('../src/core.js');
 
 let pass = 0, fail = 0;
@@ -79,6 +80,29 @@ check('neuere Cache-Version → []', normalizeCacheImages({ version: 99, images:
 check('images kein Array → []', normalizeCacheImages({ version: 3, images: 'x' }), []);
 check('null → []', normalizeCacheImages(null), []);
 check('leeres Objekt → []', normalizeCacheImages({}), []);
+
+// ── Pagination-Quelle für die Seitenzahl (v4.35) ───────────────────────
+console.log('favoritePageCountFromPid:');
+check('pid 84750 → 1696 Seiten', favoritePageCountFromPid(84750), 1696);
+check('pid 0 → 1 Seite', favoritePageCountFromPid(0), 1);
+check('pid 49 → 1 Seite', favoritePageCountFromPid(49), 1);
+check('pid 50 → 2 Seiten', favoritePageCountFromPid(50), 2);
+check('ungültig → null', favoritePageCountFromPid(NaN), null);
+check('negativ → null', favoritePageCountFromPid(-50), null);
+check('eigenes perPage', favoritePageCountFromPid(100, 25), 5);
+
+// ── Grenze des inkrementellen Scans (v4.35) ─────────────────────────────
+console.log('indexOfCachedId:');
+const cachedImages = [
+  { id: '10' },
+  { link: 'index.php?page=post&s=view&id=9' },
+  { id: 8 },
+];
+check('findet id als String', indexOfCachedId(cachedImages, '9'), 1);
+check('findet id als Zahl', indexOfCachedId(cachedImages, 8), 2);
+check('nicht vorhanden → -1', indexOfCachedId(cachedImages, '7'), -1);
+check('leere Liste → -1', indexOfCachedId([], '1'), -1);
+check('null-ID → -1', indexOfCachedId(cachedImages, null), -1);
 
 console.log(`\nErgebnis: ${pass} bestanden, ${fail} fehlgeschlagen`);
 process.exit(fail === 0 ? 0 : 1);

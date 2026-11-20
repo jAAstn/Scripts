@@ -31,6 +31,77 @@
 
 ---
 
+## v4.35 – Pagination als Count-Quelle, Resume, inkrementelle Grenze, Durchsatz
+
+**Ziel:** Die sieben Punkte aus der Bestandsaufnahme nach v4.34, in der
+empfohlenen Reihenfolge (kleine, risikolose Schritte zuerst).
+
+**1. Count primär aus der Pagination**
+`init()` und `scan()` lesen die Seitenzahl jetzt aus der Pagination der
+Favoriten-Seite (höchster `pid`, pure Helfer `favoritePageCountFromPid`). Der
+Profil-Request entfällt damit im Normalfall komplett – er war die einzige
+Stelle, die an Cloudflare/Timeouts scheitern konnte. Der exakte Count wird nur
+noch ohne Pagination geholt.
+
+**2. Regressionstests**
+- `test/parser.test.mjs`: 12 neue Checks für `favoritePageCountFromPid`
+  (84750 → 1696 Seiten) und `indexOfCachedId` (Grenze des Incremental-Scans).
+- `tools/smoke-test.js`: zwei neue End-to-End-Szenarien – **Count-Fallback**
+  (Profil-Request scheitert, Pagination liefert 2 Seiten → Status „scanned",
+  Cache unverändert, 0 Requests) und **inkrementell** (neuer Favorit oben →
+  genau 1 Seiten-Request, Cache 2 Bilder). Der Scan-Flow wartet jetzt auf den
+  gespeicherten `prevFavCount` statt auf den Status, weil erst gerendert und
+  dann gespeichert wird.
+
+**3. Inkrementelles Abbruchkriterium**
+`searchNewPages()` lädt Seite für Seite, bis eine Seite eine bereits gecachte ID
+enthält. Der alte „nicht unter den ersten 10 Seiten gefunden → `searchAllPages(10)`"-
+Fallback (1686 Seiten) ist weg: Wird die ID auf keiner Seite gefunden, ersetzen
+die bereits geladenen Seiten den Cache – ohne zweiten Durchlauf.
+
+**4. Resume / Teilfortschritt**
+Während eines Voll-Scans wird alle 25 Seiten ein Teilfortschritt unter dem
+eigenen IndexedDB-Key `scanPartial` gesichert (Seitenliste + Bilder, getrennt vom
+regulären Cache). Nach Cancel, Reload oder Absturz meldet `init()`
+„scan incomplete (N/M) – click Search to resume"; der nächste Voll-Scan
+überspringt die gespeicherten Seiten. Bei Erfolg wird der Key gelöscht.
+Cache-Einträge tragen dafür optional `page` (alte Caches bleiben gültig).
+Hinweis: best-effort – verschieben neue Favoriten die Seitengrenzen, kann es an
+den Rändern Doppel geben; die Dedupe über die Post-ID fängt das ab.
+
+**5. Durchsatz (gemessen)**
+`pageRequestLimiter` von 1000 ms auf **450 ms** pro Request gesenkt. Messung
+direkt auf rule34.xxx (6 Favoriten-Seiten, je 50 Thumbnails): 1 s Abstand =
+6,3 s, 0,35 s Abstand = 3,2 s – beide Läufe vollständig HTTP 200, keine
+CAPTCHA-Seite. 450 ms bleibt bewusst über dem gemessenen Minimum. Rechnerisch
+sinkt ein 1696-Seiten-Voll-Scan damit von ~28 auf ~13 Minuten (nicht in einem
+langen Lauf nachgemessen).
+Zusätzlich erkennt `fetchFavoritesPage()` die Cloudflare-CAPTCHA-Seite
+(`Rule34.xxx CAPTCHA`, HTTP 200 ohne Thumbnails) und pausiert den Limiter 30 s,
+statt vier schnelle Fehlversuche zu fahren.
+
+**6. Status/Diagnose**
+- Statuszeile mit **ETA** während des Scans (`scanning: 1234 / 1696  (full) · ETA 4:12`).
+- Nach Erfolg steht „scanned" bzw. „scanned (new N)" statt des letzten Fortschrittstexts.
+- Cache-Panel zeigt zusätzlich: Count + Quelle (exakt/geschätzt; bei Schätzung
+  die Seitenzahl statt der gerundeten 84800), Scan-Fortschritt bzw.
+  unterbrochenen Scan und den letzten Seitenfehler.
+
+**7. Score-Nachtrag nach dem Rendern**
+`finishScanAndDisplay()` rendert zuerst und trägt Scores danach nach (bis zu 5
+API-Requests), erst dann wird gespeichert. Die Galerie erscheint damit sofort
+statt bis zu ~5–20 s nach dem letzten Seiten-Request.
+
+**Doku:** README auf v4.35 aktualisiert (Features, Storage-Keys, Cache-Felder,
+Testumfang).
+
+**Betroffen:** `core.js` (Helfer + State), `storage.js` (Teilfortschritt,
+Cache-Feld `page`), `api.js` (CAPTCHA/Pause), `config.js` (450 ms), `scan.js`
+(Count, Incremental, Resume, ETA, Render-Reihenfolge), `ui.js` (Diagnose,
+Partial-Cleanup), Tests, Build-Artefakt @version 4.35.
+
+---
+
 ## v4.34 – Count-Ausfall blockiert den Cache nicht mehr (kein Voll-Scan pro Klick)
 
 **Problem (aus v4.33):** Fiel der Profil-Count-Request aus, stieg `init()` direkt
