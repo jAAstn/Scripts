@@ -36,7 +36,7 @@ Vier Entfernungs-Runden in einem Release: nicht genutzte Panels, Buttons, Layout
 
 ### Geändert
 
-- Panel-Buttonliste neu: `Scroll To Top`, `Scroll To Bottom`, `Gallery View`, `Load all Original Media`, `Download Menu`, Footer (`Script Info` / `Refresh Images` / `Set Default`), `Refresh Images (mobil)`.
+- Panel-Buttonliste neu: `Scroll To Top`, `Scroll To Bottom`, `Gallery View`, `Load all Original Media`, `Download Menu`, Footer (`Script Info` / `Refresh Images`), `Refresh Images (mobil)`.
 - Feature-Text im Script-Info-Overlay:
   - „Thread Image Controls" und „Auto Scroll" entfernt,
   - „Quick Navigation" nur noch „Scroll to the top or bottom of the page.",
@@ -61,7 +61,7 @@ Vier Entfernungs-Runden in einem Release: nicht genutzte Panels, Buttons, Layout
 
 **Bewusst behalten**
 
-- Storage-Keys `autoScrollEnabled`, `autoScrollSpeed`, `autoScrollDirection` in den beiden Reset-Key-Listen – damit Altbestände beim „Reset" weiter gelöscht werden. Ebenso `moreControlsOpen` in `DEFAULT_PANEL_SETTINGS`/`normalizePanelDefaults`.
+- Storage-Keys `autoScrollEnabled`, `autoScrollSpeed`, `autoScrollDirection` in den beiden Reset-Key-Listen – damit Altbestände beim „Reset" weiter gelöscht werden. Ebenso `moreControlsOpen` und `scma_panel_defaults_v1` (nur noch als Key-Strings, das zugehörige Subsystem ist entfernt).
 - Storage-Key `mobileMode` in den beiden Reset-Key-Listen – nur noch, damit alte Werte beim Reset verschwinden; der Modus selbst existiert nicht mehr.
 - `.sc-default-btn` (Basis + Hover) – wird weiter vom „Attach"-Button des Download-Menüs benutzt.
 
@@ -91,13 +91,37 @@ Der Modus war ohne Mobile-Button nicht mehr erreichbar – nur noch über einen 
 - Hidden-Mode-Kette um `#sc-zoom-tools` (3 Regelzeilen) – der Container ist im „UI versteckt"-Modus immer leer.
 - `.sc-gallery-ui-hide-target`: 1 Regel + 5 Klassen-Zuweisungen (Filter-Zeile, Open Original, Go To Post, File View, Download) – ohne die Hidden-Mode-Regel wirkungslos.
 
+### Kleine Reste (Runde 5)
+
+**Vier tote Funktionen** (97 Zeilen, keine Aufrufstelle):
+
+- `isDownloadAttachedToPanel` (4), `getImageTarget` (4), `downloadOneImage` (78), `currentMediaDetails` (11).
+
+**„Default"-Button und Panel-Defaults** (83 Zeilen):
+
+- `defaultPanelButton` (Kopf, 8 Zeilen) – wurde nie an das Panel gehängt.
+- `setDefaultPanelButton` + Klick-Handler (31 Zeilen).
+- Subsystem `PANEL_DEFAULTS_KEY` … `writePanelDefaults` (43 Zeilen): `readPanelDefaults`, `getCurrentPanelDefaults`, `normalizePanelDefaults`, `writePanelDefaults`, `DEFAULT_PANEL_SETTINGS`.
+- CSS `.sc-panel-default-button`, State `restoringPanelDefaults` + Guard in `restoreSavedPanel`.
+
+Begründung: `readPanelDefaults` wurde ausschließlich vom Default-Button gelesen. Mit dem Button wäre das ganze Subsystem unerreichbar geworden, deshalb ist beides zusammen raus. „Set Default" entfällt damit; Panel-Größe und Schriftgrößen werden weiterhin automatisch in `localStorage` gespeichert.
+
+### CSS-Konsolidierung (Runde 5)
+
+- **11 doppelte Selektoren** zu je einer Regel zusammengeführt, **12 Regelzeilen** entfernt: `.sc-default-btn`, `#sc-script-info-overlay`, `.sc-script-info-topbar`, `.sc-script-info-title`, `.sc-script-info-actions`, `.sc-dl-failure-actions`, `.sc-dl-failure-actions button`, `.sc-dl-failure-actions button:hover`, `.sc-gallery-file-preview`, `.sc-gallery-file-preview img`, `.sc-gallery-file-number`.
+- Merge = Konkatenation der Bodies in Quellreihenfolge, damit „last wins" innerhalb der Regel erhalten bleibt.
+- **10 exakt identische Deklarationen** in den zusammengeführten Regeln entfernt; Fallback-Paare wie `height:100vh;height:100dvh` bleiben unangetastet.
+- Beweis: Prüfskript verglich pro Selektor die Deklarationsliste vor/nach dem Merge – 207 Selektoren, 0 Abweichungen; CSS-Klammerbilanz 0.
+- Drei Gruppen wurden trotz konservativem Konflikt-Check manuell freigegeben (höhere Spezifität bzw. andere Zielelemente): `.sc-script-info-title`, `.sc-dl-failure-actions button`, `.sc-gallery-file-preview img`.
+- Bewusst **nicht** zusammengeführt: Regeln in `@media`-Blöcken (responsive Overrides) und spätere `style.textContent +=`-Overrides (z. B. `padding-bottom:0!important`). Diese sehen im Selektor-Audit wie Duplikate aus, sind aber absichtliche Überschreibungen.
+
 ### Zahlen
 
 | | 19.3.1 | 19.3.2 | Δ |
 |---|---:|---:|---:|
-| Zeilen | 8.409 | 7.096 | −1.313 |
-| Bytes | 480.020 | 298.750 | −181.270 |
-| KB | 468,8 | 291,7 | −177,0 |
+| Zeilen | 8.409 | 6.897 | −1.512 |
+| Bytes | 480.020 | 289.706 | −190.314 |
+| KB | 468,8 | 282,9 | −185,9 |
 
 ---
 
