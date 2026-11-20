@@ -346,11 +346,14 @@ async function finishScanAndDisplay(signal) {
         const oldIds = new Set((state.loadedImages || []).map(img => String(img.id)));
         state.newSinceLastScan = new Set(state.results.map(p => String(p.id)).filter(id => !oldIds.has(id)));
       }
-      await saveAllImagesToIndexedDB();
+      // Anzahl der tatsächlich geschriebenen Einträge: Bei inkrementellen Scans
+      // enthält state.allImages nur die neuen Seiten, der übernommene Cache-Teil
+      // steckt in state.loadedImages – allImages.length wäre dort viel zu klein.
+      const savedCount = await saveAllImagesToIndexedDB();
       // Bei geschätztem Count nicht die gerundete Seitengrenze (84800) als
       // Baseline speichern, sondern die tatsächlich gecachte Menge (84769) –
       // sonst meldet der nächste Seitenaufbau fälschlich "scanned (new)".
-      const baselineCount = state.favCountEstimated ? state.allImages.length : state.actualFavCount;
+      const baselineCount = state.favCountEstimated ? savedCount : state.actualFavCount;
       localStorage.setItem('prevFavCount', JSON.stringify(baselineCount));
       localStorage.setItem('userId', JSON.stringify(state.userId));
       clearRemovalQueue();

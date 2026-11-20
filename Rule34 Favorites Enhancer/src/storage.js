@@ -104,6 +104,9 @@ export async function loadAllImagesFromIndexedDB(callback) {
     callback([]);
   }
 }
+// Gibt die Anzahl der tatsächlich geschriebenen Einträge zurück. Nur diese Zahl
+// taugt als Baseline für prevFavCount: Bei inkrementellen Scans enthält
+// state.allImages ausschließlich die neu geladenen Seiten.
 export async function saveAllImagesToIndexedDB() {
   // v4.31: nur Felder, die das Script auch verwendet. Die API liefert zwar
   // deutlich mehr zurück, aber rating/fileURL/previewURL/width/height wurden
@@ -138,6 +141,7 @@ export async function saveAllImagesToIndexedDB() {
     console.error('Speichern in IndexedDB fehlgeschlagen:', e);
     throw e;
   }
+  return data.length;
 }
 
 // ── localStorage + Cookie Snapshot (Export/Import) ─────────────────────────

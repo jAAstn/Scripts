@@ -268,6 +268,7 @@
       console.error("Speichern in IndexedDB fehlgeschlagen:", e);
       throw e;
     }
+    return data.length;
   }
   var SNAPSHOT_LS_KEYS = ["removalQueue", "additionalQueue", "fromBack", "prevFavCount", "userId", "borderFavs"];
   var SNAPSHOT_COOKIE_NAMES = ["user_id"];
@@ -1623,8 +1624,8 @@
           const oldIds = new Set((state.loadedImages || []).map((img) => String(img.id)));
           state.newSinceLastScan = new Set(state.results.map((p) => String(p.id)).filter((id) => !oldIds.has(id)));
         }
-        await saveAllImagesToIndexedDB();
-        const baselineCount = state.favCountEstimated ? state.allImages.length : state.actualFavCount;
+        const savedCount = await saveAllImagesToIndexedDB();
+        const baselineCount = state.favCountEstimated ? savedCount : state.actualFavCount;
         localStorage.setItem("prevFavCount", JSON.stringify(baselineCount));
         localStorage.setItem("userId", JSON.stringify(state.userId));
         clearRemovalQueue();

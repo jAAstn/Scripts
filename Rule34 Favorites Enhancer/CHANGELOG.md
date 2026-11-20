@@ -58,8 +58,17 @@ erreichte. Außerdem landete die gerundete Seitengrenze als Baseline im Storage
   Klick auf Search prüft inkrementell (max. 10 Seiten) statt erneut alle Seiten
   zu laden. Ein Voll-Scan bleibt über „Cache neu scannen“ möglich.
 
+**Korrektur (noch in v4.34):** Die Baseline wurde aus `state.allImages.length`
+gebildet – bei einem **inkrementellen** Scan stehen dort aber nur die neu
+geladenen Seiten, der übernommene Cache-Teil liegt in `state.loadedImages`
+(angehängt erst in `saveAllImagesToIndexedDB()`). `prevFavCount` wäre damit z. B.
+auf `50` statt `84769` gesetzt worden, was später einen Fehlalarm „scanned (new)“
+auslöst. `saveAllImagesToIndexedDB()` gibt jetzt die Anzahl der tatsächlich
+geschriebenen Einträge zurück; genau diese Zahl ist die Baseline.
+
 **Betroffen:** `core.js` (`state.favCountEstimated`), `scan.js` (`init()`,
-`scan()`, `finishScanAndDisplay()`), Build-Artefakt @version 4.34.
+`scan()`, `finishScanAndDisplay()`), `storage.js` (`saveAllImagesToIndexedDB()`
+liefert die Anzahl geschriebener Einträge), Build-Artefakt @version 4.34.
 
 ---
 
