@@ -2,7 +2,7 @@
 // @name         Rule34 Combined Scripts
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      5.42
+// @version      5.43
 // @description  Combines multiple scripts for rule34 with performance improvements, UI Panel, API key support + integrated Tag Hider++ (live toggle, no reload).
 // @match        https://rule34.xxx/*
 // @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAAAAGVQALYondf////+67aQPAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC
@@ -2226,6 +2226,7 @@
   var RATE_INTERVAL_MS = 500;
   var MAX_RETRIES = 3;
   var RETRY_BASE_MS = 1e3;
+  var ROUTE_RECHECK_DEBOUNCE_MS = 150;
   var backoffDelay = (attempt) => RETRY_BASE_MS * Math.pow(2, attempt);
   var getPostContainer = (thumb) => {
     const parent = thumb.parentElement;
@@ -2391,6 +2392,7 @@
     const appendPostNodes = (imageList, nodes) => {
       const runScripts = canRunPostScripts();
       nodes.forEach((node) => {
+        if (node.dataset) node.dataset.r34thInfAppended = "1";
         if (node.tagName !== "SCRIPT" || !runScripts) {
           imageList.appendChild(node);
           return;
@@ -2398,6 +2400,7 @@
         const script = document.createElement("script");
         if (node.type) script.type = node.type;
         script.textContent = node.textContent;
+        script.dataset.r34thInfAppended = "1";
         imageList.appendChild(script);
       });
     };
@@ -2524,6 +2527,61 @@
         preloadNext();
       }
     };
+    const CONTENT_SELECTOR = "#content, div.image-list, span.thumb";
+    let routeCheckObserver = null;
+    let routeRecheckTimer = null;
+    let routeRecheckMaxTimer = null;
+    const stopRouteCheck = () => {
+      if (routeCheckObserver) {
+        try {
+          routeCheckObserver.disconnect();
+        } catch {
+        }
+        routeCheckObserver = null;
+      }
+      if (routeRecheckTimer) {
+        clearTimeout(routeRecheckTimer);
+        routeRecheckTimer = null;
+      }
+      if (routeRecheckMaxTimer) {
+        clearTimeout(routeRecheckMaxTimer);
+        routeRecheckMaxTimer = null;
+      }
+    };
+    const measureNow = () => {
+      state.scrollCheckAt = 0;
+      onScroll();
+    };
+    const isOwnAppend = (node) => !!(node && node.dataset && node.dataset.r34thInfAppended === "1");
+    const contentChangedBy = (mutations) => (mutations || []).some((m) => {
+      if (m.type !== "childList") return false;
+      const added = Array.from(m.addedNodes || []).filter((n) => n.nodeType === 1 && !isOwnAppend(n));
+      if (!added.length) return false;
+      const target = m.target?.nodeType === 1 ? m.target : m.target?.parentElement;
+      if (target?.closest?.(CONTENT_SELECTOR)) return true;
+      return added.some((n) => n.matches?.(CONTENT_SELECTOR) || n.querySelector?.(CONTENT_SELECTOR));
+    });
+    const watchContentSwap = () => {
+      stopRouteCheck();
+      const expectedHref = location.href;
+      routeCheckObserver = new MutationObserver((mutations) => {
+        if (location.href !== expectedHref) {
+          stopRouteCheck();
+          return;
+        }
+        if (!contentChangedBy(mutations)) return;
+        if (routeRecheckTimer) clearTimeout(routeRecheckTimer);
+        routeRecheckTimer = setTimeout(() => {
+          stopRouteCheck();
+          measureNow();
+        }, ROUTE_RECHECK_DEBOUNCE_MS);
+      });
+      routeCheckObserver.observe(document.body, { childList: true, subtree: true });
+      routeRecheckMaxTimer = setTimeout(() => {
+        stopRouteCheck();
+        measureNow();
+      }, CONSTANTS.ROUTE_TRANSITION_MAX_WAIT_MS);
+    };
     const detectPagetual = () => {
       try {
         if (window.pagetual || typeof unsafeWindow !== "undefined" && (unsafeWindow.pagetual || unsafeWindow.pagetualRule || unsafeWindow.pagetualRules)) {
@@ -2546,8 +2604,15 @@
     };
     const onRouteChange = () => {
       const info2 = getRouteInfo();
-      if (info2.scrollable) resetForRoute(info2);
-      else clearStatus();
+      if (info2.scrollable) {
+        resetForRoute(info2);
+        state.scrollCheckAt = 0;
+        onScroll();
+        watchContentSwap();
+      } else {
+        stopRouteCheck();
+        clearStatus();
+      }
     };
     const info = getRouteInfo();
     if (info.scrollable) {

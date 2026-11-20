@@ -12,7 +12,7 @@
 //     (window.__r34thFavCache), damit SmartSkip+ die neuen Thumbs filtern kann.
 // Wird die Pagetual-Erweiterung erkannt, erscheint einmal ein Hinweis, sie zu
 // deaktivieren (sonst laden beide parallel und es gibt doppelte Posts).
-import { getRoute, getPerPage } from './core.js';
+import { getRoute, getPerPage, CONSTANTS } from './core.js';
 import { normalizeTag } from './parser.js';
 import { INFINITE_SCROLL_CSS } from './css.js';
 
@@ -23,6 +23,7 @@ const PRELOAD_THRESHOLD = 2200; // px vor dem Seitenende: nächste Seite vorlade
 const RATE_INTERVAL_MS = 500;   // Mindestabstand zwischen Requests
 const MAX_RETRIES = 3;          // Retry-Versuche bei Challenge-/Fehlerseiten
 const RETRY_BASE_MS = 1000;     // Backoff-Basis: 1000, 2000, 4000 ms
+const ROUTE_RECHECK_DEBOUNCE_MS = 150; // Ruhephase nach dem Content-Tausch (SPA)
 
 // Exponentieller Backoff für Retry-Versuche (pure, unit-testbar).
 export const backoffDelay = (attempt) => RETRY_BASE_MS * Math.pow(2, attempt);
@@ -219,6 +220,9 @@ const setupInfiniteScroll = () => {
     const appendPostNodes = (imageList, nodes) => {
         const runScripts = canRunPostScripts();
         nodes.forEach(node => {
+            // Eigene Nachlade-Knoten markieren: der Route-Recheck nach dem
+            // Content-Tausch darf sie nicht als Seitenwechsel-Mutation werten.
+            if (node.dataset) node.dataset.r34thInfAppended = '1';
             if (node.tagName !== 'SCRIPT' || !runScripts) {
                 imageList.appendChild(node);
                 return;
@@ -226,6 +230,7 @@ const setupInfiniteScroll = () => {
             const script = document.createElement('script');
             if (node.type) script.type = node.type;
             script.textContent = node.textContent;
+            script.dataset.r34thInfAppended = '1';
             imageList.appendChild(script);
         });
     };
@@ -374,6 +379,48 @@ const setupInfiniteScroll = () => {
         }
     };
 
+    // --- Route-Recheck nach dem Content-Tausch -----------------------------
+    // rule34 ersetzt #content oft erst NACH pushState. Der sofortige Check in
+    // onRouteChange() würde dann noch die alte Seite messen. Deshalb wird während
+    // der Route-Transition auf den eigentlichen Content-Tausch gehorcht und die
+    // Positionsprüfung danach genau einmal wiederholt.
+    const CONTENT_SELECTOR = '#content, div.image-list, span.thumb';
+    let routeCheckObserver = null;
+    let routeRecheckTimer = null;
+    let routeRecheckMaxTimer = null;
+    const stopRouteCheck = () => {
+        if (routeCheckObserver) { try { routeCheckObserver.disconnect(); } catch { /* ignore */ } routeCheckObserver = null; }
+        if (routeRecheckTimer) { clearTimeout(routeRecheckTimer); routeRecheckTimer = null; }
+        if (routeRecheckMaxTimer) { clearTimeout(routeRecheckMaxTimer); routeRecheckMaxTimer = null; }
+    };
+    const measureNow = () => { state.scrollCheckAt = 0; onScroll(); };
+    const isOwnAppend = node => !!(node && node.dataset && node.dataset.r34thInfAppended === '1');
+    const contentChangedBy = mutations => (mutations || []).some(m => {
+        if (m.type !== 'childList') return false;
+        const added = Array.from(m.addedNodes || []).filter(n => n.nodeType === 1 && !isOwnAppend(n));
+        // Reine Entfernung (alter Content wird abgebaut) → auf den Aufbau warten.
+        if (!added.length) return false;
+        const target = m.target?.nodeType === 1 ? m.target : m.target?.parentElement;
+        if (target?.closest?.(CONTENT_SELECTOR)) return true;
+        return added.some(n => n.matches?.(CONTENT_SELECTOR) || n.querySelector?.(CONTENT_SELECTOR));
+    });
+    const watchContentSwap = () => {
+        stopRouteCheck();
+        const expectedHref = location.href;
+        routeCheckObserver = new MutationObserver(mutations => {
+            if (location.href !== expectedHref) { stopRouteCheck(); return; } // neue Navigation übernimmt
+            if (!contentChangedBy(mutations)) return;
+            // Der Tausch kann aus mehreren Schritten bestehen → erst nach einer
+            // kurzen Ruhephase messen (wie die Route-Transition in init.js).
+            if (routeRecheckTimer) clearTimeout(routeRecheckTimer);
+            routeRecheckTimer = setTimeout(() => { stopRouteCheck(); measureNow(); }, ROUTE_RECHECK_DEBOUNCE_MS);
+        });
+        routeCheckObserver.observe(document.body, { childList: true, subtree: true });
+        // Fallback, falls kein Content-Signal kommt (z.B. In-place-Update):
+        // nach dem maximalen Wartezeitfenster trotzdem einmal nachmessen.
+        routeRecheckMaxTimer = setTimeout(() => { stopRouteCheck(); measureNow(); }, CONSTANTS.ROUTE_TRANSITION_MAX_WAIT_MS);
+    };
+
     // Pagetual-Erkennung → einmaliger Hinweis, die Erweiterung zu deaktivieren
     const detectPagetual = () => {
         try {
@@ -398,8 +445,21 @@ const setupInfiniteScroll = () => {
 
     const onRouteChange = () => {
         const info = getRouteInfo();
-        if (info.scrollable) resetForRoute(info);
-        else clearStatus();
+        if (info.scrollable) {
+            resetForRoute(info);
+            // Sofort messen (falls der Content bereits getauscht ist): Steht die
+            // neue Liste am (oder nahe am) Ende, lädt der Infinite-Scroll direkt
+            // nach, statt auf den nächsten Scroll zu warten. scrollCheckAt wird
+            // zurückgesetzt, damit der Scroll-Throttle den Check nicht verschluckt.
+            state.scrollCheckAt = 0;
+            onScroll();
+            // Und nach dem eigentlichen Content-Tausch noch einmal: rule34
+            // ersetzt #content oft erst NACH pushState.
+            watchContentSwap();
+        } else {
+            stopRouteCheck();
+            clearStatus();
+        }
     };
 
     // Initial: Route einrichten + einmaliger synchroner Check, damit auch kurze

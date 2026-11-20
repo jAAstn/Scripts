@@ -719,6 +719,34 @@ Build-Artefakt `Rule34 Combined Scripts.js` (@version 5.41).
 
 ---
 
+## v5.43 – Infinite-Scroll prüft die Scroll-Position nach SPA-Navigation (auch nach dem Content-Tausch)
+
+**Problem:** Bei einer SPA-Navigation (`pushState`) blieb eine Liste, die bereits am
+Seitenende stand, ohne Nachladen stehen. `onRouteChange()` setzte den Zustand zwar
+zurück, prüfte aber nie die Scroll-Position – der nächste Batch startete erst beim
+nächsten Scroll-Event. Zusätzlich ersetzt rule34 `#content` oft erst **nach**
+`pushState`, sodass ein sofortiger Check noch die alte Seite messen würde.
+
+**Änderungen (infinite-scroll.js):**
+- **Sofortiger Check nach dem Reset:** `onRouteChange()` ruft nach
+  `resetForRoute()` einmal `onScroll()` auf. `state.scrollCheckAt` wird vorher
+  zurückgesetzt, damit der 200-ms-Scroll-Throttle den Check nicht verschluckt.
+  Steht die neue Seite am (oder nahe am) Ende, läuft der normale Pfad
+  (600-px-Schwelle → 250-ms-Debounce → `loadMore`).
+- **Zweiter Check nach dem eigentlichen Content-Tausch:** Während der
+  Route-Transition beobachtet ein `MutationObserver` `document.body`
+  (childList/subtree) auf Content-Mutationen (`#content`, `div.image-list`,
+  `span.thumb`), wartet eine Ruhephase von 150 ms ab und misst danach erneut.
+  Reine Entfernungen (Abbau des alten Contents) werden ignoriert, eigene
+  Nachlade-Knoten sind mit `data-r34th-inf-appended="1"` markiert und lösen
+  keinen Re-Check aus. Nach dem Re-Check – oder nach
+  `ROUTE_TRANSITION_MAX_WAIT_MS` als Fallback – wird der Observer abgehängt:
+  kein dauerhafter Beobachter, kein Kreislauf.
+
+**Betroffen:** src/infinite-scroll.js; Build-Artefakt `Rule34 Combined Scripts.js` (@version 5.43).
+
+---
+
 ## Häufige Befehle (Entwicklung)
 
 Kurzreferenz für den täglichen Workflow – alle Befehle im Projektordner `Rule34 Combined Scripts/`:
