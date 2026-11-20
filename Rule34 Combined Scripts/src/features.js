@@ -134,6 +134,10 @@ import { HEADER_CSS, PAGE_INDICATOR_CSS, BLACKLIST_CSS } from './css.js';
     // Relativer Selektor (kein "#content >"-Anker) macht das unabhängig davon, ob
     // pagetual Spans direkt einfügt oder in einem Wrapper-Container verpackt.
     const isSpanEmpty = (span) => {
+        // Ein Thumb mit Bild/Video ist nie "leer" – auch ohne Anker (z.B. ein
+        // Lazy-Platzhalter oder ein fehlgeschlagenes Laden). Sonst würde
+        // hideEmptyThumbSpans echten Inhalt löschen (Container + posts[id]-Script).
+        if (span.querySelector('img, video')) return false;
         if (span.children.length === 0) return true;
         const links = span.querySelectorAll('a');
         for (let i = 0; i < links.length; i++) {
@@ -374,7 +378,7 @@ import { HEADER_CSS, PAGE_INDICATOR_CSS, BLACKLIST_CSS } from './css.js';
                 // Echte Navigation (neue PID im URL) hat Vorrang vor dem
                 // Infinite-Scroll-Zähler.
                 currentPageOverride = null;
-                if (!getRoute().url.hash) totalPages = null;
+                totalPages = null;
                 updateDisplay();
             } catch (e) {
                 console.debug('[PageIndicator] Fehler:', e);

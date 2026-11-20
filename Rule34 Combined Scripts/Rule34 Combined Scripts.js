@@ -2,7 +2,7 @@
 // @name         Rule34 Combined Scripts
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      5.40
+// @version      5.41
 // @description  Combines multiple scripts for rule34 with performance improvements, UI Panel, API key support + integrated Tag Hider++ (live toggle, no reload).
 // @match        https://rule34.xxx/*
 // @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAAAAGVQALYondf////+67aQPAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC
@@ -698,6 +698,7 @@
       rules = rulesFor(profile());
       compiled = compileRules(rules);
       reapply();
+      initObservers({ force: true });
       refreshBlacklistedSidebar();
       updatePanelState();
     };
@@ -1089,26 +1090,38 @@
       return Array.from(found);
     };
     let observersInitialized = false;
-    const initObservers = () => {
-      if (observersInitialized) return;
+    let routeObserver = null;
+    const detachRouteObserver = () => {
+      if (!routeObserver) return;
+      try {
+        routeObserver.disconnect();
+      } catch {
+      }
+      const idx = observers.indexOf(routeObserver);
+      if (idx !== -1) observers.splice(idx, 1);
+      routeObserver = null;
+    };
+    const initObservers = (options = {}) => {
+      if (observersInitialized && !options.force) return;
+      if (options.force) detachRouteObserver();
       observersInitialized = true;
       const r = getRoute();
       if (r.section === "list" || !r.page) {
-        const obs = new MutationObserver(makeMutationCoalesced((ms) => {
+        routeObserver = new MutationObserver(makeMutationCoalesced((ms) => {
           const cands = collectMutationThumbs(ms);
           if (cands.length) processListPage(cands);
         }));
-        obs.observe(document.documentElement, observerOptions);
-        observers.push(obs);
+        routeObserver.observe(document.documentElement, observerOptions);
+        observers.push(routeObserver);
         processListPage();
         refreshBlacklistedSidebar();
       } else if (r.isFavoritesPage) {
-        const obs = new MutationObserver(makeMutationCoalesced((ms) => {
+        routeObserver = new MutationObserver(makeMutationCoalesced((ms) => {
           const relevant = (ms || []).some((m) => m.type === "attributes" ? !!(m.target.closest && m.target.closest(".thumb")) : m.type === "characterData" ? !!(m.target.parentElement && m.target.parentElement.closest("script, .thumb")) : Array.from(m.addedNodes || []).some((n) => n.nodeType === 1 && (n.matches && (n.matches('.thumb, script, a[href*="page=post"]') || n.querySelector('.thumb, script, a[href*="page=post"]')))));
           if (relevant) processFavoritesPage();
         }));
-        obs.observe(document.documentElement, observerOptions);
-        observers.push(obs);
+        routeObserver.observe(document.documentElement, observerOptions);
+        observers.push(routeObserver);
         processFavoritesPage();
         refreshBlacklistedSidebar();
       } else if (r.isPostView && !isRouteLockedOff()) {
@@ -1195,6 +1208,7 @@
     }
   };
   var isSpanEmpty = (span) => {
+    if (span.querySelector("img, video")) return false;
     if (span.children.length === 0) return true;
     const links = span.querySelectorAll("a");
     for (let i = 0; i < links.length; i++) {
@@ -1405,7 +1419,7 @@
           document.body.appendChild(indicator);
         }
         currentPageOverride = null;
-        if (!getRoute().url.hash) totalPages = null;
+        totalPages = null;
         updateDisplay();
       } catch (e) {
         console.debug("[PageIndicator] Fehler:", e);

@@ -681,6 +681,44 @@ Build-Artefakt `Rule34 Combined Scripts.js` (@version 5.40).
 
 ---
 
+## v5.41 – Bugfixes: Löschschutz für Thumbs mit Bild, Observer-Neuaufbau bei SPA-Navigation, Seiten-Indikator
+
+**Ziel:** Drei Review-Funde beheben, die sich im Alltag als Datenverlust bzw. als
+"Feature greift nach dem Seitenwechsel nicht mehr" bemerkbar machen – ohne
+Verhaltensänderung an den übrigen Features.
+
+**Änderungen:**
+
+1. **`hideEmptyThumbSpans` löscht keine Thumbs mit Bild/Video mehr (features.js):**
+   `isSpanEmpty()` prüfte nur "hat sichtbare Anker". Ein `span.thumb` mit Bild, aber
+   ohne (oder nur mit verstecktem) Anker – z. B. ein Lazy-Platzhalter oder ein
+   fehlgeschlagenes Laden – galt damit als leer und wurde über
+   `removePostContainer()` **endgültig** entfernt (inklusive `posts[id]`-Script).
+   Neu: Enthält der Span ein `img` oder `video`, gilt er nie als leer; die
+   bisherige Prüfung greift nur noch für wirklich leere Container.
+
+2. **Tag-Hider-Observer werden bei SPA-Navigation neu aufgebaut (tag-hider.js):**
+   `initObservers()` registrierte den Observer einmalig für die **Start**-Route
+   (`observersInitialized`). Startete man auf einer Post-Ansicht (dort gesperrt,
+   also ganz ohne Observer), blieb die restliche Session über kein Tag-Hider-
+   Observer aktiv; nach einem Wechsel Liste ↔ Favoriten lief der falsche Callback.
+   Neu: `routeObserver` + `detachRouteObserver()`; `initObservers({ force: true })`
+   hängt den alten Observer ab (inkl. Entfernen aus der zentralen
+   `observers`-Liste) und baut den passenden für die aktuelle Route auf.
+   `reloadForRoute()` ruft das nach `reapply()` auf.
+
+3. **Seiten-Indikator: `totalPages` wird bei jeder Navigation neu gelesen (features.js):**
+   Der Reset hing an `if (!getRoute().url.hash)` – eine Bedingung ohne Bezug zur
+   Seitenzahl. Bei URLs mit Hash blieb die Gesamtseitenzahl der vorherigen Route
+   stehen. Jetzt wird `totalPages` bei jeder echten Navigation unbedingt
+   zurückgesetzt und aus dem aktuellen Paginator neu bestimmt.
+
+**Betroffen:** src/features.js (`isSpanEmpty`, `updatePageIndicator`),
+src/tag-hider.js (`initObservers`, `detachRouteObserver`, `reloadForRoute`);
+Build-Artefakt `Rule34 Combined Scripts.js` (@version 5.41).
+
+---
+
 ## Häufige Befehle (Entwicklung)
 
 Kurzreferenz für den täglichen Workflow – alle Befehle im Projektordner `Rule34 Combined Scripts/`:

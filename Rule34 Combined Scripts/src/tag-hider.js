@@ -220,6 +220,8 @@ import { TAG_CSS, WEBM_HIDE_CSS } from './css.js';
             rules = rulesFor(profile());
             compiled = compileRules(rules);
             reapply();
+            // Observer an die neue Route binden (Liste ↔ Favoriten ↔ Post-Ansicht).
+            initObservers({ force: true });
             refreshBlacklistedSidebar();
             updatePanelState();
         };
@@ -556,19 +558,33 @@ import { TAG_CSS, WEBM_HIDE_CSS } from './css.js';
             return Array.from(found);
         };
         let observersInitialized = false;
-        const initObservers = () => {
-            // Idempotent: nur EIN Observer-Satz pro Session (keine Doppel-Verarbeitung)
-            if (observersInitialized) return;
+        // Aktueller Routen-Observer (Liste ODER Favoriten). Bei SPA-Navigation wird
+        // er abgehängt und für die neue Route neu aufgebaut – sonst bliebe z.B. nach
+        // dem Start auf einer Post-Ansicht (gesperrt, kein Observer) die ganze
+        // Session über kein Tag-Hider-Observer aktiv.
+        let routeObserver = null;
+        const detachRouteObserver = () => {
+            if (!routeObserver) return;
+            try { routeObserver.disconnect(); } catch { /* ignore */ }
+            const idx = observers.indexOf(routeObserver);
+            if (idx !== -1) observers.splice(idx, 1);
+            routeObserver = null;
+        };
+        const initObservers = (options = {}) => {
+            // Idempotent, solange nicht explizit neu aufgebaut werden soll –
+            // reloadForRoute() ruft mit { force: true } auf (SPA-Navigation).
+            if (observersInitialized && !options.force) return;
+            if (options.force) detachRouteObserver();
             observersInitialized = true;
             const r = getRoute();
             if (r.section === 'list' || !r.page) {
-                const obs = new MutationObserver(makeMutationCoalesced(ms => { const cands = collectMutationThumbs(ms); if (cands.length) processListPage(cands); }));
-                obs.observe(document.documentElement, observerOptions);
-                observers.push(obs);
+                routeObserver = new MutationObserver(makeMutationCoalesced(ms => { const cands = collectMutationThumbs(ms); if (cands.length) processListPage(cands); }));
+                routeObserver.observe(document.documentElement, observerOptions);
+                observers.push(routeObserver);
                 processListPage();
                 refreshBlacklistedSidebar();
             } else if (r.isFavoritesPage) {
-                const obs = new MutationObserver(makeMutationCoalesced(ms => {
+                routeObserver = new MutationObserver(makeMutationCoalesced(ms => {
                     const relevant = (ms || []).some(m => m.type === 'attributes'
                                                      ? !!(m.target.closest && m.target.closest('.thumb'))
                                                      : m.type === 'characterData'
@@ -576,8 +592,8 @@ import { TAG_CSS, WEBM_HIDE_CSS } from './css.js';
                                                      : Array.from(m.addedNodes || []).some(n => n.nodeType === 1 && (n.matches && (n.matches('.thumb, script, a[href*="page=post"]') || n.querySelector('.thumb, script, a[href*="page=post"]')))));
                     if (relevant) processFavoritesPage();
                 }));
-                obs.observe(document.documentElement, observerOptions);
-                observers.push(obs);
+                routeObserver.observe(document.documentElement, observerOptions);
+                observers.push(routeObserver);
                 processFavoritesPage();
                 refreshBlacklistedSidebar();
             } else if (r.isPostView && !isRouteLockedOff()) {
