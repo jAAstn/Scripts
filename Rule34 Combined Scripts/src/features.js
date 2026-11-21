@@ -133,11 +133,35 @@ import { HEADER_CSS, PAGE_INDICATOR_CSS, BLACKLIST_CSS } from './css.js';
     // die gesamte #content > div.image-list erweitert.
     // Relativer Selektor (kein "#content >"-Anker) macht das unabhängig davon, ob
     // pagetual Spans direkt einfügt oder in einem Wrapper-Container verpackt.
+    // Echtes Markup (Favoriten-Seite, geprüft am 2026-11-21):
+    // <span style="display:grid"> <span class="thumb"> <a id="p<id>" style="display:none">
+    //   <img src="…/thumbnail_….jpg?..."> </a> </span> </span> <script>posts[id]={…}</script>
+    // rule34 blockt einen Post der Seiten-Blacklist ("overall"), indem es genau
+    // diesen Anker per jQuery-.hide() auf display:none setzt. Das <img> bleibt im
+    // DOM (Computed-Display bleibt "inline") – deshalb muss der Löschschutz aus
+    // v5.41 unsichtbare Medien erkennen, sonst bleibt der leere 200×200-Kasten.
+    const SITE_BLACKLIST_IMG = 'img.blacklist-img, img[src*="blacklisted.png"]';
+    const isHiddenMedia = (el, stopAt) => {
+        // Nur Inline-Style und hidden-Attribut: das ist der gemessene Mechanismus
+        // (jQuery-.hide() schreibt inline) und spart getComputedStyle-Layouts.
+        for (let node = el; node && node !== stopAt; node = node.parentElement) {
+            if (node.hasAttribute?.('hidden')) return true;
+            if (/display\s*:\s*none/i.test(node.getAttribute?.('style') || '')) return true;
+        }
+        return false;
+    };
     const isSpanEmpty = (span) => {
-        // Ein Thumb mit Bild/Video ist nie "leer" – auch ohne Anker (z.B. ein
+        // Ein sichtbares Bild/Video ist nie "leer" – auch ohne Anker (z.B. ein
         // Lazy-Platzhalter oder ein fehlgeschlagenes Laden). Sonst würde
         // hideEmptyThumbSpans echten Inhalt löschen (Container + posts[id]-Script).
-        if (span.querySelector('img, video')) return false;
+        // Unsichtbare Bilder (vom Site-Blacklist versteckt) zählen dagegen nicht.
+        const media = span.querySelectorAll('img, video');
+        for (let i = 0; i < media.length; i++) {
+            const node = media[i];
+            if (node.tagName === 'IMG' && node.matches(SITE_BLACKLIST_IMG)) continue;
+            if (isHiddenMedia(node, span)) continue;
+            return false;
+        }
         if (span.children.length === 0) return true;
         const links = span.querySelectorAll('a');
         for (let i = 0; i < links.length; i++) {

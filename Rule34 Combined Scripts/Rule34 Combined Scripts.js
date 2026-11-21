@@ -2,7 +2,7 @@
 // @name         Rule34 Combined Scripts
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      5.43
+// @version      5.44
 // @description  Combines multiple scripts for rule34 with performance improvements, UI Panel, API key support + integrated Tag Hider++ (live toggle, no reload).
 // @match        https://rule34.xxx/*
 // @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAAAAGVQALYondf////+67aQPAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC
@@ -1207,8 +1207,22 @@
       });
     }
   };
+  var SITE_BLACKLIST_IMG = 'img.blacklist-img, img[src*="blacklisted.png"]';
+  var isHiddenMedia = (el, stopAt) => {
+    for (let node = el; node && node !== stopAt; node = node.parentElement) {
+      if (node.hasAttribute?.("hidden")) return true;
+      if (/display\s*:\s*none/i.test(node.getAttribute?.("style") || "")) return true;
+    }
+    return false;
+  };
   var isSpanEmpty = (span) => {
-    if (span.querySelector("img, video")) return false;
+    const media = span.querySelectorAll("img, video");
+    for (let i = 0; i < media.length; i++) {
+      const node = media[i];
+      if (node.tagName === "IMG" && node.matches(SITE_BLACKLIST_IMG)) continue;
+      if (isHiddenMedia(node, span)) continue;
+      return false;
+    }
     if (span.children.length === 0) return true;
     const links = span.querySelectorAll("a");
     for (let i = 0; i < links.length; i++) {

@@ -24,6 +24,11 @@ const check = (desc, actual, expected) => {
 //   p4  nur unsichtbarer Link          → wird entfernt (Bestandsverhalten)
 //   p5  leer, aber vom Tag-Hider versteckt → bleibt (Guard)
 //   p6  Favoriten-Wrapper mit Bild ohne Anker → Wrapper + Script bleiben
+//   p7  img in per display:none verstecktem Anker (Site-Blacklist) → wird entfernt
+//   p8  1:1 das echte Favoriten-Markup (Wrapper > span.thumb > a#p8[display:none])
+//       → Wrapper + posts[id]-Script werden entfernt
+//   p9  r34-Platzhalterbild (img.blacklist-img) ohne Anker → wird entfernt
+//   p10 echtes Bild + zusätzlicher versteckter Link → bleibt (sichtbarer Inhalt)
 const FIXTURE = `<!DOCTYPE html><html><body>
 <div id="content"><div class="image-list">
   <span class="thumb" id="p1"><img src="//img.rule34.xxx/1.jpg" alt="foo"></span>
@@ -35,6 +40,12 @@ const FIXTURE = `<!DOCTYPE html><html><body>
   <span class="thumb" id="p5" data-r34th-hider-hidden="1"></span>
   <span style="align-self:flex-start;display:grid"><span class="thumb" id="p6"><img src="//img.rule34.xxx/6.jpg" alt="baz"></span><br></span>
   <script>posts[6] = {"tags":"baz"};</script>
+  <span class="thumb" id="p7"><a href="index.php?page=post&amp;s=view&amp;id=7" style="display:none"><img src="//img.rule34.xxx/7.jpg" alt="blocked"></a></span>
+  <script>posts[7] = {"tags":"blocked"};</script>
+  <span style="align-self: flex-start; display: grid; grid-template-rows: auto 10px;"><span class="thumb"><a id="p8" href="index.php?page=post&amp;s=view&amp;id=8" style="display: none;"><img src="//img.rule34.xxx/thumbnail_8.jpg?8" alt="blocked"></a></span></span>
+  <script>posts[8] = {"tags":"blocked2"};</script>
+  <span class="thumb" id="p9"><img class="blacklist-img" src="//rule34.xxx/blacklisted.png" alt="blacklisted"></span>
+  <span class="thumb" id="p10"><a href="index.php?page=post&amp;s=view&amp;id=10"><img src="//img.rule34.xxx/10.jpg" alt="ok"></a><a href="#" style="display:none">x</a></span>
 </div></div></body></html>`;
 
 const { document } = parseHTML(FIXTURE);
@@ -49,6 +60,9 @@ global.window = { addEventListener: () => {}, dispatchEvent: () => true };
 const { hideEmptyThumbSpans } = await import('../src/features.js');
 
 const alive = id => !!document.getElementById(id);
+// Auf den Favoriten-Seiten sitzt die Post-ID auf dem Anker (a#p<id>), das
+// span.thumb selbst hat keine id – so wie im echten Markup vom 2026-11-21.
+const aliveAnchor = id => !!document.querySelector('a#p' + id);
 const hasScript = id => Array.from(document.querySelectorAll('script'))
     .some(s => (s.textContent || '').includes(`posts[${id}]`));
 
@@ -65,6 +79,12 @@ check('p4 (nur unsichtbarer Link) wird entfernt', alive('p4'), false);
 check('p5 (vom Tag-Hider versteckt) bleibt erhalten', alive('p5'), true);
 check('p6 (Favoriten-Thumb mit Bild ohne Anker) bleibt erhalten', alive('p6'), true);
 check('p6 Wrapper und posts[id]-Script bleiben erhalten', hasScript(6), true);
+check('p7 (Bild im per display:none versteckten Anker) wird entfernt', alive('p7'), false);
+check('p7 zugehöriges Script wird mit entfernt', hasScript(7), false);
+check('p8 (echtes Favoriten-Markup, versteckter Anker a#p8) wird entfernt', aliveAnchor(8), false);
+check('p8 posts[id]-Script wird mit entfernt', hasScript(8), false);
+check('p9 (r34-Platzhalterbild ohne Anker) wird entfernt', alive('p9'), false);
+check('p10 (echtes Bild + versteckter Zweitlink) bleibt erhalten', alive('p10'), true);
 
 console.log('\nDirekter ctx (span selbst) – idempotent:');
 hideEmptyThumbSpans(document.getElementById('p1'));

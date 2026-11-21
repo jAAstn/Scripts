@@ -719,6 +719,61 @@ Build-Artefakt `Rule34 Combined Scripts.js` (@version 5.41).
 
 ---
 
+## v5.44 – Geblockte Posts (rule34-Blacklist) lassen keinen leeren Thumb-Kasten mehr stehen
+
+**Problem:** Seit v5.41 blieb bei deaktiviertem "Hide blacklisted" für Posts, die
+rule34 über seine eigene ("overall") Blacklist ausblendet, ein leerer Kasten im
+Grid stehen. Ursache: Der v5.41-Löschschutz in `isSpanEmpty()` behandelte **jedes**
+`img` im Thumb als Inhalt. rule34 lässt bei einem geblockten Post den Thumb stehen
+und versteckt Bild und/oder Anker per `.hide()` (`display:none`) bzw. setzt ein
+Platzhalter-Bild (`img.blacklist-img` / `.../blacklisted.png`) ein – für
+`hideEmptyThumbSpans()` war der Container damit "nicht leer". Mit aktivem
+`hideBlacklisted` fiel das nicht auf, weil dieses Feature die Inhalte selbst
+entfernt (bzw. per `BLACKLIST_CSS` ausblendet).
+
+**Echtes Markup (am 2026-11-21 auf der Favoriten-Seite geprüft):**
+
+```html
+<span style="align-self: flex-start; display: grid; grid-template-rows: auto 10px;">
+  <span class="thumb"><a id="p<id>" style="display: none;"><img src="…/thumbnail_….jpg?<id>"></a></span>
+</span>
+<script>posts[<id>] = { tags: "…" };</script>
+```
+
+Die Post-ID sitzt auf dem Anker (`a#p<id>`), nicht auf `span.thumb`; geblockt wird
+per jQuery-`.hide()` auf genau diesem Anker. Das `img` bleibt dabei im DOM und
+behält `display: inline` – nur inline gesetzte Styles (`hidden`-Attribut bzw.
+`display:none` am Bild oder einem Vorfahren) zeigen den Block.
+
+**Änderungen (features.js):**
+- Neu: `isHiddenMedia()` prüft für ein `img`/`video`, ob es selbst oder ein Vorfahr
+  (bis zum Thumb) per `hidden`-Attribut oder inline `display:none` unsichtbar ist
+  – ohne `getComputedStyle`, weil der gemessene Mechanismus inline ist und der
+  Pfad so keinen Layout-Flush auslöst.
+- `isSpanEmpty()` wertet nur noch **sichtbare** Bilder/Videos als Inhalt. Sind alle
+  Medien unsichtbar oder ausschließlich r34-Blacklist-Platzhalter
+  (`SITE_BLACKLIST_IMG = 'img.blacklist-img, img[src*="blacklisted.png"]'`), greift
+  wieder die normale Leer-Prüfung: `removePostContainer()` entfernt den Wrapper
+  (`span[style*=grid]`) samt `posts[id]`-Script wie vor v5.41.
+- Echte, sichtbare Bilder/Videos (Lazy-Platzhalter, fehlgeschlagene Ladevorgänge)
+  schützen den Thumb unverändert – der Datenverlust-Schutz aus v5.41 bleibt.
+
+**Verifikation am echten Markup:** Mit der Produktionslogik gegen die Live-Seite
+geprüft – normales Thumb → `isSpanEmpty() === false` (kein Fehlalarm), mit
+`display:none` auf `a#p<id>` → `true` (Wrapper + Script werden entfernt), nach dem
+Zurücksetzen wieder `false`. `removePostContainer()` erkennt den Wrapper korrekt,
+sein `nextElementSibling` ist das `posts[id]`-Script.
+
+**Tests:** `test/features.test.mjs` um fünf Fälle erweitert, einer davon 1:1 das
+echte Favoriten-Markup (Wrapper > `span.thumb` > `a#p<id>[display:none]`), jeweils
+inkl. `posts[id]`-Script, dazu Platzhalterbild ohne Anker und echtes Bild mit
+zusätzlichem verstecktem Link (16 statt 10 Checks).
+
+**Betroffen:** src/features.js, test/features.test.mjs;
+Build-Artefakt `Rule34 Combined Scripts.js` (@version 5.44).
+
+---
+
 ## v5.43 – Infinite-Scroll prüft die Scroll-Position nach SPA-Navigation (auch nach dem Content-Tausch)
 
 **Problem:** Bei einer SPA-Navigation (`pushState`) blieb eine Liste, die bereits am
