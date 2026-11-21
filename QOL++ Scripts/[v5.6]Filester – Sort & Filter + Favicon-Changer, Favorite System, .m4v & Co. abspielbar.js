@@ -2,16 +2,18 @@
 // @name         Filester – Sort & Filter + Favicon-Changer, Favorite System
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      5.5
-// @description  Lädt alle Seiten, cached via IndexedDB, sortierbar + Live Name-Filter. Integriert sich nativ ins Website-Design.
+// @version      5.6
+// @description  Lädt alle Seiten, cached via IndexedDB, sortierbar + Live Name-Filter. Integriert sich nativ ins Website-Design. Spielt .m4v & Co. über einen Video-Fallback ab.
 // @include      *://filester.*/f/*
 // @include      *://filester.*/manager*
 // @include      *://filester.*/*
+// @run-at       document-idle
 // @tag          Eigene Scripts
 // @grant        GM_xmlhttpRequest
 // @grant        GM_addStyle
 // @grant        GM_getValue
 // @grant        GM_setValue
+// @grant        unsafeWindow
 // @icon         https://i.imgur.com/UHBpiNq.png
 // @connect      *
 // ==/UserScript==
@@ -994,18 +996,18 @@ header #fss-fav-btn {
 		for (let i = 0; i < remaining.length; i += MAX_PARALLEL) {
 			const chunk = remaining.slice(i, i + MAX_PARALLEL);
 			await Promise.all(chunk.map(p =>
-																	fetchPage(`${baseUrl}?page=${p}`)
-																	.then(html => {
+										fetchPage(`${baseUrl}?page=${p}`)
+										.then(html => {
 				allItems.push(...extractItems(html));
 				loaded++;
 				updateOverlay(loaded, totalPages, allItems.length);
 			})
-																	.catch(err => {
+										.catch(err => {
 				console.warn(`[Filester Sort] Seite ${p}:`, err);
 				loaded++;
 				updateOverlay(loaded, totalPages, allItems.length);
 			})
-																 ));
+									   ));
 		}
 
 		hideOverlay();
@@ -1335,6 +1337,210 @@ header #fss-fav-btn {
 	}
 
 	// ═══════════════════════════════════════════════════════════
+	// MEDIA-FALLBACK (.m4v & Co.) – /d/-Seiten
+	// ═══════════════════════════════════════════════════════════
+	// Die Seite legt window.loadVideo nur für mp4|webm|mov|avi|mkv an.
+	// Bei anderen Video-Endungen (z. B. .m4v) fehlt die Funktion und der
+	// Player wirft "window.loadVideo is not a function". Hier wird sie
+	// bei Bedarf nachgeliefert – inkl. Token-Fetch, CDN-Wahl und Plyr-Init.
+	const MEDIA_FALLBACK_CDNS = [
+		'https://cn1.filester.me',
+		'https://p1.filester.me',
+		'https://rs2.filester.me'
+	];
+
+	// Zusätzliche Endungen, die die Seite selbst nicht erkennt
+	// (Seite erkennt nur: mp4|webm|mov|avi|mkv)
+	const MEDIA_EXTRA_EXT = /\.(m4v|ogv|ogm|3gp|3g2|ts|mts|m2ts|mpg|mpeg|flv|wmv|f4v)$/i;
+
+	const mediaLog = (...a) => console.log('[Filester m4v-Fix]', ...a);
+
+	// Das Hauptskript läuft wegen der GM_*-Grants in einer Sandbox: `window`
+	// ist dort nicht das echte Seiten-window. loadVideo & Co. müssen auf
+	// unsafeWindow gesetzt werden, sonst sieht die Seite sie nicht.
+	const pageWindow = (typeof unsafeWindow !== 'undefined') ? unsafeWindow : window;
+
+	function mediaSlug() {
+		const parts = location.pathname.split('/').filter(Boolean);
+		return parts[parts.length - 1];
+	}
+
+	function mediaCdn() {
+		try {
+			const o = sessionStorage.getItem('adminCdnOverride');
+			if (o) return o;
+		} catch (_) {}
+		return MEDIA_FALLBACK_CDNS[Math.floor(Math.random() * MEDIA_FALLBACK_CDNS.length)];
+	}
+
+	async function mediaFetchViewToken() {
+		const res = await fetch(`${location.origin}/v2/api/public/view`, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ file_slug: mediaSlug() })
+		});
+		if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`);
+		return res.json();
+	}
+
+	function mediaBuildUrl(t) {
+		const base = t && t.server ? t.server : mediaCdn();
+		return `${base}/v2/${t.file}?token=${encodeURIComponent(t.token)}`;
+	}
+
+	function mediaShowError(container, msg) {
+		container.innerHTML = `
+            <div class="media-error" style="display:flex;flex-direction:column;align-items:center;justify-content:center;padding:3rem;color:#999;min-height:100px">
+                <div style="font-size:3rem;margin-bottom:1rem;opacity:.5">⚠️</div>
+                <div style="text-align:center">${msg}</div>
+            </div>`;
+	}
+
+	function mediaEnsureVideoElement(overlay) {
+		let video = document.getElementById('videoPlayer');
+		if (video) return video;
+
+		// Falls die Seite kein <video> mitgeliefert hat: selbst eins anlegen
+		const parent = overlay ? overlay.parentElement : document.querySelector('.media-container');
+		if (!parent) return null;
+		video = document.createElement('video');
+		video.id = 'videoPlayer';
+		video.setAttribute('playsinline', '');
+		video.controls = true;
+		video.style.cssText = 'width:100%;height:auto;min-height:400px;background:#000';
+		parent.appendChild(video);
+		return video;
+	}
+
+	async function mediaLoadVideoFallback() {
+		const overlay = document.getElementById('videoPlayOverlay');
+		if (overlay) overlay.style.display = 'none';
+
+		const video = mediaEnsureVideoElement(overlay);
+		if (!video) {
+			console.error('[Filester m4v-Fix] Kein <video>-Element / Container gefunden');
+			return;
+		}
+		const container = video.closest('.media-container') || video.parentElement;
+
+		try {
+			const tokenData = await mediaFetchViewToken();
+			const url = mediaBuildUrl(tokenData);
+			mediaLog('Stream-URL:', url);
+
+			video.querySelectorAll('source').forEach(s => s.remove());
+			video.src = url;
+			video.load();
+
+			video.addEventListener('error', () => {
+				const e = video.error;
+				console.error('[Filester m4v-Fix] Video-Fehler:', e && e.code, e && e.message);
+				if (e && e.code === 4) {
+					mediaShowError(container, 'Der Browser kann dieses Format/diesen Codec nicht abspielen.<br>Bitte herunterladen.');
+				}
+			}, { once: true });
+
+			let player = null;
+			try {
+				if (typeof pageWindow.Plyr !== 'undefined') {
+					const opts = {
+						controls: ['play-large', 'play', 'progress', 'current-time', 'duration',
+								   'mute', 'volume', 'settings', 'pip', 'fullscreen'],
+						settings: ['captions', 'quality', 'speed', 'loop'],
+						speed: { selected: 1, options: [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] },
+						keyboard: { focused: true, global: true },
+						tooltips: { controls: true, seek: true },
+						fullscreen: { enabled: true, fallback: true, iosNative: true },
+						storage: { enabled: true, key: 'plyr' },
+						playsinline: true,
+						clickToPlay: true,
+						hideControls: true,
+						resetOnEnd: false
+					};
+					if (pageWindow.filePreviewVtt) {
+						opts.previewThumbnails = { enabled: true, src: pageWindow.filePreviewVtt };
+					}
+					player = new pageWindow.Plyr(video, opts);
+					pageWindow.videoPlayer = player;
+					player.on('error', e => console.error('[Filester m4v-Fix] Plyr-Fehler:', e));
+					player.play().catch(() => {});
+				}
+			} catch (e) {
+				// Plyr aus der Seiten-Welt ist nicht immer konstruierbar -> native Controls
+				console.warn('[Filester m4v-Fix] Plyr nicht nutzbar, nutze native Controls:', e);
+				player = null;
+			}
+			if (!player) {
+				video.controls = true;
+				video.play().catch(() => {});
+			}
+		} catch (err) {
+			console.error('[Filester m4v-Fix] Setup fehlgeschlagen:', err);
+			mediaShowError(container, 'Unable to load video');
+		}
+	}
+
+	// Manche Manager kapseln das Seiten-window so stark, dass eine Zuweisung
+	// an unsafeWindow die Seite nicht erreicht. Diese Mini-Brücke läuft im
+	// Seitenkontext und stößt den Fallback per DOM-Event an (Events teilen
+	// sich beide Welten). Wird das Inline-Script blockiert, greift weiterhin
+	// window.loadVideo aus der unsafeWindow-Zuweisung.
+	function installMediaBridge() {
+		if (document.getElementById('fss-media-bridge')) return;
+		document.addEventListener('fss-media-fallback', () => mediaLoadVideoFallback());
+
+		const script = document.createElement('script');
+		script.id = 'fss-media-bridge';
+		script.textContent = `(function () {
+			window.loadVideo = function () {
+				document.dispatchEvent(new CustomEvent('fss-media-fallback'));
+			};
+		})();`;
+		(document.head || document.documentElement).appendChild(script);
+		script.remove();
+	}
+
+	function initMediaFallback() {
+		// Nur Datei-Detailseiten (/d/...) haben den Video-Player
+		if (!/^\/d\//.test(location.pathname)) return;
+
+		if (pageWindow.fileName && MEDIA_EXTRA_EXT.test(pageWindow.fileName)) {
+			mediaLog('Erweiterte Dateiendung erkannt:', pageWindow.fileName);
+		}
+
+		const tryInstall = () => {
+			// Seite hat es selbst definiert (mp4, webm, ...) -> nichts anfassen
+			if (typeof pageWindow.loadVideo === 'function') {
+				mediaLog('window.loadVideo existiert bereits – nichts zu tun');
+				return true;
+			}
+
+			// Kein Video-Overlay auf dieser Datei-Seite (Bild, Audio, ...)
+			if (!document.getElementById('videoPlayOverlay')) return false;
+
+			pageWindow.loadVideo = mediaLoadVideoFallback;
+			installMediaBridge();
+			mediaLog('window.loadVideo ergänzt (Dateiname:', pageWindow.fileName || '?', ', Typ:', pageWindow.fileType || '?', ')');
+			return true;
+		};
+
+		if (tryInstall()) return;
+
+		// Overlay/Player wird ggf. erst später gerendert -> kurz beobachten
+		let pending = false;
+		const obs = new MutationObserver(() => {
+			if (pending) return;
+			pending = true;
+			requestAnimationFrame(() => {
+				pending = false;
+				if (tryInstall()) obs.disconnect();
+			});
+		});
+		obs.observe(document.body, { childList: true, subtree: true });
+		setTimeout(() => obs.disconnect(), 15000);
+	}
+
+	// ═══════════════════════════════════════════════════════════
 	// MAIN
 	// ══════════════════════════════════════════════════════════
 	async function main() {
@@ -1357,9 +1563,9 @@ header #fss-fav-btn {
 				// komplett ersetzen. Beobachtet werden nur relevante Änderungen.
 				const observer = new MutationObserver(records => {
 					if (records.some(record => Array.from(record.addedNodes).some(node =>
-																																				node.nodeType === Node.ELEMENT_NODE &&
-																																				(node.matches?.('.files-grid, .file-card') || node.querySelector?.('.files-grid, .file-card'))
-																																			 ))) {
+																				  node.nodeType === Node.ELEMENT_NODE &&
+																				  (node.matches?.('.files-grid, .file-card') || node.querySelector?.('.files-grid, .file-card'))
+																				 ))) {
 						convertManagerGrid();
 					}
 				});
@@ -1420,6 +1626,13 @@ header #fss-fav-btn {
 			hideOverlay();
 			console.error('[Filester Sort]', err);
 		}
+	}
+
+	// Video-Fallback unabhängig vom Grid-Init starten
+	if (document.body) {
+		initMediaFallback();
+	} else {
+		document.addEventListener('DOMContentLoaded', initMediaFallback, { once: true });
 	}
 
 	if (document.readyState === 'loading') {
