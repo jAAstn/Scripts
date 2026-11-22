@@ -2,7 +2,7 @@
 // @name         Image Drag Disabler, Tooltip and Image Zoom Remover
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      3.0.4
+// @version      3.0.5
 // @description  Entfernt Tooltips, verhindert das Ziehen von Bildern/Links und deaktiviert Bild-Zoom (unabhängig ein-/ausschaltbar)
 // @match        *://*/*
 // @grant        GM_getValue
@@ -33,7 +33,10 @@
 
 	const safeGet = (key, fallback) => { try { return GM_getValue(key, fallback); } catch (e) { return fallback; } };
 	const safeSet = (key, value) => { try { GM_setValue(key, value); } catch (e) {} };
-	const getList = (key) => safeGet(key, []) || [];
+	const getList = (key) => {
+		const value = safeGet(key, []);
+		return Array.isArray(value) ? value : [];
+	};
 	const isExcluded = (key) => getList(key).includes(host);
 
 	function toggleExclusion(key) {
@@ -73,13 +76,13 @@
 			if (menuThreshold !== null) { try { GM_unregisterMenuCommand(menuThreshold); } catch (e) {} }
 			try {
 				menuThreshold = GM_registerMenuCommand('⚙️ Set drag threshold', () => {
-				const current = safeGet(KEY_THRESHOLD, 6);
-				const input = prompt('Drag threshold in px (current: ' + current + ')', String(current));
-				if (input === null) return;
-				const val = Number(input);
-				if (!Number.isFinite(val) || val < 0) return;
-				safeSet(KEY_THRESHOLD, val);
-				updateMenus();
+					const current = safeGet(KEY_THRESHOLD, 6);
+					const input = prompt('Drag threshold in px (current: ' + current + ')', String(current));
+					if (input === null) return;
+					const val = Number(input);
+					if (!Number.isFinite(val) || val < 0) return;
+					safeSet(KEY_THRESHOLD, val);
+					updateMenus();
 					setTimeout(() => location.reload(), 300);
 				});
 			} catch (e) { menuThreshold = null; }
@@ -93,19 +96,22 @@
 	// --- TOOLTIP & DRAG SCHUTZ ---
 	if (!ttExcluded) {
 		const originalTitles = new WeakMap();
-		const clearedTitles = new Set();
 
 		// Drag-Verhinderung via CSS statt per-Element Inline-Styles (weniger DOM-Writes)
 		const dragStyle = document.createElement('style');
-		dragStyle.textContent = 'img,picture,a:has(img),a:has(picture){-webkit-user-drag:none!important}';
+		// Getrennte Regeln: ein nicht unterstützter Selektor (a:has) würde sonst die ganze Regel verwerfen
+		dragStyle.textContent = 'img,picture{-webkit-user-drag:none!important}a:has(> img),a:has(> picture){-webkit-user-drag:none!important}';
 		const attachDragStyle = () => (document.head || document.documentElement).appendChild(dragStyle);
 		const scheduleDragStyle = () => {
-			if (typeof requestIdleCallback === 'function') requestIdleCallback(attachDragStyle);
+			if (typeof requestIdleCallback === 'function') requestIdleCallback(attachDragStyle, { timeout: 1000 });
 			else setTimeout(attachDragStyle, 0);
 		};
 		if (document.head) scheduleDragStyle();
 		else document.addEventListener('DOMContentLoaded', scheduleDragStyle, { once: true });
 
+		// Titel erst beim Hover/Fokus verstecken und beim Verlassen wiederherstellen.
+		// Kein proaktives Blanken per MutationObserver: das würde Titel-Daten anderer
+		// Skripte zerstören und bei großen DOM-Änderungen unnötig Arbeit verursachen.
 		const onMouseOver = (e) => {
 			const target = e.target;
 			if (!target || target.nodeType !== 1) return;
@@ -119,7 +125,6 @@
 			if (current) {
 				if (!originalTitles.has(titleEl)) originalTitles.set(titleEl, current);
 				titleEl.setAttribute('title', '');
-				clearedTitles.add(titleEl);
 			}
 		};
 
@@ -133,69 +138,20 @@
 			if (titleEl && originalTitles.has(titleEl)) {
 				try { titleEl.setAttribute('title', originalTitles.get(titleEl)); } catch (err) {}
 				originalTitles.delete(titleEl);
-				clearedTitles.delete(titleEl);
 			}
 		};
 
 		document.addEventListener('mouseover', onMouseOver, { capture: true, passive: true });
 		document.addEventListener('mouseout', onMouseOut, { capture: true, passive: true });
-		document.addEventListener('focusin', onMouseOver, { capture: true, passive: true });
-		document.addEventListener('focusout', onMouseOut, { capture: true, passive: true });
+		document.addEventListener('focusin', onMouseOver, { capture: true });
+		document.addEventListener('focusout', onMouseOut, { capture: true });
 
-		const processTitleNode = (node) => {
-			if (!node || node.nodeType !== 1) return;
-			if (node.hasAttribute && node.hasAttribute('title')) {
-				const current = node.getAttribute('title');
-				if (current) {
-					if (!originalTitles.has(node)) originalTitles.set(node, current);
-					node.setAttribute('title', '');
-					clearedTitles.add(node);
-				}
-			}
-			if (typeof node.querySelectorAll === 'function') {
-				node.querySelectorAll('[title]').forEach(processTitleNode);
-			}
-		};
-
-		const cleanupTitleNode = (node) => {
-			if (!node || node.nodeType !== 1) return;
-			clearedTitles.delete(node);
-			originalTitles.delete(node);
-			if (typeof node.querySelectorAll === 'function') {
-				node.querySelectorAll('*').forEach((el) => {
-					clearedTitles.delete(el);
-					originalTitles.delete(el);
-				});
-			}
-		};
-
-		let titleObserver = null;
-		if (typeof MutationObserver === 'function' && document.documentElement) {
-			titleObserver = new MutationObserver((mutations) => {
-				for (const m of mutations) {
-					for (const node of m.addedNodes) processTitleNode(node);
-					for (const node of m.removedNodes) cleanupTitleNode(node);
-				}
-			});
-			titleObserver.observe(document.documentElement, { childList: true, subtree: true });
-		}
-
-		const restoreAllTitles = () => {
-			for (const el of clearedTitles) {
-				if (originalTitles.has(el)) {
-					try { el.setAttribute('title', originalTitles.get(el)); } catch (e) {}
-					originalTitles.delete(el);
-				}
-			}
-			clearedTitles.clear();
-			if (titleObserver) { try { titleObserver.disconnect(); } catch (e) {} }
-		};
-		window.addEventListener('pagehide', restoreAllTitles);
-		window.addEventListener('beforeunload', restoreAllTitles);
 	}
 
 	// --- IMAGE ZOOM SCHUTZ ---
 	if (!zoomExcluded) {
+		const isImageDocument = (document.contentType || '').startsWith('image/');
+
 		const imgOf = (el) => {
 			if (!el || typeof el.closest !== 'function') return null;
 			// Videos (und deren Unterelemente) nie als Bild behandeln
@@ -203,44 +159,79 @@
 			return el.closest('img') || el.closest('picture');
 		};
 
-		const stopAll = (e) => { e.preventDefault(); };
+		const preventZoom = (e) => { e.preventDefault(); };
 
+		// Wheel bleibt non-passive: Trackpad-Pinch sendet Ctrl+Wheel ohne Tastendruck,
+		// eine dynamische Aktivierung würde diesen Fall verpassen.
 		const onWheel = (e) => {
-			if ((e.ctrlKey || e.metaKey) && imgOf(e.target)) stopAll(e);
+			if ((e.ctrlKey || e.metaKey) && imgOf(e.target)) preventZoom(e);
 		};
 		window.addEventListener('wheel', onWheel, { capture: true, passive: false });
 
 		const onDblClick = (e) => {
-			if (imgOf(e.target)) stopAll(e);
+			if (imgOf(e.target)) preventZoom(e);
 		};
 		window.addEventListener('dblclick', onDblClick, { capture: true });
 
-		// Klicks auf Bilder: Browser-nativen Zoom blockieren (preventDefault)
-		//  - Kein stopPropagation: andere Userscripts (z.B. 1-Click-Download) bleiben funktionsfähig
-		//  - Site-eigene JS-Zoom-Handler (Lightboxen) können dadurch noch ausgelöst werden
+		// Klicks auf Bilder: nur Browser-Zoom blocken, Navigation nicht anfassen
+		//  - Standalone-Bilddokument (direkte Bild-URL): Klick-Zoom blocken
+		//  - Verlinkte Bilder: normal navigieren, auch Ctrl/Cmd/Shift-Klick
+		//  - Unverlinkte Bilder: Default-Zoom/Lightbox blocken
 		const onImgClick = (e) => {
-			if (imgOf(e.target)) e.preventDefault();
+			const img = imgOf(e.target);
+			if (!img) return;
+			if (isImageDocument) { preventZoom(e); return; }
+			if (img.closest('a[href]')) return;
+			preventZoom(e);
 		};
 		window.addEventListener('click', onImgClick, { capture: true });
 
-		const onTouch = (e) => {
-			if (e.touches && e.touches.length > 1 && imgOf(e.target)) stopAll(e);
+		// Pinch-Zoom: touchstart blockt den zweiten Finger, touchmove wird nur
+		// während einer Multitouch-Geste non-passive nachgerüstet (Scroll-Performance).
+		const onTouchMove = (e) => {
+			if (e.touches && e.touches.length > 1 && imgOf(e.target)) preventZoom(e);
 		};
-		window.addEventListener('touchstart', onTouch, { capture: true, passive: false });
-		window.addEventListener('touchmove', onTouch, { capture: true, passive: false });
+		let touchBlocking = false;
+		const enableTouchBlocking = () => {
+			if (touchBlocking) return;
+			touchBlocking = true;
+			window.addEventListener('touchmove', onTouchMove, { capture: true, passive: false });
+		};
+		const disableTouchBlocking = () => {
+			if (!touchBlocking) return;
+			touchBlocking = false;
+			window.removeEventListener('touchmove', onTouchMove, { capture: true });
+		};
+		const onTouchStart = (e) => {
+			if (e.touches && e.touches.length > 1 && imgOf(e.target)) {
+				preventZoom(e);
+				enableTouchBlocking();
+			}
+		};
+		const onTouchEnd = (e) => {
+			if (!e.touches || e.touches.length <= 1) disableTouchBlocking();
+		};
+		window.addEventListener('touchstart', onTouchStart, { capture: true, passive: false });
+		window.addEventListener('touchend', onTouchEnd, { capture: true, passive: true });
+		window.addEventListener('touchcancel', onTouchEnd, { capture: true, passive: true });
 
 		const onGesture = (e) => {
-			if (imgOf(e.target)) stopAll(e);
+			if (imgOf(e.target)) preventZoom(e);
 		};
 		for (const type of ['gesturestart', 'gesturechange', 'gestureend']) {
 			window.addEventListener(type, onGesture, { capture: true, passive: false });
 		}
 
 		const style = document.createElement('style');
-		style.textContent = 'img,picture{touch-action:pan-x pan-y!important;cursor:default!important}';
+		// Cursor nur dort auf default: Standalone-Bilddokumente und explizite Zoom-Bilder.
+		// Auf allen Bildern würde der Pointer-Cursor bei Thumbnails/Buttons verschwinden.
+		style.textContent = 'img,picture{touch-action:pan-x pan-y!important}'
+			+ (isImageDocument
+				? 'img,picture{cursor:default!important}'
+				: 'img[class*="zoom" i],img[style*="zoom"]{cursor:default!important}');
 		const attachStyle = () => (document.head || document.documentElement).appendChild(style);
 		const scheduleStyle = () => {
-			if (typeof requestIdleCallback === 'function') requestIdleCallback(attachStyle);
+			if (typeof requestIdleCallback === 'function') requestIdleCallback(attachStyle, { timeout: 1000 });
 			else setTimeout(attachStyle, 0);
 		};
 		if (document.head) scheduleStyle();
@@ -249,7 +240,8 @@
 
 	// --- DRAG-SUPPRESSION: Klick nach echtem Ziehen unterdrücken ---
 	if (!ttExcluded) (function setupDragSuppress() {
-		const THRESHOLD = Number(safeGet(KEY_THRESHOLD, 6)) || 6;
+		const storedThreshold = Number(safeGet(KEY_THRESHOLD, 6));
+		const THRESHOLD = Number.isFinite(storedThreshold) && storedThreshold >= 0 ? storedThreshold : 6;
 		let start = null;
 		let dragged = false;
 
@@ -264,12 +256,16 @@
 			if (Math.hypot(dx, dy) > THRESHOLD) dragged = true;
 		};
 		const onUp = () => {
-			// dragged bleibt bis zum folgenden click gesetzt
+			// click feuert synchron nach mouseup; Reset erst danach,
+			// damit der Klick noch als "nach Drag" erkannt wird
+			setTimeout(() => {
+				dragged = false;
+				start = null;
+			}, 0);
 		};
 		const onClick = (e) => {
 			if (!dragged) return;
 			e.preventDefault();
-			e.stopImmediatePropagation();
 			dragged = false;
 			start = null;
 		};

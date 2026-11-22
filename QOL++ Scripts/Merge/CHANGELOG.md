@@ -3,6 +3,20 @@
 All notable changes to the merged userscript
 `Image Drag Disabler, Tooltip and Image Zoom Remover` are documented here.
 
+## [3.0.5]
+### Changed
+- Klick-Policy: verlinkte Bilder navigieren normal, auch mit Ctrl/Cmd/Shift-Klick. Nur Standalone-Bilddokumente und unverlinkte Bilder werden noch per `preventDefault` geblockt.
+- Drag-Schutz: `-webkit-user-drag`-Regeln getrennt, damit ein nicht unterstütztes `a:has()` nicht die ganze Regel invalidiert.
+- Drag-Suppression: `mouseup` setzt den Drag-Status per Timeout zurück; `stopImmediatePropagation` entfernt, damit andere Skripte auf dem Klick weiterlaufen.
+- Title-Handling: proaktives Blanken per MutationObserver entfernt. Titel werden erst bei Hover/Fokus versteckt und beim Verlassen wiederhergestellt.
+- Cursor: `cursor: default` nur noch auf Standalone-Bilddokumenten und expliziten Zoom-Bildern statt auf allen Bildern.
+- Touch: `touchmove` wird nur während einer Multitouch-Geste non-passive registriert; `wheel` bleibt non-passive, weil Trackpad-Pinch Ctrl+Wheel ohne Tastendruck sendet.
+### Fixed
+- Drag-Threshold 0 wird nicht mehr still auf 6 gesetzt (`Number.isFinite` statt `||`).
+- Gespeicherte Exclusions-Listen werden mit `Array.isArray` abgesichert.
+### Internal
+- `stopAll` → `preventZoom`; `requestIdleCallback` mit `{ timeout: 1000 }`; Einrückung im Threshold-Menü korrigiert.
+
 ## [3.0.4]
 ### Fixed
 - Removed all `stopPropagation`/`stopImmediatePropagation` from the image zoom protection. Only `preventDefault` is used now, so other userscripts (e.g. 1-Click-Download) keep working on image clicks.
