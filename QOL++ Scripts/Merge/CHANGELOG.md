@@ -3,6 +3,13 @@
 All notable changes to the merged userscript
 `Image Drag Disabler, Tooltip and Image Zoom Remover` are documented here.
 
+## [3.0.4]
+### Fixed
+- Removed all `stopPropagation`/`stopImmediatePropagation` from the image zoom protection. Only `preventDefault` is used now, so other userscripts (e.g. 1-Click-Download) keep working on image clicks.
+- Removed `mousedown/pointerdown/mouseup/pointerup` blocking entirely (was breaking other scripts).
+- Browser-native zoom (standalone images, Ctrl+wheel, double-click, pinch, Safari gestures) is still blocked.
+- Note: site-eigene JS-Zoom-Handler (Lightboxen) können dadurch noch ausgelöst werden – das ist der bewusste Trade-off, damit andere Skripte funktionieren.
+
 ## [3.0.3]
 ### Fixed
 - Re-added click-based zoom blocking for standalone images (e.g. Steam image URLs) where clicking zooms in. Browser-native zoom-on-click is now prevented via `preventDefault`.
