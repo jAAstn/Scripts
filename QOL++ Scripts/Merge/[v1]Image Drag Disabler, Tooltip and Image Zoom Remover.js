@@ -2,7 +2,7 @@
 // @name         Image Drag Disabler, Tooltip and Image Zoom Remover
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      1
+// @version      2.0.0
 // @description  Entfernt Tooltips, verhindert das Ziehen von Bildern/Links und deaktiviert Bild-Zoom (unabhängig ein-/ausschaltbar)
 // @match        *://*/*
 // @grant        GM_getValue
@@ -14,167 +14,186 @@
 // @tag          Eigene Scripts
 // @noframes
 // ==/UserScript==
-/*
- * Zusammengeführt aus:
+/* Zusammengeführt aus:
  *  - Tooltip & Image/Link Drag Disabler (v1)
  *  - Bild-Zoom deaktivieren (universal) (v2)
  */
 
-(function() {
+(function () {
 	'use strict';
 
 	const host = location.hostname;
-	let menuIdTooltip = null;
-	let menuIdZoom = null;
+	const KEY_TOOLTIP = 'excluded_sites';
+	const KEY_ZOOM = 'excluded_zoom_sites';
 
-	// --- MENÜ-LOGIK & SPEICHER-FUNKTION ---
+	let menuTooltip = null;
+	let menuZoom = null;
+
+	const getList = (key) => GM_getValue(key, []) || [];
+	const isExcluded = (key) => getList(key).includes(host);
+
 	function toggleExclusion(key) {
-		let list = GM_getValue(key, []) || [];
-		const isExcluded = list.includes(host);
-
-		if (isExcluded) {
-			list = list.filter(site => site !== host);
-		} else {
-			list.push(host);
-		}
+		const list = getList(key);
+		const idx = list.indexOf(host);
+		if (idx >= 0) list.splice(idx, 1);
+		else list.push(host);
 
 		GM_setValue(key, list);
 		updateMenus();
 
-		setTimeout(() => {
-			location.reload();
-		}, 500);
+		setTimeout(() => location.reload(), 500);
 	}
 
 	function updateMenus() {
-		// Tooltip / Link-Drag
-		if (menuIdTooltip !== null) {
-			GM_unregisterMenuCommand(menuIdTooltip);
-		}
-		const ttList = GM_getValue("excluded_sites", []) || [];
-		const ttExcluded = ttList.includes(host);
-		menuIdTooltip = GM_registerMenuCommand(
-			ttExcluded ? "✅ Remove site from exclusions (Tooltip/Link Drag)" : "🚫 Exclude this site (Tooltip/Link Drag)",
-			() => toggleExclusion("excluded_sites")
+		if (menuTooltip !== null) GM_unregisterMenuCommand(menuTooltip);
+		const ttExcluded = isExcluded(KEY_TOOLTIP);
+		menuTooltip = GM_registerMenuCommand(
+			ttExcluded ? '✅ Remove site from exclusions (Tooltip/Link Drag)' : '🚫 Exclude this site (Tooltip/Link Drag)',
+			() => toggleExclusion(KEY_TOOLTIP)
 		);
 
-		// Image Zoom
-		if (menuIdZoom !== null) {
-			GM_unregisterMenuCommand(menuIdZoom);
-		}
-		const zoomList = GM_getValue("excluded_zoom_sites", []) || [];
-		const zoomExcluded = zoomList.includes(host);
-		menuIdZoom = GM_registerMenuCommand(
-			zoomExcluded ? "✅ Remove site from exclusions (Image Zoom)" : "🚫 Exclude this site (Image Zoom)",
-			() => toggleExclusion("excluded_zoom_sites")
+		if (menuZoom !== null) GM_unregisterMenuCommand(menuZoom);
+		const zoomExcluded = isExcluded(KEY_ZOOM);
+		menuZoom = GM_registerMenuCommand(
+			zoomExcluded ? '✅ Remove site from exclusions (Image Zoom)' : '🚫 Exclude this site (Image Zoom)',
+			() => toggleExclusion(KEY_ZOOM)
 		);
 	}
 	updateMenus();
 
-	// --- HAUPTSCRIPT ABBRUCHBEDINGUNGEN ---
-	const ttExcluded = (GM_getValue("excluded_sites", []) || []).includes(host);
-	const zoomExcluded = (GM_getValue("excluded_zoom_sites", []) || []).includes(host);
+	const ttExcluded = isExcluded(KEY_TOOLTIP);
+	const zoomExcluded = isExcluded(KEY_ZOOM);
 
 	// --- TOOLTIP & DRAG SCHUTZ ---
 	if (!ttExcluded) {
-		document.addEventListener('mouseover', function(e) {
+		const originalTitles = new WeakMap();
+
+		// Drag-Verhinderung via CSS statt per-Element Inline-Styles (weniger DOM-Writes)
+		const dragStyle = document.createElement('style');
+		dragStyle.textContent = 'img,picture,a:has(img),a:has(picture){-webkit-user-drag:none!important}';
+		const attachDragStyle = () => (document.head || document.documentElement).appendChild(dragStyle);
+		if (document.head) attachDragStyle();
+		else document.addEventListener('DOMContentLoaded', attachDragStyle, { once: true });
+
+		const onMouseOver = (e) => {
 			const target = e.target;
+			if (!target || typeof target.closest !== 'function') return;
 
-			const titleElement = e.target.closest('[title]');
-			if (titleElement) {
-				titleElement.dataset.originalTitle = titleElement.getAttribute('title');
-				titleElement.setAttribute('title', '');
-			}
-
-			if (target.tagName === 'IMG') {
-				target.style.webkitUserDrag = 'none';
-				const parentLink = target.closest('a');
-				if (parentLink) {
-					parentLink.style.webkitUserDrag = 'none';
+			const titleEl = target.hasAttribute && target.hasAttribute('title')
+				? target
+				: target.closest('[title]');
+			if (titleEl && titleEl.hasAttribute('title')) {
+				const current = titleEl.getAttribute('title');
+				if (current && !originalTitles.has(titleEl)) {
+					originalTitles.set(titleEl, current);
 				}
+				if (current) titleEl.setAttribute('title', '');
 			}
-		}, true);
-		document.addEventListener('mouseout', function(e) {
+		};
+
+		const onMouseOut = (e) => {
 			const target = e.target;
+			if (!target || typeof target.closest !== 'function') return;
 
-			const titleElement = e.target.closest('[title]');
-			if (titleElement && titleElement.dataset.originalTitle) {
-				titleElement.setAttribute('title', titleElement.dataset.originalTitle);
+			const titleEl = originalTitles.has(target)
+				? target
+				: target.closest('[title]');
+			if (titleEl && originalTitles.has(titleEl)) {
+				titleEl.setAttribute('title', originalTitles.get(titleEl));
+				originalTitles.delete(titleEl);
 			}
+		};
 
-			if (target.tagName === 'IMG') {
-				target.style.webkitUserDrag = '';
-				const parentLink = target.closest('a');
-				if (parentLink) {
-					parentLink.style.webkitUserDrag = '';
-				}
-			}
-		}, true);
+		document.addEventListener('mouseover', onMouseOver, true);
+		document.addEventListener('mouseout', onMouseOut, true);
 	}
 
 	// --- IMAGE ZOOM SCHUTZ ---
 	if (!zoomExcluded) {
-		const imgOf = (el) => {
-			if (!el || typeof el.closest !== 'function') return null;
-			return el.closest('img') || el.closest('picture');
-		};
+		const imgOf = (el) => (el && typeof el.closest === 'function')
+			? (el.closest('img') || el.closest('picture'))
+			: null;
 
 		const isInLink = (el) => !!(el && el.closest && el.closest('a[href]'));
 
-		const stopAll = (e) => {
-			e.preventDefault();
-			e.stopImmediatePropagation();
-		};
+		const stopAll = (e) => { e.preventDefault(); e.stopImmediatePropagation(); };
+		const stopProp = (e) => { e.stopImmediatePropagation(); };
 
-		const stopPropOnly = (e) => {
-			e.stopImmediatePropagation();
-		};
-
-		window.addEventListener('wheel', (e) => {
+		const onWheel = (e) => {
 			if ((e.ctrlKey || e.metaKey) && imgOf(e.target)) stopAll(e);
-		}, { capture: true, passive: false });
+		};
+		window.addEventListener('wheel', onWheel, { capture: true, passive: false });
 
-		window.addEventListener('dblclick', (e) => {
+		const onDblClick = (e) => {
 			if (imgOf(e.target)) stopAll(e);
-		}, { capture: true });
+		};
+		window.addEventListener('dblclick', onDblClick, { capture: true });
 
-		const onImgClick = (e) => {
+		const onClick = (e) => {
 			const img = imgOf(e.target);
 			if (!img) return;
-			if (isInLink(img)) stopPropOnly(e);
+			if (isInLink(img)) stopProp(e);
 			else stopAll(e);
 		};
-		window.addEventListener('click', onImgClick, { capture: true });
+		window.addEventListener('click', onClick, { capture: true });
 
-		['mousedown', 'pointerdown', 'mouseup', 'pointerup'].forEach((type) => {
-			window.addEventListener(type, (e) => {
-				if (imgOf(e.target)) stopPropOnly(e);
-			}, { capture: true });
-		});
+		const onPointer = (e) => {
+			if (imgOf(e.target)) stopProp(e);
+		};
+		for (const type of ['mousedown', 'pointerdown', 'mouseup', 'pointerup']) {
+			window.addEventListener(type, onPointer, { capture: true, passive: true });
+		}
 
-		const onMultiTouch = (e) => {
+		const onTouch = (e) => {
 			if (e.touches && e.touches.length > 1 && imgOf(e.target)) stopAll(e);
 		};
-		window.addEventListener('touchstart', onMultiTouch, { capture: true, passive: false });
-		window.addEventListener('touchmove', onMultiTouch, { capture: true, passive: false });
+		window.addEventListener('touchstart', onTouch, { capture: true, passive: false });
+		window.addEventListener('touchmove', onTouch, { capture: true, passive: false });
 
-		['gesturestart', 'gesturechange', 'gestureend'].forEach((type) => {
-			window.addEventListener(type, (e) => {
-				if (imgOf(e.target)) stopAll(e);
-			}, { capture: true, passive: false });
-		});
+		const onGesture = (e) => {
+			if (imgOf(e.target)) stopAll(e);
+		};
+		for (const type of ['gesturestart', 'gesturechange', 'gestureend']) {
+			window.addEventListener(type, onGesture, { capture: true, passive: false });
+		}
 
 		const style = document.createElement('style');
-		style.textContent = `
-    img, picture {
-      touch-action: pan-x pan-y !important;
-    }
-    img[style*="zoom"], img[class*="zoom" i] {
-      cursor: default !important;
-    }
-		`;
+		style.textContent = 'img,picture{touch-action:pan-x pan-y!important}img[style*="zoom"],img[class*="zoom" i]{cursor:default!important}';
 		const attachStyle = () => (document.head || document.documentElement).appendChild(style);
 		if (document.head) attachStyle();
 		else document.addEventListener('DOMContentLoaded', attachStyle, { once: true });
 	}
+
+	// --- DRAG-SUPPRESSION: Klick nach echtem Ziehen unterdrücken ---
+	(function setupDragSuppress() {
+		const THRESHOLD = 6;
+		let start = null;
+		let dragged = false;
+
+		const onDown = (e) => {
+			start = { x: e.clientX, y: e.clientY };
+			dragged = false;
+		};
+		const onMove = (e) => {
+			if (!start || dragged) return;
+			const dx = e.clientX - start.x;
+			const dy = e.clientY - start.y;
+			if (Math.hypot(dx, dy) > THRESHOLD) dragged = true;
+		};
+		const onUp = () => {
+			// dragged bleibt bis zum folgenden click gesetzt
+		};
+		const onClick = (e) => {
+			if (!dragged) return;
+			e.preventDefault();
+			e.stopImmediatePropagation();
+			dragged = false;
+			start = null;
+		};
+
+		window.addEventListener('mousedown', onDown, true);
+		window.addEventListener('mousemove', onMove, true);
+		window.addEventListener('mouseup', onUp, true);
+		window.addEventListener('click', onClick, true);
+	})();
 })();
