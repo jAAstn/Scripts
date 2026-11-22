@@ -2,7 +2,7 @@
 // @name         Image Drag Disabler, Tooltip and Image Zoom Remover
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      3.0.2
+// @version      3.0.3
 // @description  Entfernt Tooltips, verhindert das Ziehen von Bildern/Links und deaktiviert Bild-Zoom (unabhängig ein-/ausschaltbar)
 // @match        *://*/*
 // @grant        GM_getValue
@@ -196,11 +196,17 @@
 
 	// --- IMAGE ZOOM SCHUTZ ---
 	if (!zoomExcluded) {
-		const imgOf = (el) => (el && typeof el.closest === 'function')
-			? (el.closest('img') || el.closest('picture'))
-			: null;
+		const imgOf = (el) => {
+			if (!el || typeof el.closest !== 'function') return null;
+			// Videos (und deren Unterelemente) nie als Bild behandeln
+			if (el.closest('video')) return null;
+			return el.closest('img') || el.closest('picture');
+		};
+
+		const isInLink = (el) => !!(el && el.closest && el.closest('a[href]'));
 
 		const stopAll = (e) => { e.preventDefault(); e.stopImmediatePropagation(); };
+		const stopPropOnly = (e) => { e.stopImmediatePropagation(); };
 
 		const onWheel = (e) => {
 			if ((e.ctrlKey || e.metaKey) && imgOf(e.target)) stopAll(e);
@@ -211,6 +217,24 @@
 			if (imgOf(e.target)) stopAll(e);
 		};
 		window.addEventListener('dblclick', onDblClick, { capture: true });
+
+		// Klicks auf Bilder: Lightbox-/Zoom-Auslöser blockieren
+		//  - Bilder ohne Link: komplett blockieren (auch Browser-Zoom auf Standalone-Bildern)
+		//  - Bilder mit Link: nur Seiten-Handler blockieren, Navigation bleibt erhalten
+		const onImgClick = (e) => {
+			const img = imgOf(e.target);
+			if (!img) return;
+			if (isInLink(img)) stopPropOnly(e);
+			else stopAll(e);
+		};
+		window.addEventListener('click', onImgClick, { capture: true });
+
+		// Lightboxen, die schon auf mousedown/pointerdown reagieren
+		for (const type of ['mousedown', 'pointerdown', 'mouseup', 'pointerup']) {
+			window.addEventListener(type, (e) => {
+				if (imgOf(e.target)) stopPropOnly(e);
+			}, { capture: true, passive: true });
+		}
 
 		const onTouch = (e) => {
 			if (e.touches && e.touches.length > 1 && imgOf(e.target)) stopAll(e);
@@ -226,7 +250,7 @@
 		}
 
 		const style = document.createElement('style');
-		style.textContent = 'img,picture{touch-action:pan-x pan-y!important}img[style*="zoom"],img[class*="zoom" i]{cursor:default!important}';
+		style.textContent = 'img,picture{touch-action:pan-x pan-y!important;cursor:default!important}';
 		const attachStyle = () => (document.head || document.documentElement).appendChild(style);
 		const scheduleStyle = () => {
 			if (typeof requestIdleCallback === 'function') requestIdleCallback(attachStyle);

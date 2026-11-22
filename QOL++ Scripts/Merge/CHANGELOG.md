@@ -3,6 +3,13 @@
 All notable changes to the merged userscript
 `Image Drag Disabler, Tooltip and Image Zoom Remover` are documented here.
 
+## [3.0.3]
+### Fixed
+- Re-added click-based zoom blocking for standalone images (e.g. Steam image URLs) where clicking zooms in. Browser-native zoom-on-click is now prevented via `preventDefault`.
+- Videos are now explicitly excluded from image detection (`imgOf` returns null when target is inside a `<video>`), so video playback is no longer blocked.
+- `mousedown/pointerdown/mouseup/pointerup` blocking re-added for images only (catches lightboxes that trigger on pointer events).
+- CSS now sets `cursor: default` on all `img`/`picture` elements to hide the zoom cursor.
+
 ## [3.0.2]
 ### Fixed
 - Image zoom protection no longer blocks normal single clicks on images (including images inside links and videos). Only actual zoom behaviors are blocked (Ctrl/Cmd+wheel, double-click, pinch-to-zoom, Safari gestures).
