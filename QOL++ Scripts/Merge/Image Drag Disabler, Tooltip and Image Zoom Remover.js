@@ -2,7 +2,7 @@
 // @name         Image Drag Disabler, Tooltip and Image Zoom Remover
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      2.0.0
+// @version      2.1.0
 // @description  Entfernt Tooltips, verhindert das Ziehen von Bildern/Links und deaktiviert Bild-Zoom (unabhängig ein-/ausschaltbar)
 // @match        *://*/*
 // @grant        GM_getValue
@@ -22,14 +22,16 @@
 (function () {
 	'use strict';
 
-	const host = location.hostname;
+	const host = (location.hostname || '').toLowerCase().trim();
 	const KEY_TOOLTIP = 'excluded_sites';
 	const KEY_ZOOM = 'excluded_zoom_sites';
 
 	let menuTooltip = null;
 	let menuZoom = null;
 
-	const getList = (key) => GM_getValue(key, []) || [];
+	const safeGet = (key, fallback) => { try { return GM_getValue(key, fallback); } catch (e) { return fallback; } };
+	const safeSet = (key, value) => { try { GM_setValue(key, value); } catch (e) {} };
+	const getList = (key) => safeGet(key, []) || [];
 	const isExcluded = (key) => getList(key).includes(host);
 
 	function toggleExclusion(key) {
@@ -38,26 +40,30 @@
 		if (idx >= 0) list.splice(idx, 1);
 		else list.push(host);
 
-		GM_setValue(key, list);
+		safeSet(key, list);
 		updateMenus();
 
 		setTimeout(() => location.reload(), 500);
 	}
 
 	function updateMenus() {
-		if (menuTooltip !== null) GM_unregisterMenuCommand(menuTooltip);
+		if (menuTooltip !== null) { try { GM_unregisterMenuCommand(menuTooltip); } catch (e) {} }
 		const ttExcluded = isExcluded(KEY_TOOLTIP);
-		menuTooltip = GM_registerMenuCommand(
-			ttExcluded ? '✅ Remove site from exclusions (Tooltip/Link Drag)' : '🚫 Exclude this site (Tooltip/Link Drag)',
-			() => toggleExclusion(KEY_TOOLTIP)
-		);
+		try {
+			menuTooltip = GM_registerMenuCommand(
+				ttExcluded ? '✅ Remove site from exclusions (Tooltip/Link Drag)' : '🚫 Exclude this site (Tooltip/Link Drag)',
+				() => toggleExclusion(KEY_TOOLTIP)
+			);
+		} catch (e) { menuTooltip = null; }
 
-		if (menuZoom !== null) GM_unregisterMenuCommand(menuZoom);
+		if (menuZoom !== null) { try { GM_unregisterMenuCommand(menuZoom); } catch (e) {} }
 		const zoomExcluded = isExcluded(KEY_ZOOM);
-		menuZoom = GM_registerMenuCommand(
-			zoomExcluded ? '✅ Remove site from exclusions (Image Zoom)' : '🚫 Exclude this site (Image Zoom)',
-			() => toggleExclusion(KEY_ZOOM)
-		);
+		try {
+			menuZoom = GM_registerMenuCommand(
+				zoomExcluded ? '✅ Remove site from exclusions (Image Zoom)' : '🚫 Exclude this site (Image Zoom)',
+				() => toggleExclusion(KEY_ZOOM)
+			);
+		} catch (e) { menuZoom = null; }
 	}
 	updateMenus();
 
@@ -67,6 +73,7 @@
 	// --- TOOLTIP & DRAG SCHUTZ ---
 	if (!ttExcluded) {
 		const originalTitles = new WeakMap();
+		const clearedTitles = new Set();
 
 		// Drag-Verhinderung via CSS statt per-Element Inline-Styles (weniger DOM-Writes)
 		const dragStyle = document.createElement('style');
@@ -87,7 +94,7 @@
 				if (current && !originalTitles.has(titleEl)) {
 					originalTitles.set(titleEl, current);
 				}
-				if (current) titleEl.setAttribute('title', '');
+				if (current) { titleEl.setAttribute('title', ''); clearedTitles.add(titleEl); }
 			}
 		};
 
@@ -101,11 +108,24 @@
 			if (titleEl && originalTitles.has(titleEl)) {
 				titleEl.setAttribute('title', originalTitles.get(titleEl));
 				originalTitles.delete(titleEl);
+				clearedTitles.delete(titleEl);
 			}
 		};
 
 		document.addEventListener('mouseover', onMouseOver, true);
 		document.addEventListener('mouseout', onMouseOut, true);
+
+		const restoreAllTitles = () => {
+			for (const el of clearedTitles) {
+				if (originalTitles.has(el)) {
+					try { el.setAttribute('title', originalTitles.get(el)); } catch (e) {}
+					originalTitles.delete(el);
+				}
+			}
+			clearedTitles.clear();
+		};
+		window.addEventListener('pagehide', restoreAllTitles);
+		window.addEventListener('beforeunload', restoreAllTitles);
 	}
 
 	// --- IMAGE ZOOM SCHUTZ ---
