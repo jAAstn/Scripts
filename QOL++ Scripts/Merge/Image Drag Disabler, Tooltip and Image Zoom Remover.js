@@ -2,7 +2,7 @@
 // @name         Image Drag Disabler, Tooltip and Image Zoom Remover
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      3.0.0
+// @version      3.0.1
 // @description  Entfernt Tooltips, verhindert das Ziehen von Bildern/Links und deaktiviert Bild-Zoom (unabhängig ein-/ausschaltbar)
 // @match        *://*/*
 // @grant        GM_getValue
@@ -67,9 +67,12 @@
 			);
 		} catch (e) { menuZoom = null; }
 
-		if (menuThreshold !== null) { try { GM_unregisterMenuCommand(menuThreshold); } catch (e) {} }
-		try {
-			menuThreshold = GM_registerMenuCommand('⚙️ Set drag threshold', () => {
+		if (isExcluded(KEY_TOOLTIP)) {
+			if (menuThreshold !== null) { try { GM_unregisterMenuCommand(menuThreshold); } catch (e) {} menuThreshold = null; }
+		} else {
+			if (menuThreshold !== null) { try { GM_unregisterMenuCommand(menuThreshold); } catch (e) {} }
+			try {
+				menuThreshold = GM_registerMenuCommand('⚙️ Set drag threshold', () => {
 				const current = safeGet(KEY_THRESHOLD, 6);
 				const input = prompt('Drag threshold in px (current: ' + current + ')', String(current));
 				if (input === null) return;
@@ -77,9 +80,10 @@
 				if (!Number.isFinite(val) || val < 0) return;
 				safeSet(KEY_THRESHOLD, val);
 				updateMenus();
-				setTimeout(() => location.reload(), 300);
-			});
-		} catch (e) { menuThreshold = null; }
+					setTimeout(() => location.reload(), 300);
+				});
+			} catch (e) { menuThreshold = null; }
+		}
 	}
 	updateMenus();
 
@@ -105,17 +109,17 @@
 		const onMouseOver = (e) => {
 			const target = e.target;
 			if (!target || target.nodeType !== 1) return;
-			if (target.tagName !== 'IMG' && !target.hasAttribute('title') && typeof target.closest !== 'function') return;
 
-			const titleEl = target.hasAttribute && target.hasAttribute('title')
+			const titleEl = (target.hasAttribute && target.hasAttribute('title'))
 				? target
-				: target.closest('[title]');
-			if (titleEl && titleEl.hasAttribute('title')) {
-				const current = titleEl.getAttribute('title');
-				if (current && !originalTitles.has(titleEl)) {
-					originalTitles.set(titleEl, current);
-				}
-				if (current) { titleEl.setAttribute('title', ''); clearedTitles.add(titleEl); }
+				: (typeof target.closest === 'function' ? target.closest('[title]') : null);
+			if (!titleEl || !titleEl.hasAttribute('title')) return;
+
+			const current = titleEl.getAttribute('title');
+			if (current) {
+				if (!originalTitles.has(titleEl)) originalTitles.set(titleEl, current);
+				titleEl.setAttribute('title', '');
+				clearedTitles.add(titleEl);
 			}
 		};
 
@@ -125,9 +129,9 @@
 
 			const titleEl = originalTitles.has(target)
 				? target
-				: target.closest('[title]');
+				: (typeof target.closest === 'function' ? target.closest('[title]') : null);
 			if (titleEl && originalTitles.has(titleEl)) {
-				titleEl.setAttribute('title', originalTitles.get(titleEl));
+				try { titleEl.setAttribute('title', originalTitles.get(titleEl)); } catch (err) {}
 				originalTitles.delete(titleEl);
 				clearedTitles.delete(titleEl);
 			}
@@ -142,11 +146,26 @@
 			if (!node || node.nodeType !== 1) return;
 			if (node.hasAttribute && node.hasAttribute('title')) {
 				const current = node.getAttribute('title');
-				if (current && !originalTitles.has(node)) originalTitles.set(node, current);
-				if (current) { node.setAttribute('title', ''); clearedTitles.add(node); }
+				if (current) {
+					if (!originalTitles.has(node)) originalTitles.set(node, current);
+					node.setAttribute('title', '');
+					clearedTitles.add(node);
+				}
 			}
 			if (typeof node.querySelectorAll === 'function') {
 				node.querySelectorAll('[title]').forEach(processTitleNode);
+			}
+		};
+
+		const cleanupTitleNode = (node) => {
+			if (!node || node.nodeType !== 1) return;
+			clearedTitles.delete(node);
+			originalTitles.delete(node);
+			if (typeof node.querySelectorAll === 'function') {
+				node.querySelectorAll('*').forEach((el) => {
+					clearedTitles.delete(el);
+					originalTitles.delete(el);
+				});
 			}
 		};
 
@@ -155,6 +174,7 @@
 			titleObserver = new MutationObserver((mutations) => {
 				for (const m of mutations) {
 					for (const node of m.addedNodes) processTitleNode(node);
+					for (const node of m.removedNodes) cleanupTitleNode(node);
 				}
 			});
 			titleObserver.observe(document.documentElement, { childList: true, subtree: true });
@@ -235,7 +255,7 @@
 	}
 
 	// --- DRAG-SUPPRESSION: Klick nach echtem Ziehen unterdrücken ---
-	(function setupDragSuppress() {
+	if (!ttExcluded) (function setupDragSuppress() {
 		const THRESHOLD = Number(safeGet(KEY_THRESHOLD, 6)) || 6;
 		let start = null;
 		let dragged = false;
