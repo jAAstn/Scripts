@@ -3,6 +3,11 @@
 All notable changes to the merged userscript
 `Image Drag Disabler, Tooltip and Image Zoom Remover` are documented here.
 
+## [3.0.2]
+### Fixed
+- Image zoom protection no longer blocks normal single clicks on images (including images inside links and videos). Only actual zoom behaviors are blocked (Ctrl/Cmd+wheel, double-click, pinch-to-zoom, Safari gestures).
+- Removed overly aggressive `mousedown/pointerdown/mouseup/pointerup` propagation blocking that broke link navigation and video playback.
+
 ## [3.0.1]
 ### Changed
 - Gated drag-suppression and drag-threshold menu behind tooltip exclusion.

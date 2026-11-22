@@ -2,7 +2,7 @@
 // @name         Image Drag Disabler, Tooltip and Image Zoom Remover
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      3.0.1
+// @version      3.0.2
 // @description  Entfernt Tooltips, verhindert das Ziehen von Bildern/Links und deaktiviert Bild-Zoom (unabhängig ein-/ausschaltbar)
 // @match        *://*/*
 // @grant        GM_getValue
@@ -200,10 +200,7 @@
 			? (el.closest('img') || el.closest('picture'))
 			: null;
 
-		const isInLink = (el) => !!(el && el.closest && el.closest('a[href]'));
-
 		const stopAll = (e) => { e.preventDefault(); e.stopImmediatePropagation(); };
-		const stopProp = (e) => { e.stopImmediatePropagation(); };
 
 		const onWheel = (e) => {
 			if ((e.ctrlKey || e.metaKey) && imgOf(e.target)) stopAll(e);
@@ -214,21 +211,6 @@
 			if (imgOf(e.target)) stopAll(e);
 		};
 		window.addEventListener('dblclick', onDblClick, { capture: true });
-
-		const onClick = (e) => {
-			const img = imgOf(e.target);
-			if (!img) return;
-			if (isInLink(img)) stopProp(e);
-			else stopAll(e);
-		};
-		window.addEventListener('click', onClick, { capture: true });
-
-		const onPointer = (e) => {
-			if (imgOf(e.target)) stopProp(e);
-		};
-		for (const type of ['mousedown', 'pointerdown', 'mouseup', 'pointerup']) {
-			window.addEventListener(type, onPointer, { capture: true, passive: true });
-		}
 
 		const onTouch = (e) => {
 			if (e.touches && e.touches.length > 1 && imgOf(e.target)) stopAll(e);
