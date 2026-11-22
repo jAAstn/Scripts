@@ -2,7 +2,7 @@
 // @name         Image Drag Disabler, Tooltip and Image Zoom Remover
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      2.1.0
+// @version      2.2.0
 // @description  Entfernt Tooltips, verhindert das Ziehen von Bildern/Links und deaktiviert Bild-Zoom (unabhängig ein-/ausschaltbar)
 // @match        *://*/*
 // @grant        GM_getValue
@@ -79,12 +79,17 @@
 		const dragStyle = document.createElement('style');
 		dragStyle.textContent = 'img,picture,a:has(img),a:has(picture){-webkit-user-drag:none!important}';
 		const attachDragStyle = () => (document.head || document.documentElement).appendChild(dragStyle);
-		if (document.head) attachDragStyle();
-		else document.addEventListener('DOMContentLoaded', attachDragStyle, { once: true });
+		const scheduleDragStyle = () => {
+			if (typeof requestIdleCallback === 'function') requestIdleCallback(attachDragStyle);
+			else setTimeout(attachDragStyle, 0);
+		};
+		if (document.head) scheduleDragStyle();
+		else document.addEventListener('DOMContentLoaded', scheduleDragStyle, { once: true });
 
 		const onMouseOver = (e) => {
 			const target = e.target;
-			if (!target || typeof target.closest !== 'function') return;
+			if (!target || target.nodeType !== 1) return;
+			if (target.tagName !== 'IMG' && !target.hasAttribute('title') && typeof target.closest !== 'function') return;
 
 			const titleEl = target.hasAttribute && target.hasAttribute('title')
 				? target
@@ -100,7 +105,7 @@
 
 		const onMouseOut = (e) => {
 			const target = e.target;
-			if (!target || typeof target.closest !== 'function') return;
+			if (!target || target.nodeType !== 1) return;
 
 			const titleEl = originalTitles.has(target)
 				? target
@@ -112,8 +117,8 @@
 			}
 		};
 
-		document.addEventListener('mouseover', onMouseOver, true);
-		document.addEventListener('mouseout', onMouseOut, true);
+		document.addEventListener('mouseover', onMouseOver, { capture: true, passive: true });
+		document.addEventListener('mouseout', onMouseOut, { capture: true, passive: true });
 
 		const restoreAllTitles = () => {
 			for (const el of clearedTitles) {
@@ -180,8 +185,12 @@
 		const style = document.createElement('style');
 		style.textContent = 'img,picture{touch-action:pan-x pan-y!important}img[style*="zoom"],img[class*="zoom" i]{cursor:default!important}';
 		const attachStyle = () => (document.head || document.documentElement).appendChild(style);
-		if (document.head) attachStyle();
-		else document.addEventListener('DOMContentLoaded', attachStyle, { once: true });
+		const scheduleStyle = () => {
+			if (typeof requestIdleCallback === 'function') requestIdleCallback(attachStyle);
+			else setTimeout(attachStyle, 0);
+		};
+		if (document.head) scheduleStyle();
+		else document.addEventListener('DOMContentLoaded', scheduleStyle, { once: true });
 	}
 
 	// --- DRAG-SUPPRESSION: Klick nach echtem Ziehen unterdrücken ---
@@ -211,9 +220,9 @@
 			start = null;
 		};
 
-		window.addEventListener('mousedown', onDown, true);
-		window.addEventListener('mousemove', onMove, true);
-		window.addEventListener('mouseup', onUp, true);
+		window.addEventListener('mousedown', onDown, { capture: true, passive: true });
+		window.addEventListener('mousemove', onMove, { capture: true, passive: true });
+		window.addEventListener('mouseup', onUp, { capture: true, passive: true });
 		window.addEventListener('click', onClick, true);
 	})();
 })();
