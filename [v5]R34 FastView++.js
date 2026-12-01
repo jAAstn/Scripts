@@ -2,20 +2,34 @@
 // @name         R34 FastView++
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      4.9.5
+// @version      5.0
 // @icon         https://i.imgur.com/m2kIFiy.png
-// @description  FastView mit direkter API-Nutzung für Source-Bilder (gepatcht + Preloading + progressives Bild-Rendering + wimg-First-Bildhost)
+// @description  FastView mit direkter API-Nutzung für Source-Bilder (Instant-Overlay, Pfeiltasten-/Mausrad-Navigation, Preloading, progressives Bild-Rendering, wimg-First-Bildhost)
 // @match        https://rule34.xxx/index.php?*
 // @connect      *
 // @grant        GM_addStyle
 // @grant        GM_xmlhttpRequest
 // @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_registerMenuCommand
 // @tag          Eigene Scripts
 // @noframes
 // ==/UserScript==
 
 (async function() {
 	'use strict';
+
+	// ====================== v5.0 – Änderungen gegenüber 4.9.5 ======================
+	// 1. Thumb-Selektor: span.thumb statt nacktem img; resolvePageUrl findet den
+	//    Post-Link jetzt auch als Kind (span.thumb liegt nicht in einem <a>).
+	// 2. API-Key/User-ID liegen im Userscript-Storage (r34_api_key/r34_user_id),
+	//    sind über das Tampermonkey-Menü änderbar; der alte Key ist nur Rückfall.
+	// 3. Latest-Wins: ein neuer Klick verwirft nur die ältere Anfrage, nicht den
+	//    neuen Post; der 150-ms-Cooldown (zweiter Drop-Pfad) ist entfernt.
+	// 4. Overlay öffnet sofort (Spinner), der alte Post wird versteckt; bei einem
+	//    Fehler erscheint eine Meldung und die Ansicht schließt sich.
+	// 5. Navigation per Pfeiltasten ←/→/↑/↓ und Mausrad (PageUp/PageDown bleiben frei).
+	// =============================================================================
 
 	// ====================== Debug-Logging ======================
 	const DEBUG = false;
@@ -43,7 +57,7 @@
 				accentColor: "rgb(147, 195, 147)",
 				selectors: {
 					content: "#content, #static-index, #page, #container, #favorites-search-gallery",
-					thumb: ".post-preview:not([data-tags*='video']) img, .thumbnail-preview img, .preview, .image-list, img",
+					thumb: "span.thumb, .post-preview img, .thumbnail-preview img, .preview",
 					firstPosts: ":where(.thumb, article.post-preview, .thumbnail-preview):not(:where(:nth-child(3) ~ *))",
 					tags: "[class*='tag-type'] a:not([href*='://']), .search-tag",
 					paginator: "#paginator, .paginator",
@@ -54,8 +68,67 @@
 		},
 	};
 
-	const API_KEY = GM_getValue('apiKey', 'df635ee14f0702f7ec17ca9cc26c866cdcb1b7cec6a83797abb9b36a75324b1085aea48d4f6dafec920719e053dd856e9e0ad1bb667872146e06d97c36c53e0f');
-	const USER_ID = GM_getValue('userId', '5598646');
+	// ====================== API-Key / User-ID ======================
+	// Storage-Namen wie im Rule34-Combined-Projekt, damit die Konvention im Repo
+	// einheitlich bleibt. Änderbar über das Tampermonkey-Menü; ein leerer Wert
+	// schaltet die API bewusst ab (dann läuft nur der HTML-Fallback).
+	// Der bisher fest eingebaute Key dient nur als Rückfall für bestehende
+	// Installationen – bitte über das Menü ersetzen/rotieren.
+	// BEWUSSTER KOMPROMISS: Der Key steht bereits in v4.9.5 und in der
+	// Git-Historie; v5 soll ohne Setup weiterlaufen. Wer ihn nicht im Code
+	// will: Menü -> "Key/User-ID entfernen" (dann nur HTML-Fallback) oder
+	// FALLBACK_API_KEY leeren. Eine Rotation des alten Keys ist sinnvoll.
+	const FALLBACK_API_KEY = 'df635ee14f0702f7ec17ca9cc26c866cdcb1b7cec6a83797abb9b36a75324b1085aea48d4f6dafec920719e053dd856e9e0ad1bb667872146e06d97c36c53e0f';
+	const FALLBACK_USER_ID = '5598646';
+
+	const readSetting = (primary, legacy) => {
+		const value = GM_getValue(primary, undefined);
+		if (value !== undefined) return String(value).trim();
+		const oldValue = GM_getValue(legacy, undefined);
+		if (oldValue !== undefined) return String(oldValue).trim();
+		return undefined;
+	};
+
+	let API_KEY = readSetting('r34_api_key', 'apiKey');
+	let USER_ID = readSetting('r34_user_id', 'userId');
+	if (API_KEY === undefined) API_KEY = FALLBACK_API_KEY;
+	if (USER_ID === undefined) USER_ID = FALLBACK_USER_ID;
+
+	const apiReady = () => Boolean(API_KEY && USER_ID);
+
+	const registerMenuCommands = () => {
+		if (typeof GM_registerMenuCommand !== 'function') return;
+
+		GM_registerMenuCommand('FastView: API-Key setzen', () => {
+			const value = prompt('rule34-API-Key (leer = nur HTML-Fallback):', API_KEY);
+			if (value === null) return;
+			API_KEY = String(value).trim();
+			GM_setValue('r34_api_key', API_KEY);
+			alert(API_KEY ? 'API-Key gespeichert.' : 'API-Key entfernt – HTML-Fallback ist aktiv.');
+		});
+
+		GM_registerMenuCommand('FastView: User-ID setzen', () => {
+			const value = prompt('rule34-User-ID (leer = nur HTML-Fallback):', USER_ID);
+			if (value === null) return;
+			USER_ID = String(value).trim();
+			GM_setValue('r34_user_id', USER_ID);
+			alert(USER_ID ? 'User-ID gespeichert.' : 'User-ID entfernt – HTML-Fallback ist aktiv.');
+		});
+
+		GM_registerMenuCommand('FastView: Key/User-ID entfernen (HTML-Fallback)', () => {
+			API_KEY = '';
+			USER_ID = '';
+			GM_setValue('r34_api_key', '');
+			GM_setValue('r34_user_id', '');
+			alert('API deaktiviert. Die Seite lädt neu für den HTML-Fallback.');
+			location.reload();
+		});
+
+		GM_registerMenuCommand('FastView: Status anzeigen', () => {
+			alert(`API: ${apiReady() ? 'aktiv' : 'aus (HTML-Fallback)'}\nUser-ID: ${USER_ID || '–'}`);
+		});
+	};
+	registerMenuCommands();
 
 	// ====================== Prefetch-Einstellungen ======================
 	// GETUNT (Performance-Modus):
@@ -66,7 +139,6 @@
 		hover: false,          // Hover-Prefetch (optional, mehr API-Traffic)
 		hoverDelay: 300,       // ms, bevor ein Hover-Prefetch feuert
 		neighbors: 0,          // GETUNT: war 2 -> bremst das aktuelle Bild; 1 wenn du fast immer weiterblätterst
-		maxScan: 6,            // max. DOM-Elemente nach rechts durchsuchen
 		videoBytes: false,     // Videodateien NICHT vorladen (nur Metadaten)
 	};
 
@@ -178,6 +250,24 @@
     .image-view .close-button::after {
       transform: rotate(-45deg);
     }
+    .image-view .fastview-error {
+      position: absolute;
+      inset: 0;
+      z-index: 100;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      box-sizing: border-box;
+      color: #fff;
+      background: rgba(0, 0, 0, 0.55);
+      font: 16px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+      text-align: center;
+      pointer-events: none;
+    }
+    .image-view .fastview-error[hidden] {
+      display: none;
+    }
     @keyframes loading-ani {
       0% { transform: rotate(0deg); }
       100% { transform: rotate(360deg); }
@@ -241,7 +331,7 @@
 	};
 
 	// ====================== Media-Quelle ermitteln ======================
-	// v4.9.5: Bilder werden PROAKTIV über wimg.rule34.xxx geladen.
+	// Bilder werden PROAKTIV über wimg.rule34.xxx geladen.
 	// api-cdn.rule34.xxx leitet Bild-Requests teils auf /public/hotlink.php um
 	// (-> HTML statt Bilddaten). Videos werden von api-cdn-mp4.rule34.xxx auf
 	// ws-cdn-video.rule34.xxx umgeschrieben.
@@ -259,20 +349,24 @@
 			const urlObj = new URL(pageUrl, window.location.origin);
 			const postId = urlObj.searchParams.get("id");
 
-			if (postId) {
+			if (postId && apiReady()) {
 				try {
-					const apiUrl = `https://api.rule34.xxx/index.php?page=dapi&s=post&q=index&id=${postId}&json=1&api_key=${API_KEY}&user_id=${USER_ID}`;
+					const apiUrl = `https://api.rule34.xxx/index.php?page=dapi&s=post&q=index&id=${encodeURIComponent(postId)}&json=1&api_key=${encodeURIComponent(API_KEY)}&user_id=${encodeURIComponent(USER_ID)}`;
 					const jsonResponse = await smartFetch(apiUrl, true);
 
-					if (Array.isArray(jsonResponse) && jsonResponse.length > 0) {
-						let fileUrl = jsonResponse[0].file_url;
+					// Die API liefert je nach Trefferzahl ein Array oder ein einzelnes Objekt.
+					const item = Array.isArray(jsonResponse) ? jsonResponse[0] : jsonResponse;
+					const fileUrl = item?.file_url;
+
+					if (fileUrl) {
 						const isVideo = /\.(mp4|webm|mov)$/i.test(fileUrl);
-						fileUrl = preferWimgForImages(fileUrl, isVideo);
-						const mediaInfo = { src: fileUrl, type: isVideo ? "video" : "image" };
+						const mediaInfo = { src: preferWimgForImages(fileUrl, isVideo), type: isVideo ? "video" : "image" };
 						mediaCache.set(postId, mediaInfo);
 						return mediaInfo;
 					}
 				} catch (apiErr) {
+					// 401/403 = Key ungültig: NICHT abbrechen, die Post-Seite liefert
+					// die Quelle weiterhin per HTML (Seite lädt normal weiter).
 					warn("API Request fehlgeschlagen, versuche HTML-Fallback…", apiErr);
 				}
 			}
@@ -344,18 +438,37 @@
 		.catch((err) => debugError('Prefetch fehlgeschlagen:', scrub(pageUrl), err));
 	};
 
-	// Post-ID zuverlässig aus Thumbnail ableiten (Gallery v1.22 Fix)
+	// Post-ID zuverlässig aus dem Thumbnail ableiten.
+	// v5.0: span.thumb liegt NICHT in einem <a> -> Link zuerst als Kind suchen,
+	// danach Eltern-Link, danach die ID am Container (p123 / post_123 / article).
+	const getPostIdFromThumb = (thumb) => {
+		if (!thumb) return null;
+		const container = thumb.closest("span.thumb, .thumb, article, .post") || thumb;
+		const idMatch = String(container.id || "").match(/\d+/);
+		return idMatch ? idMatch[0] : null;
+	};
+
 	const resolvePageUrl = (thumb) => {
-		const link = thumb.closest("a");
-		const href = link?.href;
-		if (href) {
-			const url = new URL(href, location.origin);
-			if (url.searchParams.has("id")) return url.href;
+		if (!thumb) return null;
+
+		const link =
+			thumb.querySelector('a[href*="page=post"][href*="id="]') ||
+			thumb.closest('a[href*="page=post"][href*="id="]') ||
+			thumb.querySelector('a[href*="id="]') ||
+			thumb.closest('a[href*="id="]');
+
+		if (link?.href) {
+			try {
+				const url = new URL(link.href, location.origin);
+				if (url.searchParams.has("id")) return url.href;
+			} catch (err) {
+				warn("Ungültiger Thumb-Link:", link.href, err);
+			}
 		}
-		const container = thumb.closest(".post, .thumb, article");
-		const idMatch = container ? String(container.id).match(/\d+/) : null;
-		return idMatch
-			? `${location.origin}/index.php?page=post&s=view&id=${idMatch[0]}`
+
+		const id = getPostIdFromThumb(thumb);
+		return id
+			? `${location.origin}/index.php?page=post&s=view&id=${id}`
 			: null;
 	};
 
@@ -370,13 +483,17 @@
 		closeButton.className = "close-button";
 		closeButton.setAttribute("aria-label", "Viewer schließen");
 
+		const errorText = document.createElement("div");
+		errorText.className = "fastview-error";
+		errorText.hidden = true;
+		errorText.setAttribute("role", "status");
+
 		let currentMedia = null;
 		let currentType = null;
 		let currentSrc = '';
-		let isLoading = false;
-		let lastClick = 0;
-		const cooldown = 150;
-
+		let currentPageUrl = '';
+		let currentPostId = null;
+		let currentThumb = null;
 		let openRequestId = 0;
 
 		let isViewerOpen = false;
@@ -385,17 +502,92 @@
 		let isFastViewRightClickHeld = false;
 		const dragTolerance = 15;
 
+		let errorTimer = null;
+
+		// Navigation: Throttle und Mausrad-Geste (Reset bei Session-Ende/Pause).
+		let lastNavigateAt = 0;
+		const NAVIGATE_THROTTLE_MS = 160;
+		let wheelAccumulator = 0;
+		let wheelIdleTimer = null;
+		const resetWheelAccumulator = () => {
+			wheelAccumulator = 0;
+			clearTimeout(wheelIdleTimer);
+			wheelIdleTimer = null;
+		};
+
 		// Hover-Prefetch Zustand
 		let hoverTimer = null;
 		let lastHoverThumb = null;
 
 		fastViewEl.appendChild(closeButton);
+		fastViewEl.appendChild(errorText);
 		content.appendChild(fastViewEl);
 		setVisibility(fastViewEl, false);
 
+		// ---------- Fehleranzeige ----------
+		const hideLoadError = () => {
+			clearTimeout(errorTimer);
+			errorTimer = null;
+			errorText.hidden = true;
+		};
+
+		const showLoadError = () => {
+			fastViewEl.classList.remove("loading");
+			if (currentMedia) currentMedia.classList.add("fastview-media-loading");
+			errorText.textContent = "Medium konnte nicht geladen werden – Ansicht wird geschlossen…";
+			errorText.hidden = false;
+			clearTimeout(errorTimer);
+			errorTimer = setTimeout(() => {
+				errorText.hidden = true;
+				closeViewer();
+			}, 1800);
+		};
+
+		// ---------- Galerie-Reihenfolge (Navigation & Nachbar-Prefetch) ----------
+		const getNavItems = () => {
+			const items = [];
+			const seen = new Set();
+
+			document.querySelectorAll(selectors.thumb).forEach((el) => {
+				const url = resolvePageUrl(el);
+				if (!url) return;
+
+				let postId = null;
+				try {
+					postId = new URL(url, location.origin).searchParams.get("id");
+				} catch (err) {
+					return;
+				}
+
+				const key = postId || url;
+				if (seen.has(key)) return;
+				seen.add(key);
+
+				items.push({ el, url, postId });
+			});
+
+			return items;
+		};
+
+		const findNavIndex = (items) => {
+			if (currentPostId) {
+				const byId = items.findIndex((item) => item.postId === currentPostId);
+				if (byId !== -1) return byId;
+			}
+			if (currentPageUrl) {
+				const byUrl = items.findIndex((item) => item.url === currentPageUrl);
+				if (byUrl !== -1) return byUrl;
+			}
+			if (currentThumb) {
+				const byEl = items.findIndex((item) => item.el === currentThumb || item.el.contains(currentThumb));
+				if (byEl !== -1) return byEl;
+			}
+			return -1;
+		};
+
 		// ---------- Media-Element verwalten ----------
-		// v4.9.3 FIX: Bilder bekommen IMMER ein frisches <img> -> progressives Rendern
-		// ab den ersten Bytes (wie in v4.7.2), erster Pixel deutlich schneller.
+		// Bilder bekommen IMMER ein frisches <img> -> progressives Rendern
+		// ab den ersten Bytes, erster Pixel deutlich schneller.
 		// Videos bleiben wiederverwendet -> Abspielposition bleibt beim Wiederöffnen.
 		const ensureMediaElement = (type, src) => {
 			if (currentMedia && (currentType !== type || type === "image")) {
@@ -403,6 +595,9 @@
 					currentMedia.pause();
 					currentMedia.removeAttribute("src");
 					currentMedia.load();
+				} else {
+					// v5.0: src leeren, damit ein laufender Download nicht weiterläuft
+					currentMedia.removeAttribute("src");
 				}
 				currentMedia.remove();
 				currentMedia = null;
@@ -425,18 +620,29 @@
 					el.volume = 0.15;
 				}
 
-				// v4.9.4: Rück-Fallback wimg -> api-cdn (Primärhost ist jetzt wimg).
+				// Rück-Fallback wimg -> api-cdn (Primärhost ist wimg).
 				// Nur EIN Swap pro Element (Bilder bekommen ohnehin frische <img>,
 				// damit kann es keine Endlos-Loop geben).
 				el.addEventListener("error", (e) => {
 					const media = e.currentTarget;
-					if (media.dataset.wimgFallback === "1") return;
-					const fallbackUrl = String(media.src).replace("wimg.rule34.xxx", "api-cdn.rule34.xxx");
-					if (fallbackUrl !== media.src) {
-						media.dataset.wimgFallback = "1";
-						log("wimg fehlgeschlagen, wechsle zu api-cdn Fallback…");
-						media.src = fallbackUrl;
+
+					// Nur der aktuell angeforderte Post darf den Fehlerpfad auslösen –
+					// ein noch ladendes, überholtes Medium (Navigation) wird ignoriert.
+					if (!isViewerOpen || media !== currentMedia || media.dataset.fastviewRequest !== String(openRequestId)) return;
+
+					// wimg -> api-cdn: genau ein Rettungsversuch pro Element.
+					if (media.dataset.wimgFallback !== "1") {
+						const fallbackUrl = String(media.src).replace("wimg.rule34.xxx", "api-cdn.rule34.xxx");
+						if (fallbackUrl !== media.src) {
+							media.dataset.wimgFallback = "1";
+							log("wimg fehlgeschlagen, wechsle zu api-cdn Fallback…");
+							media.src = fallbackUrl;
+							return;
+						}
 					}
+
+					// Kein Swap mehr möglich oder zweiter Fehler -> sichtbarer Fehlerpfad.
+					showLoadError();
 				});
 
 				const showWhenReady = (e) => e.currentTarget.classList.remove("fastview-media-loading");
@@ -445,6 +651,9 @@
 
 				fastViewEl.insertBefore(el, closeButton);
 			}
+
+			// Fehler nur für die aktuelle Anfrage werten (siehe error-Handler oben).
+			currentMedia.dataset.fastviewRequest = String(openRequestId);
 
 			if (currentSrc !== src) {
 				if (type === "video") {
@@ -465,76 +674,102 @@
 			}
 		};
 
-		// ---------- Öffnen (lädt Nachbarn vor) ----------
-		const openMedia = async (pageUrl) => {
-			if (isLoading) return;
-			isLoading = true;
+		// ---------- Nachbar-Prefetch ----------
+		const prefetchNeighbors = (pageUrl) => {
+			if (prefetchConfig.neighbors <= 0) return;
+
+			const items = getNavItems();
+			const index = items.findIndex((item) => item.url === pageUrl);
+			if (index === -1) return;
+
+			for (let offset = 1; offset <= prefetchConfig.neighbors; offset++) {
+				const next = items[index + offset];
+				if (!next) break;
+				prefetchMedia(next.url);
+			}
+		};
+
+		// ---------- Öffnen (Instant-Overlay, Latest-Wins) ----------
+		const openMedia = async (pageUrl, thumbEl = null) => {
 			const requestId = ++openRequestId;
+			resetWheelAccumulator();
+			currentPageUrl = pageUrl;
+			currentThumb = thumbEl || null;
+			try {
+				currentPostId = new URL(pageUrl, location.origin).searchParams.get("id");
+			} catch (err) {
+				currentPostId = null;
+			}
+
+			// Overlay sofort zeigen: kein Warten auf API/HTML, kein alter Post sichtbar
+			hideLoadError();
+			setVisibility(fastViewEl, true);
+			isViewerOpen = true;
+			fastViewEl.classList.add("loading");
+			document.body.style.overflow = "hidden";
+			document.documentElement.style.overflow = "hidden";
+
+			if (currentMedia) {
+				if (currentMedia.tagName === "VIDEO") currentMedia.pause();
+				currentMedia.classList.add("fastview-media-loading");
+			}
 
 			try {
 				const mediaInfo = await getMediaSource(pageUrl);
 
+				// Ein neuerer Klick/Close hat diese Anfrage überholt -> verwerfen
 				if (requestId !== openRequestId) return;
-				if (!mediaInfo) throw new Error("No media found");
+				if (!mediaInfo) throw new Error("Keine Media-Quelle gefunden");
 
 				ensureMediaElement(mediaInfo.type, mediaInfo.src);
-
-				setVisibility(fastViewEl, true);
-				isViewerOpen = true;
-
-				document.body.style.overflow = "hidden";
-				document.documentElement.style.overflow = "hidden";
-
-				// Nach rechts benachbarte Thumbnails vorbereiten
-				if (prefetchConfig.neighbors > 0) {
-					prefetchNeighbors(pageUrl);
-				}
+				fastViewEl.classList.remove("loading");
+				prefetchNeighbors(pageUrl);
 			} catch (err) {
+				if (requestId !== openRequestId) return;
 				debugError("Error in openMedia:", err);
-			} finally {
-				isLoading = false;
-			}
-		};
-
-		// ---------- Nachbar-Prefetch ----------
-		const prefetchNeighbors = (pageUrl) => {
-			const postId = new URL(pageUrl, location.origin).searchParams.get("id");
-			if (!postId) return;
-
-			// Grid-Element des aktuell offenen Posts finden
-			const currentEl = document.querySelector(`.post[id$='${postId}'], .thumb[id$='${postId}'], article[id$='${postId}']`);
-			if (!currentEl) return;
-
-			let sibling = currentEl.nextElementSibling;
-			let scanned = 0;
-			let done = 0;
-
-			while (sibling && scanned < prefetchConfig.maxScan && done < prefetchConfig.neighbors) {
-				scanned++;
-				const nextThumb = sibling.matches(selectors.thumb)
-					? sibling
-					: sibling.querySelector(selectors.thumb);
-				if (nextThumb) {
-					const url = resolvePageUrl(nextThumb);
-					if (url) {
-						prefetchMedia(url);
-						done++;
-					}
-				}
-				sibling = sibling.nextElementSibling;
+				showLoadError();
 			}
 		};
 
 		// ---------- Schließen ----------
 		const closeViewer = () => {
 			openRequestId++;
+			resetWheelAccumulator();
+			lastNavigateAt = 0;
+			hideLoadError();
+			fastViewEl.classList.remove("loading");
 			setVisibility(fastViewEl, false);
 			isViewerOpen = false;
 			document.body.style.overflow = "";
 			document.documentElement.style.overflow = "";
-			if (currentMedia && currentMedia.tagName === "VIDEO") {
-				currentMedia.pause();
+			if (currentMedia) {
+				if (currentMedia.tagName === "VIDEO") currentMedia.pause();
+				currentMedia.classList.remove("fastview-media-loading");
 			}
+			currentThumb = null;
+		};
+
+		// ---------- Navigation (Pfeiltasten + Mausrad) ----------
+		const navigate = (direction) => {
+			if (!isViewerOpen) return;
+
+			const items = getNavItems();
+			if (!items.length) return;
+
+			const index = findNavIndex(items);
+			if (index === -1) return;
+
+			const target = items[index + direction];
+			if (!target) return; // am Anfang/Ende nicht umbrechen
+
+			openMedia(target.url, target.el);
+		};
+
+		const requestNavigation = (direction) => {
+			const now = Date.now();
+			if (now - lastNavigateAt < NAVIGATE_THROTTLE_MS) return;
+			lastNavigateAt = now;
+			navigate(direction);
 		};
 
 		// ---------- Hover-Prefetch (optional) ----------
@@ -597,13 +832,9 @@
 
 				if (diffX < dragTolerance && diffY < dragTolerance) {
 					e.stopPropagation();
-					const now = Date.now();
-					if (now - lastClick >= cooldown) {
-						lastClick = now;
-
-						const pageUrl = resolvePageUrl(thumb);
-						if (pageUrl) openMedia(pageUrl);
-					}
+					// v5.0: kein Cooldown-Drop mehr – der zuletzt geklickte Post gewinnt.
+					const pageUrl = resolvePageUrl(thumb);
+					if (pageUrl) openMedia(pageUrl, thumb);
 				}
 			}
 		};
@@ -626,7 +857,27 @@
 		closeButton.addEventListener("click", closeViewer);
 
 		const onDocumentKeyDown = (e) => {
-			if (e.key === "Escape" && isViewerOpen) closeViewer();
+			if (e.key === "Escape") {
+				if (isViewerOpen) closeViewer();
+				return;
+			}
+
+			if (!isViewerOpen) return;
+			if (e.altKey || e.ctrlKey || e.metaKey) return;
+
+			const target = e.target;
+			if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+
+			// ←/→/↑/↓ = vorheriger/nächster Post; PageUp/PageDown bleiben absichtlich frei.
+			if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+				e.preventDefault();
+				e.stopPropagation();
+				requestNavigation(1);
+			} else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+				e.preventDefault();
+				e.stopPropagation();
+				requestNavigation(-1);
+			}
 		};
 		document.addEventListener("keydown", onDocumentKeyDown);
 
@@ -662,9 +913,31 @@
 			e.stopPropagation();
 		};
 
+		// Mausrad: runter = nächster Post, hoch = vorheriger.
+		// deltaMode wird auf Pixel normalisiert; kleine Trackpad-Deltas sammeln sich.
 		const onOverlayWheel = (e) => {
 			e.preventDefault();
 			e.stopPropagation();
+			if (!isViewerOpen) return;
+
+			const factor = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 100 : 1;
+			const raw = (Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX) * factor;
+			if (!raw) return;
+
+			if (wheelAccumulator && Math.sign(wheelAccumulator) !== Math.sign(raw)) {
+				wheelAccumulator = 0;
+			}
+			wheelAccumulator += raw;
+
+			// Nur eine zusammenhängende Geste akkumuliert (Pause = neue Geste).
+			clearTimeout(wheelIdleTimer);
+			wheelIdleTimer = setTimeout(resetWheelAccumulator, 220);
+
+			if (Math.abs(wheelAccumulator) < 40) return;
+
+			const direction = wheelAccumulator > 0 ? 1 : -1;
+			wheelAccumulator = 0;
+			requestNavigation(direction);
 		};
 
 		const onOverlayClick = (e) => {
@@ -672,7 +945,11 @@
 				e.target === fastViewEl ||
 				(currentMedia && currentMedia.tagName === "IMG" && currentMedia.contains(e.target))
 			) {
-				setTimeout(closeViewer, 100);
+				// Kein Close, wenn in der Wartezeit bereits weitergeblättert wurde.
+				const requestAtClick = openRequestId;
+				setTimeout(() => {
+					if (isViewerOpen && openRequestId === requestAtClick) closeViewer();
+				}, 100);
 			}
 		};
 
