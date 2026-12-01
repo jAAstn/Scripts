@@ -2,7 +2,7 @@
 // @name         SimpCity Media Assistant & Downloader
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      19.2.84.3
+// @version      19.2.84.4
 // @description  Enhances SimpCity threads with media preloading, a fullscreen gallery, zoom, video controls, and batch downloads
 // @match        https://simpcity.cr/*
 // @exclude      https://turbo.cr/*
@@ -23,7 +23,6 @@
 // @tag          Eigene Scripts
 // @icon         https://i.imgur.com/dwQoMTK.png
 // ==/UserScript==
-// @version      19.3.2
 (()=>{
 
 	'use strict';
@@ -66,7 +65,7 @@
 	}
 
 	const A='SimpCity Media Assistant';
-	const SCRIPT_VERSION='19.3.2';
+	const SCRIPT_VERSION='19.2.84.9';
 	const PW=360, PT=120, PL=14, IW=285, IT=14, IL=14, TW=12000;
 	const PRELOAD_WORKERS=6;
 	const DOWNLOAD_WORKERS=4;
@@ -267,6 +266,7 @@
 
 
 	let galleryOpen=false, galleryOpening=false, galleryItems=[], galleryAllItems=[], galleryIndex=0;
+	let galleryWheelIdleTimer=null;
 	const GALLERY_HIDE_IMAGES_KEY='scma_gallery_hide_images_v1';
 	const GALLERY_HIDE_GIFS_KEY='scma_gallery_hide_gifs_v1';
 	const GALLERY_HIDE_VIDEOS_KEY='scma_gallery_hide_videos_v1';
@@ -529,6 +529,7 @@
 #sc-zoom-overlay .sc-gallery-native{position:relative;display:none;align-items:center;justify-content:center;width:90vw;height:90vh;max-width:95vw;max-height:90vh;transform-origin:center;will-change:transform;overflow:hidden;touch-action:auto;cursor:default}
 #sc-zoom-overlay .sc-gallery-native video{display:block;max-width:95vw;max-height:90vh;width:auto;height:auto;object-fit:contain;background:#000;cursor:default;touch-action:auto}
 #sc-zoom-overlay .sc-gallery-native iframe{display:block;width:90vw;height:90vh;max-width:95vw;max-height:90vh;border:0;background:#000;touch-action:auto}
+#sc-zoom-overlay #sc-gallery-stage>img{cursor:pointer}
 #sc-close-zoom-btn{position:fixed;top:14px;right:14px;z-index:2147483660;display:none;padding:7px 12px;background:#1c1c1c;border:1px solid #333;border-radius:12px;color:#3aff9d;font-size:13px;font-weight:bold;cursor:pointer}
 #sc-zoom-arrow-left,#sc-zoom-arrow-right{position:fixed;top:50%;z-index:2147483660;display:none;align-items:center;justify-content:center;transform:translateY(-50%);width:44px;height:32px;padding:0 0 2px;background:rgba(28,28,28,.92);border:1px solid #444;border-radius:9px;color:#3aff9d;font-family:Arial,sans-serif;font-size:30px;font-weight:700;line-height:1;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-tap-highlight-color:transparent}
 #sc-zoom-arrow-left{left:14px}
@@ -736,6 +737,9 @@
 		// and bottom controls even while users zoom or pan the media.
 		style.textContent += '\n#sc-gallery-stage{position:absolute!important;top:66px!important;right:230px!important;bottom:62px!important;left:62px!important;display:flex;align-items:center;justify-content:center;box-sizing:border-box!important;overflow:hidden!important;contain:layout paint;z-index:1}\n#sc-gallery-stage>img{display:block;max-width:100%!important;max-height:100%!important;width:auto;height:auto;object-fit:contain;flex:0 1 auto}\n#sc-gallery-stage>.sc-gallery-native{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;box-sizing:border-box!important}\n#sc-gallery-stage .sc-gallery-native video{max-width:100%!important;max-height:100%!important;object-fit:contain}\n#sc-gallery-stage .sc-gallery-native iframe{width:100%!important;height:100%!important;max-width:100%!important;max-height:100%!important}\n@media(max-width:700px){#sc-gallery-stage{top:58px!important;right:calc(min(43vw,175px) + 23px)!important;bottom:58px!important;left:54px!important}}\n';
 
+		// The stage shows a neutral spinner while an original image is still loading,
+		// so the low-resolution thumbnail never flashes before the full-size file.
+		style.textContent += '\n#sc-gallery-loading{position:absolute;inset:0;z-index:3;display:none;align-items:center;justify-content:center;pointer-events:none}\n#sc-gallery-loading::after{content:"";width:36px;height:36px;border:3px solid rgba(58,255,157,.25);border-top-color:#3aff9d;border-radius:50%;animation:sc-gallery-loading-spin .8s linear infinite}\n@keyframes sc-gallery-loading-spin{to{transform:rotate(360deg)}}\n';
 		// Keep gallery media inside the unobstructed viewing area. The file strip
 		// occupies the lower edge of the viewport, so increase the stage's bottom
 		// inset while it is visible; overflow clipping also contains zoomed/panned media.
@@ -4527,12 +4531,75 @@
 
 		});
 
-		const saveMediaBlob=(blob,name)=>new Promise((resolve,reject)=>{
+		const DOWNLOAD_REFUSAL_CODES=new Set(['not_enabled','not_permitted','not_whitelisted']);
+		const downloadErrorText=event=>{
+			if(!event)return'';
+			if(typeof event==='string')return event.trim();
+			const details=event.details;
+			const detail=typeof details==='string'
+			?details.trim()
+			:(typeof details?.reason==='string'?details.reason.trim():'');
+			if(detail)return detail;
+			const message=typeof event.message==='string'?event.message.trim():'';
+			if(message)return message;
+			const code=typeof event.error==='string'?event.error.trim():'';
+			return code&&code!=='unknown'?code:'';
+		};
+		const downloadErrorIsRefusal=error=>{
+			const code=String(error?.downloadCode||'').toLowerCase();
+			if(DOWNLOAD_REFUSAL_CODES.has(code))return true;
+			return /\b(?:not[_\s-]?(?:enabled|permitted|whitelisted)|whitelist(?:ed)?)\b/i.test(String(error?.message||''));
+		};
+		const downloadErrorIsCancellation=error=>{
+			if(error?.cancelled)return true;
+			const code=String(error?.downloadCode||'').toLowerCase();
+			if(code==='abort'||code==='aborted'||code==='cancel'||code==='cancelled'||code==='canceled')return true;
+			const message=String(error?.message||'').trim();
+			if(/^(?:the\s+)?(?:download\s+)?abort(?:ed)?(?:\s+by\s+(?:the\s+)?user)?\.?$/i.test(message))return true;
+			return /\bcancel(?:led|ed)?\b/i.test(message);
+		};
+		const supportsManagerBlobDownload=()=>{
+			try{
+				if(typeof GM_info==='undefined'||!GM_info)return false;
+				if(!/tampermonkey/i.test(String(GM_info.scriptHandler||'')))return false;
+				const version=String(GM_info.version||'').split('.').map(part=>parseInt(part,10)||0);
+				const [major=0,minor=0,patch=0]=version;
+				return major>5||(major===5&&(minor>4||(minor===4&&patch>=6226)));
+			}catch{return false;}
+		};
+		const downloadRefusalMessage=(kind,error)=>{
+			const code=String(error?.downloadCode||'').toLowerCase();
+			if(code==='not_whitelisted')return 'The userscript manager does not allow this file extension. Whitelist it in the manager or use Open Original Media.';
+			if(code==='not_enabled')return 'Downloads are disabled in the userscript manager for this script. Enable them or use Open Original Media.';
+			if(code==='not_permitted')return 'The userscript manager is missing download permission. Grant it or use Open Original Media.';
+			return 'The userscript manager did not allow the '+kind+' download ('+(code||error?.message||'unknown')+'). Use Open Original Media.';
+		};
+		const throwDirectDownloadBlocked=(error,kind,originalUrl)=>{
+			if(error?.cancelled||downloadErrorIsCancellation(error)){
+				const cancelled=new Error('Download cancelled.');
+				cancelled.cancelled=true;
+				throw cancelled;
+			}
+			if(downloadErrorIsRefusal(error)){
+				const blocked=new Error(downloadRefusalMessage(kind,error));
+				blocked.directDownloadFailed=true;
+				blocked.originalUrl=originalUrl||'';
+				throw blocked;
+			}
+		};
+
+		const saveMediaBlob=(blob,name,{timeoutMs=0}={})=>new Promise((resolve,reject)=>{
 
 			let finished=false;
 			let objectUrl='';
+			let managerTimer=0;
 
 			const cleanup=()=>{
+
+				if(managerTimer){
+					clearTimeout(managerTimer);
+					managerTimer=0;
+				}
 
 				if(objectUrl){
 
@@ -4554,9 +4621,22 @@
 				cleanup();
 
 				resolve();
+
 			};
 
-			const fallback=()=>{
+			const fail=error=>{
+
+				if(finished)return;
+
+				finished=true;
+
+				cleanup();
+
+				reject(error instanceof Error?error:new Error(String(error||'Download failed.')));
+
+			};
+
+			const saveWithLink=()=>{
 
 				if(finished)return;
 
@@ -4575,58 +4655,241 @@
 					document.documentElement.appendChild(link);
 
 					link.click();
+
 					link.remove();
 
 					done();
 
 				}catch(error){
 
-					if(!finished){
-						finished=true;
-						cleanup();
-						reject(error);
-					}
+					fail(error);
 
 				}
 
 			};
 
+			// Tampermonkey 5.4.6226+ accepts a Blob/File directly, so the manager
+			// receives the intended file name with the payload. The source is still
+			// a Blob here; the direct URL path above is what avoids about:blank.
+			// Older managers skip that call and use a normal download link. A gallery
+			// fallback also uses a short timer in case the manager never calls back.
+			if(!supportsManagerBlobDownload()){
+				saveWithLink();
+				return;
+			}
+			if(timeoutMs>0)managerTimer=setTimeout(saveWithLink,timeoutMs);
+			let payload=blob;
 			try{
-
-				objectUrl=URL.createObjectURL(blob);
+				if(!(blob instanceof File))payload=new File([blob],name,{type:blob.type||'application/octet-stream'});
+			}catch{}
+			try{
 
 				GM_download({
 
-					url:objectUrl,
+					url:payload,
 					name,
 					saveAs:false,
 
 					onload:done,
-					onerror:fallback,
-					ontimeout:fallback,
+					onerror:event=>{
+						const error=new Error(downloadErrorText(event)||'Download failed.');
+						error.downloadCode=typeof event?.error==='string'?event.error:'';
+						if(downloadErrorIsCancellation(error)){
+							error.cancelled=true;
+							fail(error);
+							return;
+						}
+						if(downloadErrorIsRefusal(error)){
+							fail(error);
+							return;
+						}
+						saveWithLink();
+					},
+					ontimeout:saveWithLink,
 
 					onabort:()=>{
 
-						if(!finished){
-							finished=true;
-							cleanup();
-							reject(new Error('Download cancelled.'));
-						}
+						const error=new Error('Download cancelled.');
+
+						error.cancelled=true;
+
+						fail(error);
 
 					}
 
 				});
 
-			}catch{
-				fallback();
+			}catch(thrown){
+
+				const error=thrown instanceof Error?thrown:new Error(String(thrown||'Download failed.'));
+
+				if(downloadErrorIsCancellation(error)){
+
+					error.cancelled=true;
+
+					fail(error);
+
+				}else if(downloadErrorIsRefusal(error)){
+
+					fail(error);
+
+				}else{
+
+					saveWithLink();
+
+				}
+
 			}
 
 		});
 
+		// Save the real media URL through the userscript manager. This path never
+		// uses an object URL: some managers save those as about:blank and the
+		// browser then loses the original host URL. saveMediaBlob above uses a Blob
+		// directly for downloads that cannot go through the manager as a URL.
+		const saveRemoteMedia=(url,name,headers=null)=>new Promise((resolve,reject)=>{
+			let finished=false;
+			const done=()=>{
+				if(finished)return;
+				finished=true;
+				resolve();
+			};
+			const fail=error=>{
+				if(finished)return;
+				finished=true;
+				reject(error instanceof Error?error:new Error(String(error||'Download failed.')));
+			};
+			try{
+				const options={
+					url,
+					name,
+					saveAs:false,
+					onload:done,
+					onerror:event=>{
+						const error=new Error(downloadErrorText(event)||'unknown');
+						error.downloadCode=typeof event?.error==='string'?event.error:'';
+						if(downloadErrorIsCancellation(error))error.cancelled=true;
+						fail(error);
+					},
+					ontimeout:()=>{
+						const error=new Error('The download request timed out.');
+						error.timeout=true;
+						fail(error);
+					},
+					onabort:()=>{
+						const error=new Error('Download cancelled.');
+						error.cancelled=true;
+						fail(error);
+					}
+				};
+				if(headers&&Object.keys(headers).length)options.headers=headers;
+				GM_download(options);
+			}catch(error){
+				fail(error);
+			}
+		});
+
+		const tryDirectMediaDownload=async(url,name,headers={})=>{
+			let firstError=null;
+			let lastError=null;
+			// Try the manager's own request first. With no custom headers it can
+			// send its page Referer, keep the real CDN URL and avoid the Blob path
+			// that appears as about:blank. Only if that fails use the explicit
+			// Referer, for managers that need it. Never pass an empty header object.
+			const attempts=Object.keys(headers||{}).length?[null,headers]:[null];
+			for(const attemptHeaders of attempts){
+				try{
+					await saveRemoteMedia(url,name,attemptHeaders);
+					return{ok:true};
+				}catch(error){
+					if(error?.cancelled)throw error;
+					if(!firstError)firstError=error;
+					lastError=error;
+					if(downloadErrorIsRefusal(error)||downloadErrorIsCancellation(error)||error?.timeout)break;
+				}
+			}
+			return{ok:false,error:lastError,firstError};
+		};
+
+		// Videos usually carry their filename in the URL; only extensionless direct
+		// video links need the fallback. Images use directImageDownloadName below.
+		const directVideoDownloadName=details=>{
+			let name=details.filename||filenameFromUrl(details.originalUrl);
+			const knownExtension=/\.(?:jpe?g|png|gif|webp|avif|bmp|tiff?|svg|mp4|webm|mov|m4v|mpg)$/i;
+			if(!knownExtension.test(name)){
+				name=name.replace(/\.[a-z0-9]{2,8}$/i,'')||'SimpCity-Media';
+				name+='.mp4';
+			}
+			return name;
+		};
+
+		// Extensionless URLs cannot name their file, and provider-resolved URLs can
+		// return a 200 login/challenge page. Those cases get one HEAD request so the
+		// saved file is named from Content-Type and an HTML/JSON/XML page is rejected
+		// with a clear message. Ordinary extension-bearing attachments stay on the
+		// one-step GM_download path. A failed HEAD keeps the URL's extension (or .jpg)
+		// so a valid image is never blocked.
+		const IMAGE_EXTENSION_BY_CONTENT_TYPE={
+			'image/jpeg':'jpg','image/jpg':'jpg','image/png':'png','image/gif':'gif',
+			'image/webp':'webp','image/avif':'avif','image/bmp':'bmp','image/tiff':'tiff',
+			'image/svg+xml':'svg'
+		};
+		const probeImageContentType=(url,headers={})=>new Promise(resolve=>{
+			let settled=false;
+			const finish=value=>{
+				if(settled)return;
+				settled=true;
+				resolve(value);
+			};
+			try{
+				GM_xmlhttpRequest({
+					method:'HEAD',
+					url,
+					headers:{
+						Accept:'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+						...headers
+					},
+					timeout:6000,
+					onload:r=>{
+						if(!(r.status>=200&&r.status<400)){finish('');return;}
+						finish(responseHeader(r.responseHeaders,'content-type').split(';')[0].trim().toLowerCase());
+					},
+					onerror:()=>finish(''),
+					ontimeout:()=>finish(''),
+					onabort:()=>finish('')
+				});
+			}catch{
+				finish('');
+			}
+		});
+		const downloadImageName=(name,contentType)=>{
+			const base=String(name||'SimpCity-Media').replace(/\.[a-z0-9]{2,8}$/i,'')||'SimpCity-Media';
+			const extension=IMAGE_EXTENSION_BY_CONTENT_TYPE[String(contentType||'').split(';')[0].trim().toLowerCase()];
+			if(extension)return base+'.'+extension;
+			return /\.[a-z0-9]{2,8}$/i.test(name)?name:base+'.jpg';
+		};
+		const directImageDownloadName=async(details,url,headers={})=>{
+			const name=details.filename||filenameFromUrl(url);
+			const hasExtension=/\.(?:jpe?g|png|gif|webp|avif|bmp|tiff?|svg)$/i.test(name);
+			// Match the working QOL++ download: for a normal image URL, name the
+			// file from the URL and call GM_download immediately. A HEAD probe is
+			// unnecessary and can make the CDN reject the following download.
+			// Pixhost and extensionless provider URLs still need the probe.
+			if(hasExtension&&!details.pixhost)return name;
+			const contentType=await probeImageContentType(url,headers);
+			if(/^(?:text\/html|application\/(?:json|xhtml\+xml|xml)|text\/xml)$/i.test(contentType)){
+				const error=new Error('The image link returned '+contentType+' instead of an image file. Use Open Original Media to open it from the source.');
+				error.invalidMediaResponse=true;
+				error.originalUrl=url;
+				throw error;
+			}
+			return downloadImageName(name,contentType);
+		};
+
 		const fetchResolvedImageBlob=async details=>{
 			if(!details?.url)throw new Error('Could not resolve the original image URL.');
 			try{
-				return await fetchMediaBlob(details.url,details.referer||details.pageUrl||location.href,details.goonbox?{Origin:'https://goonbox.cr'}:{});
+				return await fetchMediaBlob(details.url,details.referer||details.pageUrl||location.href);
 			}catch(firstError){
 				if(details.pixhost&&details.pageUrl){
 					const refreshed=await requestPixhostOriginal(details.pageUrl,{refresh:true});
@@ -4652,7 +4915,10 @@
 			if(item.kind==='image'){
 				const image=item.el;
 				const imageDetails=await getImageDownloadDetails(image,{resolvePage:true});
-				const originalUrl=imageDetails?.url||'';
+				// Prefer the exact original Gallery View selected and displayed, so a
+				// click on the image saves the same (largest) file the reader sees.
+				// Normalize relative data-src values before deriving a filename.
+				const originalUrl=normalizeThreadImageUrl(item._galleryOriginalUrl||imageDetails?.url||'');
 				if(!originalUrl)throw new Error('Could not resolve the original image URL.');
 				return{
 					kind:'image',
@@ -4717,13 +4983,21 @@
 					throw new Error('This embedded player does not expose a direct video file URL.');
 				}
 
-				return{kind:'video',originalUrl:source,pageUrl:location.href,filename:filenameFromUrl(source)};
+				// Relative players exist; direct downloads need an absolute media URL.
+				const directSource=normalizeThreadImageUrl(source)||source;
+				return{kind:'video',originalUrl:directSource,pageUrl:location.href,filename:filenameFromUrl(directSource)};
 			}
 
 			throw new Error('This media type cannot be downloaded.');
 		};
 
-		const downloadResolvedMedia=async details=>{
+		let directFallbackNoticeShown=false;
+		const fallbackDownloadAdvice=()=>{
+			const mode=String(GM_info?.downloadMode||'').toLowerCase();
+			if(mode==='native')return 'The manager is already using Native download mode, so use Open Original Media for the exact source file.';
+			return 'If the download appears as about:blank, set the userscript manager to Native download mode and retry. Tampermonkey: Settings > Downloads. Violentmonkey: Advanced.';
+		};
+		const downloadResolvedMedia=async(details,{directOnly=false,preferDirect=false}={})=>{
 			if(details?.isYouTube){
 				const error=new Error('YouTube video failed to download. Direct YouTube video downloads are not supported by this script. Use Open Original Media to watch the video on YouTube.');
 				error.mediaPlatform='YouTube';
@@ -4731,6 +5005,116 @@
 				throw error;
 			}
 			if(!details?.originalUrl)throw new Error('Could not resolve the original media file.');
+			// Gallery downloads go straight to the real media host. The Download Menu
+			// keeps its fetched-blob path; only gallery actions pass directOnly.
+			if(directOnly&&details.kind==='image'){
+				const directUrl=normalizeThreadImageUrl(details.originalUrl);
+				if(!directUrl)throw new Error('This image does not have a direct download URL.');
+				details.originalUrl=directUrl;
+				const directHeaders={Referer:details.referer||details.pageUrl||location.href};
+				let firstError=null;
+				let lastError=null;
+				let lastName='';
+				const attemptDirect=async(url,headers=directHeaders)=>{
+					let name;
+					try{
+						name=await directImageDownloadName(details,url,headers);
+					}catch(error){
+						// A HEAD that returns an anti-bot HTML page must not block the
+						// GET fallback; the fallback rejects real HTML responses itself.
+						if(error?.invalidMediaResponse){
+							lastError=error;
+							return'';
+						}
+						throw error;
+					}
+					lastName=name;
+					const result=await tryDirectMediaDownload(url,name,headers);
+					if(result.ok)return name;
+					firstError=firstError||result.firstError||null;
+					lastError=result.error||lastError;
+					return'';
+				};
+				const directName=await attemptDirect(directUrl);
+				if(directName)return directName;
+				throwDirectDownloadBlocked(lastError,'image',details.originalUrl);
+				// Cached Pixhost originals expire. Refresh the real URL once before
+				// reporting that the host refused the direct download.
+				if(details.pixhost&&details.pageUrl){
+					try{
+						const refreshed=await requestPixhostOriginal(details.pageUrl,{refresh:true});
+						const refreshedUrl=normalizeThreadImageUrl(refreshed);
+						if(refreshedUrl&&refreshedUrl!==details.originalUrl){
+							details.originalUrl=refreshedUrl;
+							details.filename=filenameFromUrl(refreshedUrl);
+							const refreshedName=await attemptDirect(refreshedUrl,{Referer:details.pageUrl});
+							if(refreshedName)return refreshedName;
+						}
+					}catch(error){
+						if(error?.cancelled)throw error;
+						console.debug('[SimpCity Media Assistant] Pixhost direct refresh:',error?.message||error);
+					}
+				}
+				// A manager that refuses downloads must not be bypassed through the
+				// fallback; the user has to enable it or use Open Original Media.
+				throwDirectDownloadBlocked(lastError,'image',details.originalUrl);
+				// Some managers use the browser download API, which ignores custom
+				// Referer headers. Hotlink-protected CDNs (e.g. Goonbox) then answer 403
+				// and GM_download only reports "unknown". GM_xmlhttpRequest does keep the
+				// Referer, so fetch the bytes there and save them under the same name.
+				// The direct manager download remains the first choice because it keeps
+				// the real source URL instead of a temporary blob.
+				let fallbackError=null;
+				try{
+					const fallback=await fetchResolvedImageBlob({
+						url:details.originalUrl,
+						pageUrl:details.pageUrl,
+						referer:details.referer||details.pageUrl||location.href,
+						pixhost:details.pixhost
+					});
+					const fallbackName=downloadImageName(
+						lastName||details.filename||filenameFromUrl(details.originalUrl),
+						fallback.contentType
+					);
+					await saveMediaBlob(fallback.blob,fallbackName,{timeoutMs:15000});
+					if(!directFallbackNoticeShown){
+						directFallbackNoticeShown=true;
+						setTimeout(()=>alert('Direct image download failed, so a fallback copy was saved.\n\n'+fallbackDownloadAdvice()),0);
+					}
+					return fallbackName;
+				}catch(error){
+					if(error?.cancelled)throw error;
+					fallbackError=error;
+				}
+				const directFailure=firstError?.message&&!/^unknown$/i.test(firstError.message)?firstError:lastError;
+				const directReason=directFailure?.message&&!/^unknown$/i.test(directFailure.message)?directFailure.message:'';
+				const fallbackReason=fallbackError
+				?(downloadErrorIsRefusal(fallbackError)
+				  ?downloadRefusalMessage('image',fallbackError)
+				  :(fallbackError.message&&!/^unknown$/i.test(fallbackError.message)?fallbackError.message:''))
+				:'';
+				const reason=[directReason&&'Direct: '+directReason,fallbackReason&&'Fallback: '+fallbackReason].filter(Boolean).join(' ');
+				const error=new Error('The image download failed'+(reason?' ('+reason+')':'')+'. Use Open Original Media to download it from the source.');
+				error.directDownloadFailed=true;
+				error.originalUrl=details.originalUrl;
+				throw error;
+			}
+			// Videos, RedGIFs and provider embeds try the real URL first, but keep
+			// their existing provider-aware path as the fallback.
+			if(preferDirect&&details.kind!=='image'){
+				const directUrl=normalizeThreadImageUrl(details.originalUrl);
+				if(directUrl){
+					details.originalUrl=directUrl;
+					const directHeaders={
+						Referer:details.referer||details.pageUrl||location.href,
+						...(details.turboId?{Accept:'*/*'}:{})
+					};
+					const directName=directVideoDownloadName(details);
+					const directResult=await tryDirectMediaDownload(directUrl,directName,directHeaders);
+					if(directResult.ok)return directName;
+					throwDirectDownloadBlocked(directResult.error,'video',details.originalUrl);
+				}
+			}
 			let result;
 			if(details.pixhost){
 				result=await fetchResolvedImageBlob({
@@ -4772,7 +5156,30 @@
 			return name;
 		};
 
-		const downloadOneMedia=async item=>downloadResolvedMedia(await getGalleryMediaDetails(item));
+		// Exact working pattern from QOL++: take the URL the Gallery View is
+		// already displaying (or the resolved original), derive the filename from
+		// that URL, and call GM_download with no headers or probing. Do this before
+		// the slower provider lookup so the manager still has the click's download
+		// context and never turns the image into an about:blank Blob first.
+		const quickGalleryImageDownload=item=>{
+			if(!item||item.kind!=='image'||typeof GM_download!=='function')return '';
+			const displayed=currentItem()===item
+			?normalizeThreadImageUrl(zoomImage.currentSrc||zoomImage.getAttribute('src')||'')
+			:'';
+			const threadSource=normalizeThreadImageUrl(galleryImageSource(item));
+			const rawUrl=item._galleryOriginalUrl||(displayed&&displayed!==threadSource?displayed:'');
+			const url=normalizeThreadImageUrl(legacyFullSizeUrl(rawUrl));
+			if(!url)return '';
+			const name=downloadImageName(filenameFromUrl(url)||'SimpCity-Media','');
+			// This is the actual QOL++ call: bare GM_download, real URL, no
+			// headers, no HEAD probe and no Blob. A synchronous refusal falls back
+			// to the provider-aware path in the caller.
+			try{
+				GM_download({url,name,saveAs:false});
+				return name;
+			}catch{return'';}
+		};
+		const downloadOneMedia=async(item,options)=>downloadResolvedMedia(await getGalleryMediaDetails(item),options);
 
 		/* ------------------------------ GALLERY DOM ------------------------------ */
 
@@ -4808,7 +5215,11 @@
 		galleryEmptyMessage.style.display='none';
 		const zoomStage=document.createElement('div');
 		zoomStage.id='sc-gallery-stage';
-		zoomStage.append(zoomImage,zoomNative);
+		const galleryLoading=document.createElement('div');
+		galleryLoading.id='sc-gallery-loading';
+		galleryLoading.setAttribute('role','status');
+		galleryLoading.setAttribute('aria-label','Loading original media');
+		zoomStage.append(zoomImage,zoomNative,galleryLoading);
 		zoomOverlay.append(zoomStage,galleryEmptyMessage);
 
 		document.documentElement.appendChild(zoomOverlay);
@@ -5676,75 +6087,177 @@
 		};
 		const currentItem=()=>galleryItems[galleryIndex]||null;
 
-		// Warm a few neighboring gallery images into the browser's decoded-image cache.
-		// This avoids waiting for network fetch + image decode on every arrow press,
-		// while keeping the retained Image objects bounded to avoid unbounded memory use.
-		const GALLERY_IMAGE_CACHE_LIMIT=10;
-		const GALLERY_IMAGE_WARM_WORKERS=2;
-		const galleryImageDecodeCache=new Map();
+		// Preload the originals around the current position. Resolving a neighbor
+		// fetches its full-size candidates through the same probes the stage uses
+		// and caches the chosen URL on the item, so a later step can reuse the
+		// browser's image cache. Two workers keep a mixed gallery from flooding a
+		// media host.
+		const GALLERY_IMAGE_PRELOAD_WORKERS=2;
 		const galleryImageWarmQueue=[];
 		const galleryImageWarmQueued=new Set();
 		let galleryImageWarmActive=0;
+		let galleryImageWarmEpoch=0;
 		const galleryImageSource=item=>{
 			const element=item?.el;
 			return element?.currentSrc||element?.getAttribute?.('src')||element?.src||'';
 		};
-		const trimGalleryImageCache=()=>{
-			while(galleryImageDecodeCache.size>GALLERY_IMAGE_CACHE_LIMIT){
-				const activeUrl=galleryImageSource(currentItem());
-				const victim=[...galleryImageDecodeCache.entries()]
-				.filter(([url,entry])=>url!==activeUrl&&entry.state!=='loading')
-				.sort((a,b)=>a[1].lastUsed-b[1].lastUsed)[0];
-				if(!victim)break;
-				galleryImageDecodeCache.delete(victim[0]);
-			}
+
+		// Resolve the original, highest-resolution image for Gallery View. Posts
+		// often display a scaled thumbnail while the full-size file sits on the
+		// wrapping link, a data attribute, a srcset entry, or a provider page.
+		// Candidates are loaded and measured first, and the stage only swaps when
+		// the candidate is actually larger, so a stale or smaller URL can never
+		// downgrade an already-correct image.
+		let galleryOriginalResolveTimer=null;
+		const probeGalleryImageDimensions=url=>new Promise(resolve=>{
+			if(!url)return resolve(null);
+			const probe=new Image();
+			let finished=false;
+			let timer=null;
+			const finish=ok=>{
+				if(finished)return;
+				finished=true;
+				clearTimeout(timer);
+				probe.onload=null;
+				probe.onerror=null;
+				resolve(ok&&probe.naturalWidth>0&&probe.naturalHeight>0
+						?{width:probe.naturalWidth,height:probe.naturalHeight}
+						:null);
+			};
+			timer=setTimeout(()=>finish(false),10000);
+			probe.decoding='async';
+			probe.onload=()=>finish(true);
+			probe.onerror=()=>finish(false);
+			probe.src=url;
+			if(probe.complete)setTimeout(()=>finish(probe.naturalWidth>0&&probe.naturalHeight>0),0);
+		});
+		const resolveGalleryOriginalSource=item=>{
+			if(!item||item.kind!=='image'||!(item.el instanceof HTMLImageElement))return Promise.resolve('');
+			if(item._galleryOriginalUrl)return Promise.resolve(item._galleryOriginalUrl);
+			if(item._galleryOriginalPromise)return item._galleryOriginalPromise;
+			const displaySource=normalizeThreadImageUrl(galleryImageSource(item));
+			const displayedArea=Math.max(0,(item.el.naturalWidth||0)*(item.el.naturalHeight||0));
+			const promise=(async()=>{
+				const candidates=[];
+				// Provider-resolved originals are real image files even when their CDN
+				// path has no file extension; they still have to pass the image probe.
+				const addCandidate=(value,allowExtensionless=false)=>{
+					const normalized=normalizeThreadImageUrl(value);
+					if(!normalized||normalized===displaySource||candidates.includes(normalized))return;
+					if(!allowExtensionless&&!isDirectImageFileUrl(normalized))return;
+					try{
+						const url=new URL(normalized);
+						if(/(^|\.)goonbox\.cr$/i.test(url.hostname)&&/^\/img\//i.test(url.pathname))return;
+					}catch{return;}
+					candidates.push(normalized);
+				};
+				// Check full-size URLs already present on the page first. This avoids a
+				// provider lookup for the common wrapping-link and data-attribute cases.
+				for(const value of getThreadImageSourceUrls(item.el))addCandidate(legacyFullSizeUrl(value));
+				const tried=new Set();
+				let probes=0;
+				let best='';
+				let bestArea=displayedArea;
+				// Measure the bounded candidate set and keep the largest valid image. A
+				// page can expose several previews (data-src, srcset) and the true original
+				// is not necessarily the first candidate that happens to be larger.
+				const pickLargestCandidate=async(list,limit)=>{
+					let attempts=0;
+					for(const candidate of list){
+						if(probes>=7||attempts>=limit)break;
+						if(!candidate||candidate===displaySource||tried.has(candidate))continue;
+						tried.add(candidate);
+						probes++;
+						attempts++;
+						const size=await probeGalleryImageDimensions(candidate);
+						if(!size)continue;
+						const area=size.width*size.height;
+						const baseline=Math.max(displayedArea,(item.el.naturalWidth||0)*(item.el.naturalHeight||0));
+						if(area>baseline&&area>bestArea){bestArea=area;best=candidate;}
+					}
+					// The page image may have finished loading while probes were running.
+					const baseline=Math.max(displayedArea,(item.el.naturalWidth||0)*(item.el.naturalHeight||0));
+					if(bestArea<=baseline){best='';bestArea=displayedArea;return'';}
+					return best;
+				};
+				const localMatch=await pickLargestCandidate(candidates,4);
+				// A .md/.th thumbnail maps directly to its full file. That is the provider
+				// original, so an API/page lookup would only repeat work.
+				const legacyDisplay=normalizeThreadImageUrl(legacyFullSizeUrl(displaySource));
+				if(localMatch&&legacyDisplay&&localMatch===legacyDisplay)return localMatch;
+				// Fall back to the same provider resolution used by downloads (Pixhost,
+				// Goonbox, legacy .md/.th markers) so the gallery and a saved file always
+				// refer to the same original media.
+				try{
+					const details=await getImageDownloadDetails(item.el,{resolvePage:true});
+					const allowExtensionless=!!(details?.pixhost||details?.goonbox);
+					addCandidate(details?.url,allowExtensionless);
+					for(const value of details?.candidates||[])addCandidate(value,allowExtensionless);
+				}catch(error){
+					console.debug('[SimpCity Media Assistant] Gallery original lookup:',error?.message||error);
+				}
+				// Compare provider originals against the local best instead of assuming
+				// the first larger local preview is the true original.
+				const providerMatch=await pickLargestCandidate(candidates,3);
+				// If nothing is larger than what the page already shows, that displayed
+				// source is the authoritative file for both viewing and downloading.
+				return providerMatch||localMatch||displaySource||'';
+			})().catch(error=>{
+				console.debug('[SimpCity Media Assistant] Gallery original lookup:',error?.message||error);
+				return'';
+			});
+			item._galleryOriginalPromise=promise;
+			promise.then(url=>{
+				item._galleryOriginalPromise=null;
+				if(url)item._galleryOriginalUrl=url;
+			});
+			return promise;
 		};
+		// Resolving a neighbor is itself the preload: the candidate probes fetch the
+		// original bytes and leave the chosen URL on the item, so the stage does not
+		// need a second, duplicate Image request.
 		const pumpGalleryImageWarmQueue=()=>{
-			while(galleryImageWarmActive<GALLERY_IMAGE_WARM_WORKERS&&galleryImageWarmQueue.length){
-				const url=galleryImageWarmQueue.shift();
-				galleryImageWarmQueued.delete(url);
-				if(!url||galleryImageDecodeCache.has(url))continue;
+			while(galleryImageWarmActive<GALLERY_IMAGE_PRELOAD_WORKERS&&galleryImageWarmQueue.length){
+				const item=galleryImageWarmQueue.shift();
+				galleryImageWarmQueued.delete(item);
+				if(!item||item.kind!=='image'||item._galleryOriginalUrl||item._galleryOriginalPromise)continue;
+				const epoch=galleryImageWarmEpoch;
 				galleryImageWarmActive++;
-				const image=new Image();
-				image.decoding='async';
-				image.loading='eager';
-				try{image.fetchPriority='low';}catch{}
-				const entry={image,state:'loading',lastUsed:Date.now()};
-				galleryImageDecodeCache.set(url,entry);
-				let finished=false;
-				const finish=ok=>{
-					if(finished)return;
-					finished=true;
-					entry.state=ok&&image.naturalWidth>0?'ready':'failed';
-					entry.lastUsed=Date.now();
-					if(entry.state==='failed'&&galleryImageDecodeCache.get(url)===entry)galleryImageDecodeCache.delete(url);
+				let released=false;
+				const release=()=>{
+					if(released)return;
+					released=true;
+					// A gallery closed or reopened while this lookup was running. Leave
+					// the new session's worker count alone.
+					if(epoch!==galleryImageWarmEpoch)return;
 					galleryImageWarmActive=Math.max(0,galleryImageWarmActive-1);
-					trimGalleryImageCache();
 					pumpGalleryImageWarmQueue();
 				};
-				image.onload=()=>finish(true);
-				image.onerror=()=>finish(false);
-				image.src=url;
-				if(typeof image.decode==='function')image.decode().then(()=>finish(true)).catch(()=>{});
-				if(image.complete)setTimeout(()=>finish(image.naturalWidth>0),0);
+				resolveGalleryOriginalSource(item).then(release,release);
 			}
 		};
+		// Keep the next two and previous two images ready. Videos/RedGIFs in between
+		// do not consume an image slot.
 		const queueNearbyGalleryImageWarmup=()=>{
 			if(!galleryOpen||!galleryItems.length)return;
-			// Rapid navigation used to leave a long tail of obsolete warmup requests.
-			// Retain in-flight requests, but rebuild the waiting queue around the current
-			// position so network/decode work is spent on the images most likely next.
 			galleryImageWarmQueue.length=0;
 			galleryImageWarmQueued.clear();
-			for(const offset of [1,2,-1]){
-				const index=(galleryIndex+offset+galleryItems.length)%galleryItems.length;
-				const item=galleryItems[index];
-				if(item?.kind!=='image')continue;
-				const url=galleryImageSource(item);
-				if(!url||galleryImageDecodeCache.has(url)||galleryImageWarmQueued.has(url))continue;
-				galleryImageWarmQueue.push(url);
-				galleryImageWarmQueued.add(url);
-			}
+			const total=galleryItems.length;
+			const queueDirection=direction=>{
+				let found=0;
+				for(let step=1;step<total&&found<2;step++){
+					const index=((galleryIndex+direction*step)%total+total)%total;
+					if(index===galleryIndex)continue;
+					const item=galleryItems[index];
+					if(item?.kind!=='image')continue;
+					found++;
+					if(item._galleryOriginalUrl||galleryImageWarmQueued.has(item))continue;
+					galleryImageWarmQueue.push(item);
+					galleryImageWarmQueued.add(item);
+				}
+			};
+			queueDirection(1);
+			queueDirection(-1);
 			pumpGalleryImageWarmQueue();
 		};
 
@@ -5826,11 +6339,21 @@
 			});
 		};
 
+		const showGalleryLoading=()=>{
+			galleryLoading.style.display='flex';
+			zoomImage.style.visibility='hidden';
+		};
+		const hideGalleryLoading=()=>{
+			galleryLoading.style.display='none';
+			zoomImage.style.visibility='visible';
+		};
+
 		const showGalleryItem=async()=>{
 			const item=currentItem();
 			if(!item){
 				resetGalleryTransform();
 				stopGalleryMedia();
+				hideGalleryLoading();
 				zoomImage.removeAttribute('src');
 				zoomImage.style.display='none';
 				zoomNative.style.display='none';
@@ -5844,6 +6367,7 @@
 			}
 			resetGalleryTransform();
 			stopGalleryMedia();
+			hideGalleryLoading();
 			galleryEmptyMessage.style.display='none';
 			updateGalleryCounter();
 			updateGalleryFileViewActive(galleryFileViewOpen&&!galleryUiHidden);
@@ -5851,14 +6375,51 @@
 
 			if(item.kind==='image'){
 				zoomImage.style.display='block';
+				showGalleryLoading();
 				const source=galleryImageSource(item);
-				if(source&&zoomImage.getAttribute('src')!==source)zoomImage.src=source;
-				const warmEntry=source?galleryImageDecodeCache.get(source):null;
-				if(warmEntry)warmEntry.lastUsed=Date.now();
-				renderImageInformation(item.el);
+				const initialSource=item._galleryOriginalUrl||'';
 				zoomImage.onload=()=>{
-					if(currentItem()===item)renderImageInformation(item.el);
+					if(!galleryOpen||currentItem()!==item)return;
+					hideGalleryLoading();
+					renderImageInformation(zoomImage);
+					if(!galleryInfoHidden)fitInfoPanel();
 				};
+				zoomImage.onerror=()=>{
+					if(!galleryOpen||currentItem()!==item)return;
+					const failedUrl=zoomImage.getAttribute('src')||'';
+					// An expired signed original must not poison later visits.
+					if(item._galleryOriginalUrl&&failedUrl===item._galleryOriginalUrl){
+						item._galleryOriginalUrl='';
+						item._galleryOriginalPromise=null;
+					}
+					// Never leave the stage broken: fall back to the source thumbnail.
+					if(source&&failedUrl!==source)zoomImage.src=source;
+					else hideGalleryLoading();
+				};
+				if(initialSource){
+					if(zoomImage.getAttribute('src')!==initialSource)zoomImage.src=initialSource;
+					// Returning to an already loaded image (for example from a video)
+					// does not fire onload again; reveal it without waiting for one.
+					else if(zoomImage.complete)hideGalleryLoading();
+				}else{
+					zoomImage.removeAttribute('src');
+				}
+				renderImageInformation(item.el);
+				// Never display the low-resolution thumbnail while the original is
+				// resolving. Preloaded neighbors usually fill the stage immediately;
+				// the spinner covers the remaining wait on a first view.
+				if(galleryOriginalResolveTimer!==null){clearTimeout(galleryOriginalResolveTimer);galleryOriginalResolveTimer=null;}
+				galleryOriginalResolveTimer=setTimeout(()=>{
+					galleryOriginalResolveTimer=null;
+					if(!galleryOpen||currentItem()!==item)return;
+					resolveGalleryOriginalSource(item).then(original=>{
+						if(!galleryOpen||currentItem()!==item)return;
+						const next=original||source;
+						if(!next){hideGalleryLoading();return;}
+						if(zoomImage.getAttribute('src')!==next)zoomImage.src=next;
+						else if(zoomImage.complete&&zoomImage.naturalWidth>0)hideGalleryLoading();
+					}).catch(()=>{if(galleryOpen&&currentItem()===item)hideGalleryLoading();});
+				},120);
 				if(galleryOpen&&!galleryInfoHidden)fitInfoPanel();
 				return;
 			}
@@ -6061,13 +6622,28 @@
 			downloadImageButton.textContent='Preparing...';
 			try{
 				downloadImageButton.textContent='Downloading...';
-				const filename=await downloadOneMedia(currentItem());
+				const item=currentItem();
+				// First use the same immediate URL download as QOL++. Only fall back
+				// to the slower provider resolution if that direct manager call is
+				// unavailable for this item.
+				let filename=quickGalleryImageDownload(item);
+				if(!filename){
+					// Match the click-to-download behavior: wait for the gallery's
+					// max-resolution choice before saving the current image.
+					if(item?.kind==='image')await resolveGalleryOriginalSource(item);
+					filename=await downloadOneMedia(item,item?.kind==='image'?{directOnly:true}:{preferDirect:true});
+				}
 				downloadImageButton.textContent='Downloaded';
 				console.info('[SimpCity Media Assistant] Downloaded:',filename);
 			}catch(error){
-				console.error('[SimpCity Media Assistant] Gallery download:',error);
-				downloadImageButton.textContent='Download Failed';
-				alert('Media download failed:\n\n'+(error.message||'Unknown error'));
+				if(error?.cancelled){
+					console.info('[SimpCity Media Assistant] Gallery download cancelled.');
+					downloadImageButton.textContent='Cancelled';
+				}else{
+					console.error('[SimpCity Media Assistant] Gallery download:',error);
+					downloadImageButton.textContent='Download Failed';
+					alert('Media download failed:\n\n'+(error.message||'Unknown error'));
+				}
 			}finally{
 				setTimeout(()=>{downloadImageButton.disabled=false;downloadImageButton.textContent=label;},1800);
 			}
@@ -6217,6 +6793,8 @@
 
 			stopGalleryMedia({restore:true});
 
+			if(galleryOriginalResolveTimer!==null){clearTimeout(galleryOriginalResolveTimer);galleryOriginalResolveTimer=null;}
+			if(galleryWheelIdleTimer!==null){clearTimeout(galleryWheelIdleTimer);galleryWheelIdleTimer=null;}
 			galleryOpen=false;
 			document.documentElement.classList.remove('sc-gallery-open','sc-gallery-ui-hidden','sc-gallery-info-visible-while-hidden');
 
@@ -6233,9 +6811,12 @@
 			galleryFileView.style.display='none';
 			galleryFileItems.replaceChildren();
 			zoomOverlay.classList.remove('sc-gallery-file-view-open');
+			// Invalidate in-flight preloads so a reopened gallery is not starved by
+			// work belonging to the previous session.
+			galleryImageWarmEpoch++;
+			galleryImageWarmActive=0;
 			galleryImageWarmQueue.length=0;
 			galleryImageWarmQueued.clear();
-			galleryImageDecodeCache.clear();
 
 
 			counter.textContent='';
@@ -6524,6 +7105,76 @@
 
 			}
 
+		},{capture:true});
+
+		// Mouse wheel navigates the gallery instead of scrolling the thread.
+		// Up goes to the next file, down to the previous one. Only the first
+		// event of a gesture navigates; the idle timer keeps a continuous trackpad
+		// swipe from skipping several files.
+		document.addEventListener('wheel',e=>{
+			if(!galleryOpen)return;
+			if(e.ctrlKey)return;
+			if(!e.deltaY)return;
+			e.preventDefault();
+			e.stopImmediatePropagation();
+			const firstEvent=galleryWheelIdleTimer===null;
+			if(galleryWheelIdleTimer!==null)clearTimeout(galleryWheelIdleTimer);
+			galleryWheelIdleTimer=setTimeout(()=>{galleryWheelIdleTimer=null;},180);
+			if(!firstEvent)return;
+			if(e.deltaY<0)nextGalleryImage();
+			else previousGalleryImage();
+		},{passive:false,capture:true});
+
+		/* CLICK NAVIGATION / RIGHT-CLICK CLOSE */
+
+		// Mirror the QOL++ zoom controls inside Gallery View:
+		//   click the image -> save the original image and advance
+		//   click beside it -> advance only (no download)
+		//   right-click     -> close the whole Gallery View
+		const downloadGalleryImageFromClick=item=>{
+			// Use the exact QOL++ direct call first while the click still has the
+			// user's download context. Only if the displayed URL is not resolved yet
+			// wait for the gallery's max-resolution lookup.
+			const quickName=quickGalleryImageDownload(item);
+			if(quickName){
+				console.info('[SimpCity Media Assistant] Gallery click download:',quickName);
+				return;
+			}
+			resolveGalleryOriginalSource(item).then(()=>downloadOneMedia(item,{directOnly:true})).then(name=>{
+				console.info('[SimpCity Media Assistant] Gallery click download:',name);
+			}).catch(error=>{
+				if(error?.cancelled){
+					console.info('[SimpCity Media Assistant] Gallery click download cancelled.');
+					return;
+				}
+				console.warn('[SimpCity Media Assistant] Gallery click download failed:',error);
+				alert('Download failed:\n\n'+(error?.message||'Unknown error'));
+			});
+		};
+
+		zoomOverlay.addEventListener('click',e=>{
+			if(!galleryOpen)return;
+			const item=currentItem();
+			if(!item)return;
+			if(e.target instanceof Element&&e.target.closest('button,a,input,select,textarea'))return;
+			// A click on a native player belongs to its controls; never cancel it.
+			if(item.kind!=='image'&&e.target instanceof Element&&e.target.closest('video,iframe'))return;
+			e.preventDefault();
+			e.stopPropagation();
+			if(item.kind==='image'){
+				if(e.target===zoomImage)downloadGalleryImageFromClick(item);
+				nextGalleryImage();
+				return;
+			}
+			// Only the surrounding stage advances for video items.
+			nextGalleryImage();
+		});
+
+		document.addEventListener('contextmenu',e=>{
+			if(!galleryOpen)return;
+			e.preventDefault();
+			e.stopPropagation();
+			closeGallery();
 		},{capture:true});
 
 		/* ------------------------------ ATTACH MEDIA ------------------------------ */
@@ -6877,8 +7528,10 @@
 				rgCache,originalCache,goonboxPageResolutionCache,pixhostResolutionCache,
 				cyberdropInfoCache,cyberdropDetailsCache,providerPreviewPageCache,
 				providerImageObjectUrlCache,providerImageRequestCache,turboPageDetailsCache,
-				galleryMediaCache,videoInfoMetadataCache,galleryImageDecodeCache
+				galleryMediaCache,videoInfoMetadataCache
 			])cache.clear();
+			galleryImageWarmEpoch++;
+			galleryImageWarmActive=0;
 			galleryImageWarmQueue.length=0;
 			galleryImageWarmQueued.clear();
 		});
