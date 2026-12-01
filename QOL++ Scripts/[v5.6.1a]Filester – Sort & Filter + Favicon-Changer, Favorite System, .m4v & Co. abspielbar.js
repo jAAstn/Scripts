@@ -2,7 +2,7 @@
 // @name         Filester – Sort & Filter + Favicon-Changer, Favorite System
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      5.6
+// @version      5.6.1a
 // @description  Lädt alle Seiten, cached via IndexedDB, sortierbar + Live Name-Filter. Integriert sich nativ ins Website-Design. Spielt .m4v & Co. über einen Video-Fallback ab.
 // @include      *://filester.*/f/*
 // @include      *://filester.*/manager*
@@ -1500,9 +1500,53 @@ header #fss-fav-btn {
 		script.remove();
 	}
 
+	// ═══════════════════════════════════════════════════════════
+	// DOWNLOAD-BUTTON: Dateigröße aus .text-sm.text-muted.mt-1 anzeigen
+	// ═══════════════════════════════════════════════════════════
+	function getDetailFileSize() {
+		const el = document.querySelector('.text-sm.text-muted.mt-1');
+		const text = el ? el.textContent.trim() : '';
+		return text || null;
+	}
+
+	function enhanceDownloadButton() {
+		const btn = document.getElementById('downloadButton');
+		if (!btn) return false;
+		const size = getDetailFileSize();
+		if (!size) return false;
+
+		let sizeEl = btn.querySelector('.fss-dl-size');
+		if (!sizeEl) {
+			sizeEl = document.createElement('span');
+			sizeEl.className = 'fss-dl-size';
+			sizeEl.style.cssText = 'opacity:.8;font-weight:500';
+			btn.appendChild(sizeEl);
+		}
+		if (sizeEl.textContent !== size) sizeEl.textContent = size;
+		return true;
+	}
+
+	function initDownloadSize() {
+		enhanceDownloadButton();
+
+		// Seite kann den Button später neu rendern -> dranbleiben
+		let pending = false;
+		const obs = new MutationObserver(() => {
+			if (pending) return;
+			pending = true;
+			requestAnimationFrame(() => {
+				pending = false;
+				enhanceDownloadButton();
+			});
+		});
+		obs.observe(document.body, { childList: true, subtree: true });
+	}
+
 	function initMediaFallback() {
 		// Nur Datei-Detailseiten (/d/...) haben den Video-Player
 		if (!/^\/d\//.test(location.pathname)) return;
+
+		initDownloadSize();
 
 		if (pageWindow.fileName && MEDIA_EXTRA_EXT.test(pageWindow.fileName)) {
 			mediaLog('Erweiterte Dateiendung erkannt:', pageWindow.fileName);
