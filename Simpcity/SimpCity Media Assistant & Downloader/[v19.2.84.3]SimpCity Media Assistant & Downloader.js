@@ -2,7 +2,7 @@
 // @name         SimpCity Media Assistant & Downloader
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      19.2.84.2
+// @version      19.2.84.3
 // @description  Enhances SimpCity threads with media preloading, a fullscreen gallery, zoom, video controls, and batch downloads
 // @match        https://simpcity.cr/*
 // @exclude      https://turbo.cr/*
@@ -524,8 +524,8 @@
  .sc-script-info-meta-value{font-size:11px}
  .sc-script-info-description{padding:12px;font-size:13px}
 }
-#sc-zoom-overlay{position:fixed;inset:0;z-index:2147483650;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.9);cursor:grab;touch-action:none;overflow:hidden}
-#sc-zoom-overlay img,#sc-zoom-overlay video{max-width:95vw;max-height:95vh;cursor:grab;user-select:none;-webkit-user-drag:none;touch-action:none;transform-origin:center;transition:none!important;will-change:transform;backface-visibility:hidden}
+#sc-zoom-overlay{position:fixed;inset:0;z-index:2147483650;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.9);cursor:auto;touch-action:none;overflow:hidden}
+#sc-zoom-overlay img,#sc-zoom-overlay video{max-width:95vw;max-height:95vh;cursor:auto;user-select:none;-webkit-user-drag:none;touch-action:none;transform-origin:center;transition:none!important;will-change:transform;backface-visibility:hidden}
 #sc-zoom-overlay .sc-gallery-native{position:relative;display:none;align-items:center;justify-content:center;width:90vw;height:90vh;max-width:95vw;max-height:90vh;transform-origin:center;will-change:transform;overflow:hidden;touch-action:auto;cursor:default}
 #sc-zoom-overlay .sc-gallery-native video{display:block;max-width:95vw;max-height:90vh;width:auto;height:auto;object-fit:contain;background:#000;cursor:default;touch-action:auto}
 #sc-zoom-overlay .sc-gallery-native iframe{display:block;width:90vw;height:90vh;max-width:95vw;max-height:90vh;border:0;background:#000;touch-action:auto}
@@ -538,7 +538,7 @@
 #sc-zoom-arrow-right::before{transform:rotate(45deg);margin-right:5px}
 .sc-gallery-filter-row{display:flex;gap:5px;width:100%}
 .sc-gallery-filter-row button{flex:1;min-width:0;white-space:normal!important;line-height:1.15}
-#sc-counter{position:fixed;top:20px;left:50%;z-index:2147483665;transform:translateX(-50%);color:#3aff9d;font-size:16px;font-weight:bold;pointer-events:none}
+#sc-counter{position:fixed;top:20px;left:1761px;z-index:2147483665;transform:translateX(-50%);color:#3aff9d;font-size:16px;font-weight:bold;pointer-events:none}
 #sc-zoom-info{position:fixed;top:14px;left:14px;z-index:2147483658;width:285px;min-width:205px;max-width:calc(100vw - 28px);max-height:calc(100vh - 28px);display:none;resize:none;overflow:hidden;box-sizing:border-box;background:rgba(18,18,18,.97);color:#e6e6e6;border:1px solid #333;border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.58);--info-scale:1}
 #sc-zoom-info-header{display:flex;align-items:center;width:100%;gap:calc(6px * var(--info-scale));padding:calc(7px * var(--info-scale)) calc(9px * var(--info-scale));background:rgba(18,18,18,.99);border-bottom:1px solid #333;color:#3aff9d;font-size:calc(13px * var(--info-scale));font-weight:bold}
 #sc-zoom-info-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -751,8 +751,8 @@
 			'.sc-gallery-open.sc-gallery-ui-hidden #sc-zoom-info-show{display:flex!important}\n'+
 			'.sc-gallery-open.sc-gallery-ui-hidden.sc-gallery-info-visible-while-hidden #sc-zoom-info{display:block!important}\n'+
 			'.sc-gallery-open.sc-gallery-ui-hidden.sc-gallery-info-visible-while-hidden #sc-zoom-info-show{display:none!important}\n'+
-			'.sc-gallery-open.sc-gallery-ui-hidden #sc-gallery-stage{top:96px!important;right:8px!important;bottom:8px!important;left:8px!important}\n'+
-			'@media(max-width:700px){.sc-gallery-open.sc-gallery-ui-hidden #sc-gallery-stage{top:90px!important;right:6px!important;bottom:6px!important;left:6px!important}}\n';
+			'.sc-gallery-open.sc-gallery-ui-hidden #sc-gallery-stage{top:0px!important;right:0px!important;bottom:0px!important;left:0px!important}\n'+
+			'@media(max-width:700px){.sc-gallery-open.sc-gallery-ui-hidden #sc-gallery-stage{top:0px!important;right:0px!important;bottom:0px!important;left:0px!important}}\n';
 
 		document.documentElement.appendChild(style);
 
@@ -901,46 +901,46 @@
 
 		/* PANEL DRAG */
 
-		let panelDragging=false,panelDragX=0,panelDragY=0,panelDragPointerId=null;
+		// 		let panelDragging=false,panelDragX=0,panelDragY=0,panelDragPointerId=null;
 
-		const canDragPanel=()=>
-		!panelHidden&&
-			  !galleryOpen&&
-			  !downloadFullscreenActive;
+		// 		const canDragPanel=()=>
+		// 		!panelHidden&&
+		// 			  !galleryOpen&&
+		// 			  !downloadFullscreenActive;
 
-		// The title remains visible while the download library is attached, so it can
-		// continue to act as the panel's drag handle.
-		title.addEventListener('pointerdown',e=>{
-			if(e.button!==0||!canDragPanel())return;
-			panelDragging=true;
-			panelDragPointerId=e.pointerId;
-			const rect=panel.getBoundingClientRect();
-			panelDragX=e.clientX-rect.left;
-			panelDragY=e.clientY-rect.top;
-			document.body.style.userSelect='none';
-			try{title.setPointerCapture(e.pointerId);}catch{}
-			e.preventDefault();
-		});
+		// 		// The title remains visible while the download library is attached, so it can
+		// 		// continue to act as the panel's drag handle.
+		// 		title.addEventListener('pointerdown',e=>{
+		// 			if(e.button!==0||!canDragPanel())return;
+		// 			panelDragging=true;
+		// 			panelDragPointerId=e.pointerId;
+		// 			const rect=panel.getBoundingClientRect();
+		// 			panelDragX=e.clientX-rect.left;
+		// 			panelDragY=e.clientY-rect.top;
+		// 			document.body.style.userSelect='none';
+		// 			try{title.setPointerCapture(e.pointerId);}catch{}
+		// 			e.preventDefault();
+		// 		});
 
-		document.addEventListener('pointermove',e=>{
-			if(!panelDragging||e.pointerId!==panelDragPointerId)return;
-			const maxLeft=Math.max(0,innerWidth-panel.offsetWidth);
-			const maxTop=Math.max(0,innerHeight-panel.offsetHeight);
-			panel.style.left=clamp(e.clientX-panelDragX,0,maxLeft)+'px';
-			panel.style.top=clamp(e.clientY-panelDragY,0,maxTop)+'px';
-		});
+		// 		document.addEventListener('pointermove',e=>{
+		// 			if(!panelDragging||e.pointerId!==panelDragPointerId)return;
+		// 			const maxLeft=Math.max(0,innerWidth-panel.offsetWidth);
+		// 			const maxTop=Math.max(0,innerHeight-panel.offsetHeight);
+		// 			panel.style.left=clamp(e.clientX-panelDragX,0,maxLeft)+'px';
+		// 			panel.style.top=clamp(e.clientY-panelDragY,0,maxTop)+'px';
+		// 		});
 
-		const finishPanelDrag=e=>{
-			if(!panelDragging)return;
-			if(e&&panelDragPointerId!==null&&e.pointerId!==undefined&&e.pointerId!==panelDragPointerId)return;
-			panelDragging=false;
-			panelDragPointerId=null;
-			document.body.style.userSelect='';
-			savePanel();
-		};
+		// 		const finishPanelDrag=e=>{
+		// 			if(!panelDragging)return;
+		// 			if(e&&panelDragPointerId!==null&&e.pointerId!==undefined&&e.pointerId!==panelDragPointerId)return;
+		// 			panelDragging=false;
+		// 			panelDragPointerId=null;
+		// 			document.body.style.userSelect='';
+		// 			savePanel();
+		// 		};
 
-		document.addEventListener('pointerup',finishPanelDrag);
-		document.addEventListener('pointercancel',finishPanelDrag);
+		// 		document.addEventListener('pointerup',finishPanelDrag);
+		// 		document.addEventListener('pointercancel',finishPanelDrag);
 
 		/* ------------------------------ BUTTON HELPERS ------------------------------ */
 
@@ -1496,7 +1496,7 @@
 				retryAllFailedButton.disabled=downloadRunning||retryableCount===0;
 				retryAllFailedButton.title=retryableCount
 					?`Retry all ${retryableCount} failed download${retryableCount===1?'':'s'} available on this thread`
-					:'No failed media items are currently available to retry. Refresh the Download Menu first.';
+				:'No failed media items are currently available to retry. Refresh the Download Menu first.';
 				downloadFailureList.appendChild(downloadFailureHeading);
 				failures.forEach(([failureKey,failure])=>{
 					const row=document.createElement('div');
@@ -1628,7 +1628,7 @@
 			if(!retryItems.length){
 				downloadProgress.textContent=failedEntries.length
 					?'None of the failed files are available on this page. Refresh the Download Menu and try again.'
-					:'There are no failed downloads to retry.';
+				:'There are no failed downloads to retry.';
 				return;
 			}
 
@@ -1673,7 +1673,7 @@
 			stopDownloadsButton.disabled=true;
 			downloadProgress.textContent=stopped
 				?`Retry stopped · ${completed} Recovered · ${failed} Still Failed · ${notAttempted} Not Retried${unavailable?' · '+unavailable+' Unavailable':''}`
-				:`Retry finished · ${completed} Recovered · ${failed} Still Failed${unavailable?' · '+unavailable+' Unavailable':''}`;
+			:`Retry finished · ${completed} Recovered · ${failed} Still Failed${unavailable?' · '+unavailable+' Unavailable':''}`;
 			updateDownloadFailureDisplay();
 			updateDownloadSelection();
 		};
@@ -2031,7 +2031,7 @@
 			stopDownloadsButton.disabled=true;
 			downloadProgress.textContent=downloadCancel
 				?`Stopped · ${completed} Downloaded · ${failed} Failed · ${completed+failed}/${selected.length} Processed${failed?' · See Failed Downloads below':''}`
-				:`Finished · ${completed} Downloaded · ${failed} Failed${failed?' · See Failed Downloads below':''}`;
+			:`Finished · ${completed} Downloaded · ${failed} Failed${failed?' · See Failed Downloads below':''}`;
 			updateDownloadFailureDisplay();
 			updateDownloadSelection();
 		});
@@ -2849,8 +2849,8 @@
 			const page=getGoonboxPageUrl(image,id);
 			if(id){
 				const apiUrl=resolvePage
-					?await requestGoonboxOriginal(id,page,{refresh})
-					:(persistedOriginalCache[id]||'');
+				?await requestGoonboxOriginal(id,page,{refresh})
+				:(persistedOriginalCache[id]||'');
 				if(apiUrl){
 					const normalized=normalizeGoonboxDownloadUrl(apiUrl,page)||apiUrl;
 					return{url:normalized,sourceUrl:normalized,candidates:[normalized],referer:page||'https://goonbox.cr/',pageUrl:page,goonbox:true,id};
@@ -2998,11 +2998,11 @@
 			if(!totalImages){
 				preloadStatusTitle.textContent=preloadFinished
 					?(isScopedPreloadStatus()?scopedPreloadTitle():'Background Loading Complete')
-					:'Loading Original Media';
+				:'Loading Original Media';
 				preloadStatusPercent.textContent=preloadFinished?'0/0':'...';
 				preloadStatusDetail.textContent=preloadFinished
 					?'No images needed preloading.'
-					:`Finding images in ${isScopedPreloadStatus()?scopedPreloadScopeLabel():'this thread'}`;
+				:`Finding images in ${isScopedPreloadStatus()?scopedPreloadScopeLabel():'this thread'}`;
 				preloadStatusFill.style.width='0%';
 				return;
 			}
@@ -3012,22 +3012,22 @@
 				preloadStatusPercent.textContent=`${loadedImages}/${totalImages} - ${failedImages} Failed`;
 				preloadStatusDetail.textContent=failedImages
 					?(isScopedPreloadStatus()?'This pass is complete. Press the post button again to retry.':'This pass is complete. Unresolved images may be retried automatically.')
-					:(isScopedPreloadStatus()?`All images in ${scopedPreloadScopeLabel()} have been checked.`:'All discovered images have been checked.');
+				:(isScopedPreloadStatus()?`All images in ${scopedPreloadScopeLabel()} have been checked.`:'All discovered images have been checked.');
 			}else{
 				preloadStatusTitle.textContent=preloadRetryPassActive?'Retrying Failed Images':'Loading Original Media';
 				// Keep the thread-wide totals visible during retry passes rather than
 				// replacing them with the smaller retry subset.
 				preloadStatusPercent.textContent=preloadRetryPassActive
 					?`${loadedImages}/${totalImages} - ${failedImages} Failed`
-					:percent+'%';
+				:percent+'%';
 				barPercent=preloadRetryPassActive&&preloadRetryAttemptTotal
 					?Math.round(preloadRetryAttemptCompleted/preloadRetryAttemptTotal*100)
-					:percent;
+				:percent;
 				preloadStatusDetail.textContent=preloadRetryPassActive
 					?`${loadedImages}/${totalImages} loaded - ${failedImages} Failed - Retry progress: ${preloadRetryAttemptCompleted}/${preloadRetryAttemptTotal}`
-					:(isScopedPreloadStatus()
-					  ?`${loadedImages}/${totalImages} loaded - ${failedImages} Failed`
-					  :`${loadedImages}/${totalImages} loaded - ${failedImages} Failed - URLs resolved: ${resolvedImages}/${totalImages}`);
+				:(isScopedPreloadStatus()
+				  ?`${loadedImages}/${totalImages} loaded - ${failedImages} Failed`
+				  :`${loadedImages}/${totalImages} loaded - ${failedImages} Failed - URLs resolved: ${resolvedImages}/${totalImages}`);
 			}
 
 			preloadStatusFill.style.width=barPercent+'%';
@@ -3145,8 +3145,8 @@
 
 			return (async()=>{
 				const discoveredImages=scoped
-					?$$('img.bbImage',scopedPost).filter(image=>image.isConnected)
-					:await waitForThreadImages();
+				?$$('img.bbImage',scopedPost).filter(image=>image.isConnected)
+				:await waitForThreadImages();
 				if(!isActive()||!isThreadPage())return scoped?{cancelled:true,total:run.total,loaded:run.loaded,failed:run.failed}:undefined;
 
 				if(scoped){
@@ -3169,8 +3169,8 @@
 				}
 
 				const pendingImages=retryOnly
-					?discoveredImages.filter(image=>preloadRetryImages.has(image))
-					:discoveredImages;
+				?discoveredImages.filter(image=>preloadRetryImages.has(image))
+				:discoveredImages;
 				const imgs=orderPreloadImagesBottomFirst(pendingImages);
 
 				preloadDiscoveryComplete=true;
@@ -5752,7 +5752,7 @@
 
 			counter.textContent=galleryItems.length
 				?`${galleryIndex+1} / ${galleryItems.length}`
-				:'';
+			:'';
 
 		};
 
@@ -5960,10 +5960,10 @@
 				if(!d)throw new Error('No media selected.');
 				// Match Gallery View: open the provider/original page, not a transient signed file URL.
 				const url=d.kind==='image'
-					?(d.pageUrl||d.originalUrl)
-					:d.kind==='redgifs'
-						?d.pageUrl
-						:(d.originalPageUrl||d.pageUrl||d.originalUrl);
+				?(d.pageUrl||d.originalUrl)
+				:d.kind==='redgifs'
+				?d.pageUrl
+				:(d.originalPageUrl||d.pageUrl||d.originalUrl);
 				if(!url)throw new Error('Could not locate the original media URL.');
 				if(typeof GM_openInTab==='function')GM_openInTab(url,{active:true,insert:true});
 				else window.open(url,'_blank','noopener');
@@ -6274,217 +6274,217 @@
 
 		/* ------------------------------ ZOOM / PAN ------------------------------ */
 
-		zoomOverlay.addEventListener('wheel',e=>{
+		// 		zoomOverlay.addEventListener('wheel',e=>{
 
-			if(!galleryOpen)return;
+		// 			if(!galleryOpen)return;
 
-			e.preventDefault();
-			if(currentItem()?.kind!=='image')return;
+		// 			e.preventDefault();
+		// 			if(currentItem()?.kind!=='image')return;
 
-			let delta=e.deltaY;
+		// 			let delta=e.deltaY;
 
-			if(e.deltaMode===1)delta*=16;
-			else if(e.deltaMode===2)delta*=innerHeight;
+		// 			if(e.deltaMode===1)delta*=16;
+		// 			else if(e.deltaMode===2)delta*=innerHeight;
 
-			zoomGalleryAt(
-				e.clientX,
-				e.clientY,
-				Math.exp(-clamp(delta,-500,500)*.0018)
-			);
+		// 			zoomGalleryAt(
+		// 				e.clientX,
+		// 				e.clientY,
+		// 				Math.exp(-clamp(delta,-500,500)*.0018)
+		// 			);
 
-		},{passive:false});
+		// 		},{passive:false});
 
-		const startPan=e=>{
+		// 		const startPan=e=>{
 
-			if(!galleryOpen||e.button!==0||currentItem()?.kind!=='image')return;
+		// 			if(!galleryOpen||e.button!==0||currentItem()?.kind!=='image')return;
 
-			e.preventDefault();
+		// 			e.preventDefault();
 
-			galleryPanning=true;
+		// 			galleryPanning=true;
 
-			galleryStartX=e.clientX-galleryPanX;
-			galleryStartY=e.clientY-galleryPanY;
+		// 			galleryStartX=e.clientX-galleryPanX;
+		// 			galleryStartY=e.clientY-galleryPanY;
 
-			activeViewer().style.cursor='grabbing';
+		// 			activeViewer().style.cursor='grabbing';
 
-		};
+		// 		};
 
-		zoomImage.addEventListener('mousedown',startPan);
+		// 		zoomImage.addEventListener('mousedown',startPan);
 
-		document.addEventListener('mousemove',e=>{
+		// 		document.addEventListener('mousemove',e=>{
 
-			if(!galleryPanning)return;
+		// 			if(!galleryPanning)return;
 
-			galleryPanX=e.clientX-galleryStartX;
-			galleryPanY=e.clientY-galleryStartY;
+		// 			galleryPanX=e.clientX-galleryStartX;
+		// 			galleryPanY=e.clientY-galleryStartY;
 
-			scheduleGalleryTransform();
+		// 			scheduleGalleryTransform();
 
-		});
+		// 		});
 
-		document.addEventListener('mouseup',()=>{
+		// 		document.addEventListener('mouseup',()=>{
 
-			if(!galleryPanning)return;
+		// 			if(!galleryPanning)return;
 
-			galleryPanning=false;
+		// 			galleryPanning=false;
 
-			activeViewer().style.cursor='grab';
+		// 			activeViewer().style.cursor='grab';
 
-		});
+		// 		});
 
-		/* MOBILE PINCH ZOOM AND PAN */
+		// 		/* MOBILE PINCH ZOOM AND PAN */
 
-		let touchMode='none';
-		let touchLastX=0,touchLastY=0;
-		let touchLastDistance=0,touchLastMidX=0,touchLastMidY=0;
+		// 		let touchMode='none';
+		// 		let touchLastX=0,touchLastY=0;
+		// 		let touchLastDistance=0,touchLastMidX=0,touchLastMidY=0;
 
-		const touchDistance=(a,b)=>Math.hypot(
-			b.clientX-a.clientX,
-			b.clientY-a.clientY
-		);
+		// 		const touchDistance=(a,b)=>Math.hypot(
+		// 			b.clientX-a.clientX,
+		// 			b.clientY-a.clientY
+		// 		);
 
-		const touchMidpoint=(a,b)=>({
-			x:(a.clientX+b.clientX)/2,
-			y:(a.clientY+b.clientY)/2
-		});
+		// 		const touchMidpoint=(a,b)=>({
+		// 			x:(a.clientX+b.clientX)/2,
+		// 			y:(a.clientY+b.clientY)/2
+		// 		});
 
-		zoomOverlay.addEventListener('touchstart',e=>{
+		// 		zoomOverlay.addEventListener('touchstart',e=>{
 
-			if(!galleryOpen||currentItem()?.kind!=='image')return;
+		// 			if(!galleryOpen||currentItem()?.kind!=='image')return;
 
-			if(e.touches.length>=2){
+		// 			if(e.touches.length>=2){
 
-				e.preventDefault();
+		// 				e.preventDefault();
 
-				const a=e.touches[0];
-				const b=e.touches[1];
+		// 				const a=e.touches[0];
+		// 				const b=e.touches[1];
 
-				const mid=touchMidpoint(a,b);
+		// 				const mid=touchMidpoint(a,b);
 
-				touchMode='pinch';
+		// 				touchMode='pinch';
 
-				touchLastDistance=touchDistance(a,b);
-				touchLastMidX=mid.x;
-				touchLastMidY=mid.y;
+		// 				touchLastDistance=touchDistance(a,b);
+		// 				touchLastMidX=mid.x;
+		// 				touchLastMidY=mid.y;
 
-				return;
-			}
+		// 				return;
+		// 			}
 
-			if(e.touches.length===1){
+		// 			if(e.touches.length===1){
 
-				touchMode='pan';
+		// 				touchMode='pan';
 
-				touchLastX=e.touches[0].clientX;
-				touchLastY=e.touches[0].clientY;
+		// 				touchLastX=e.touches[0].clientX;
+		// 				touchLastY=e.touches[0].clientY;
 
-			}
+		// 			}
 
-		},{passive:false});
+		// 		},{passive:false});
 
-		zoomOverlay.addEventListener('touchmove',e=>{
+		// 		zoomOverlay.addEventListener('touchmove',e=>{
 
-			if(!galleryOpen||currentItem()?.kind!=='image')return;
+		// 			if(!galleryOpen||currentItem()?.kind!=='image')return;
 
-			if(e.touches.length>=2){
+		// 			if(e.touches.length>=2){
 
-				e.preventDefault();
+		// 				e.preventDefault();
 
-				const a=e.touches[0];
-				const b=e.touches[1];
+		// 				const a=e.touches[0];
+		// 				const b=e.touches[1];
 
-				const mid=touchMidpoint(a,b);
-				const distance=touchDistance(a,b);
+		// 				const mid=touchMidpoint(a,b);
+		// 				const distance=touchDistance(a,b);
 
-				if(touchMode!=='pinch'||!touchLastDistance){
+		// 				if(touchMode!=='pinch'||!touchLastDistance){
 
-					touchMode='pinch';
+		// 					touchMode='pinch';
 
-					touchLastDistance=distance;
-					touchLastMidX=mid.x;
-					touchLastMidY=mid.y;
+		// 					touchLastDistance=distance;
+		// 					touchLastMidX=mid.x;
+		// 					touchLastMidY=mid.y;
 
-					return;
-				}
+		// 					return;
+		// 				}
 
-				galleryPanX+=mid.x-touchLastMidX;
-				galleryPanY+=mid.y-touchLastMidY;
+		// 				galleryPanX+=mid.x-touchLastMidX;
+		// 				galleryPanY+=mid.y-touchLastMidY;
 
-				zoomGalleryAt(
-					mid.x,
-					mid.y,
-					distance/touchLastDistance
-				);
+		// 				zoomGalleryAt(
+		// 					mid.x,
+		// 					mid.y,
+		// 					distance/touchLastDistance
+		// 				);
 
-				touchLastDistance=distance;
-				touchLastMidX=mid.x;
-				touchLastMidY=mid.y;
+		// 				touchLastDistance=distance;
+		// 				touchLastMidX=mid.x;
+		// 				touchLastMidY=mid.y;
 
-				scheduleGalleryTransform();
+		// 				scheduleGalleryTransform();
 
-				return;
-			}
+		// 				return;
+		// 			}
 
-			if(e.touches.length===1&&touchMode==='pan'){
+		// 			if(e.touches.length===1&&touchMode==='pan'){
 
-				e.preventDefault();
+		// 				e.preventDefault();
 
-				const t=e.touches[0];
+		// 				const t=e.touches[0];
 
-				galleryPanX+=t.clientX-touchLastX;
-				galleryPanY+=t.clientY-touchLastY;
+		// 				galleryPanX+=t.clientX-touchLastX;
+		// 				galleryPanY+=t.clientY-touchLastY;
 
-				touchLastX=t.clientX;
-				touchLastY=t.clientY;
+		// 				touchLastX=t.clientX;
+		// 				touchLastY=t.clientY;
 
-				scheduleGalleryTransform();
+		// 				scheduleGalleryTransform();
 
-			}
+		// 			}
 
-		},{passive:false});
+		// 		},{passive:false});
 
-		zoomOverlay.addEventListener('touchend',e=>{
+		// 		zoomOverlay.addEventListener('touchend',e=>{
 
-			if(!galleryOpen||currentItem()?.kind!=='image')return;
+		// 			if(!galleryOpen||currentItem()?.kind!=='image')return;
 
-			if(e.touches.length>=2){
+		// 			if(e.touches.length>=2){
 
-				const a=e.touches[0];
-				const b=e.touches[1];
+		// 				const a=e.touches[0];
+		// 				const b=e.touches[1];
 
-				const mid=touchMidpoint(a,b);
+		// 				const mid=touchMidpoint(a,b);
 
-				touchMode='pinch';
+		// 				touchMode='pinch';
 
-				touchLastDistance=touchDistance(a,b);
-				touchLastMidX=mid.x;
-				touchLastMidY=mid.y;
+		// 				touchLastDistance=touchDistance(a,b);
+		// 				touchLastMidX=mid.x;
+		// 				touchLastMidY=mid.y;
 
-				return;
-			}
+		// 				return;
+		// 			}
 
-			if(e.touches.length===1){
+		// 			if(e.touches.length===1){
 
-				touchMode='pan';
+		// 				touchMode='pan';
 
-				touchLastX=e.touches[0].clientX;
-				touchLastY=e.touches[0].clientY;
+		// 				touchLastX=e.touches[0].clientX;
+		// 				touchLastY=e.touches[0].clientY;
 
-				touchLastDistance=0;
+		// 				touchLastDistance=0;
 
-				return;
-			}
+		// 				return;
+		// 			}
 
-			touchMode='none';
-			touchLastDistance=0;
+		// 			touchMode='none';
+		// 			touchLastDistance=0;
 
-		},{passive:false});
+		// 		},{passive:false});
 
-		zoomOverlay.addEventListener('touchcancel',()=>{
+		// 		zoomOverlay.addEventListener('touchcancel',()=>{
 
-			touchMode='none';
-			touchLastDistance=0;
+		// 			touchMode='none';
+		// 			touchLastDistance=0;
 
-		},{passive:true});
+		// 		},{passive:true});
 
 		/* KEYBOARD CONTROLS */
 
@@ -6599,7 +6599,7 @@
 								originalButton.textContent=`Loaded ${result.loaded}/${result.total}`;
 								originalButton.title=result.failed
 									?`${result.loaded}/${result.total} images loaded. ${result.failed} could not be resolved; click to retry.`
-									:`All ${result.total} images in this post were checked. Click to check again.`;
+								:`All ${result.total} images in this post were checked. Click to check again.`;
 							}else{
 								originalButton.textContent='Load Original Media';
 							}
