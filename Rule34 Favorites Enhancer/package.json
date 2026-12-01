@@ -11,8 +11,10 @@
     "test:core": "node test/core.test.mjs",
     "test:features": "node test/features.test.mjs",
     "test:api": "node test/api.test.mjs",
+    "test:drive": "node test/drive.test.mjs",
+    "test:drive-network": "node test/drive-network.test.mjs",
     "test:secrets": "node tools/check-secrets.mjs",
-    "test:unit": "node test/parser.test.mjs && node test/core.test.mjs && node test/features.test.mjs && node test/api.test.mjs",
+    "test:unit": "node test/parser.test.mjs && node test/core.test.mjs && node test/features.test.mjs && node test/api.test.mjs && node test/drive.test.mjs && node test/drive-network.test.mjs",
     "test:smoke": "node --no-experimental-webstorage tools/smoke-test.js",
     "test:imports": "node tools/check-imports.mjs"
   },

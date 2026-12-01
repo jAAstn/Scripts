@@ -10,6 +10,7 @@ const EXPORTS = {
     'api.js': ['getFavoritesCount', 'fetchFavoritesPage', 'addFavorite', 'removeFavorite', 'enrichPostMetadata', 'isAbortError', 'buildOfficialPostUrl', 'fetchPostMetadata', 'pickPostMetadata', 'selectEnrichmentCandidates'],
     'config.js': ['API_CONFIG', 'hasApiCredentials'],
     'ui.js': ['displayScanStatus', 'createHeaderUI', 'renderResultsToGalleryChunked', 'getFilteredResults', 'applyCurrentFiltersAndRender', 'updateNewButtonState', 'refreshCacheInfo'],
+    'drive.js': ['DRIVE_SCOPE', 'DRIVE_CLIENT_ID_KEY', 'UPLOAD_CHUNK_BYTES', 'MULTIPART_UPLOAD_LIMIT_BYTES', 'DriveError', 'normalizeClientId', 'loadDriveClientId', 'saveDriveClientId', 'escapeDriveQueryValue', 'buildDriveListUrl', 'buildDriveDownloadUrl', 'buildDriveUploadUrl', 'buildMultipartBody', 'buildExportFileName', 'normalizeExportName', 'chunkRanges', 'resumeOffsetFromRange', 'loadGoogleIdentity', 'preloadGoogleIdentity', 'requestDriveToken', 'isDriveTokenValid', 'resetDriveToken', 'driveErrorFromResponse', 'driveFetchRaw', 'driveRequest', 'listDriveExports', 'downloadDriveExport', 'uploadDriveExport'],
     'highlight.js': ['highlightFavs'],
     'scan.js': ['scan', 'retryFailedPages', 'cancelScan', 'setScanInProgress', 'applyAutoScanSetting'],
     'version.js': ['VERSION'],

@@ -31,6 +31,91 @@
 
 ---
 
+## v4.36 – Export/Import optional über Google Drive
+
+**Ziel:** Der Export soll zusätzlich zu „lokal herunterladen“ in Google Drive
+landen; der Import soll zusätzlich zur lokalen Datei aus Drive lesen können.
+Das bisherige Verhalten (lokaler Download, lokale Datei) bleibt unverändert.
+
+**Umsetzung**
+- `src/drive.js` (neu): Google Identity Services mit **Token-Client** – kein
+  Backend, kein Client-Secret. Der Nutzer legt einmalig eine eigene öffentliche
+  OAuth-Client-ID an (`localStorage: driveClientId`); das Access-Token lebt nur
+  im Modul und wird nie gespeichert oder geloggt.
+- Scope `drive.file`: nur selbst angelegte Dateien. Der Import listet deshalb
+  ausschließlich selbst angelegte Exporte (`r34-favorites-*.json`); beliebige
+  Drive-JSONs sind bewusst nicht sichtbar (im README dokumentiert).
+- `initTokenClient` mit `prompt: ''`: GIS würde sonst bei jedem Token
+  `select_account` zeigen; der leere Prompt fragt nur beim ersten Consent und
+  danach still nach einem Token. Folgt trotzdem
+  `interaction_required`/`immediate_failed` (z. B. nach Widerruf), gibt es
+  einmalig einen Retry mit `prompt: 'consent'` statt einer Sackgasse.
+- Import bricht einen laufenden Scan ab, wartet auf dessen Ende (max. 5 s)
+  und verwirft den Scan-Reststatus (`scanIncomplete`, `failedScanPages`,
+  `partialScanInfo`, `lastScanError`, Partial-Scan). Ein alter Scan kann den
+  frisch importierten Cache damit nicht mehr überschreiben und der
+  Retry-Button verschwindet. Bleibt der Scan nach 5 s aktiv, bricht der Import
+  mit Hinweis ab, statt einen Cache zu schreiben, der gleich wieder
+  überschrieben würde.
+- Der Import-Dialog weist sichtbar darauf hin, dass aus Google Drive nur
+  script-eigene Exporte erscheinen (Scope `drive.file`).
+- Export-Dialog: „Lokal herunterladen“ (unverändert) oder „In Google Drive
+  speichern“. Import-Dialog: „Lokale Datei“ (unverändert) oder „Aus Google
+  Drive“ mit Liste (Name, Datum, Größe), „Importieren“ und „Aktualisieren“.
+  Beide Import-Wege laufen durch dieselbe Routine und ersetzen Cache, State,
+  Storage-Snapshot und Galerie identisch.
+- Upload: ≤ 4,5 MB Multipart bzw. `uploadType=media`-PATCH bei vorhandener
+  Datei; darüber resumable in 4-MB-Chunks. Bei `308` wird der `Range`-Header
+  ausgewertet, nach Netzwerkfehlern der Server-Offset per
+  `Content-Range: bytes */N` abgefragt. Ein nicht bestätigter Upload wirft.
+- `listDriveExports()`: `pageSize=1000`, bis zu fünf `nextPageToken`-Seiten,
+  Dedupe über Token und Datei-IDs gegen Endlosschleifen/Duplikate.
+- Lazy laden: `gsi/client` wird erst bei geöffnetem Dialog mit vorhandener
+  Client-ID per `<script>` nachgeladen (kein Google-Request bei jedem
+  Seitenaufbau). `@connect www.googleapis.com` und
+  `@connect accounts.google.com` im Userscript-Header.
+- Gemeinsame Helfer in `ui.js`: `createModal`, `modalButton`,
+  `downloadJsonFile`, `formatFileSize`, `appendDriveSetup`,
+  `openExportDialog`, `openImportDialog`, `pickLocalImportFile`,
+  `renderDriveFileList`, `importFavoritesData`.
+
+**Tests**
+- Neu: `test/drive.test.mjs` – 52 Checks für die puren Helfer (Client-ID,
+  Query-Escaping, URLs, Multipart-Body, Dateiname, Chunks, Resume-Offset,
+  Token-Zustand).
+- Neu: `test/drive-network.test.mjs` – 37 Checks gegen gemocktes `fetch` und
+  gemockte `google.accounts.oauth2`: 2-Seiten-Pagination mit doppelter ID und
+  wiederholtem Token, Download, Multipart, Media-Update, 401 → frischer Token,
+  403, 429 → Backoff, Resumable mit Range-Offset, unvollständiger Upload,
+  fehlende Session, fehlender Scope.
+- `tools/smoke-test.js`: `confirm`-Mock, `click()` auf den Mock-Elementen,
+  Blob-/URL-Mock für den lokalen Export, neue Flows „Dialoge“ (lokal + Drive,
+  Client-ID-Validierung, lokaler Blob-Download), „Import“ (lokale Datei → JSON
+  → IndexedDB → Status/Galerie), „Drive-Import“ (gemockte Google-API: Liste mit
+  Name/Datum/Größe → Download → Cache), „Import während Scan“ (Import beendet
+  den laufenden Scan; Cache, Status und Retry-Button bleiben danach importiert)
+  und „Drive-Export“ (Export-Dialog lädt den Cache in die gemockte Google-API).
+- `npm test` grün: 51 Parser, 26 Core, 19 Features, 33 API, 52 Drive,
+  37 Drive-Netzwerk, Import-Check, Secret-Check, ESLint, Smoke-Test.
+
+**Nicht automatisiert geprüft**
+- Echter Google-Login und echter Drive-Upload/-Download: In der Umgebung gab es
+  kein Google-Konto und keine Client-ID; der Live-Pfad ist nur gegen Mocks
+  getestet.
+- COOP der echten rule34-Seiten: GIS braucht `same-origin-allow-popups`. Der
+  Cloudflare-Challenge sendet `same-origin`; ob normale Seiten das auch tun,
+  ist offen. Der Code erkennt den Fall (90-s-Watchdog + deutsche Meldung),
+  repariert ihn aber nicht.
+- `Location`-/`Range`-Exposure bei großen Uploads auf der echten Seite. Fehlt
+  `Range`, nutzt der Client den erwarteten Offset; fehlt `Location`, bricht der
+  Export mit klarer Meldung ab.
+
+**Betroffen:** `src/drive.js` (neu), `src/ui.js`, `build.js` (`@connect`),
+`src/version.js`, `package.json`, `tools/check-imports.mjs`,
+`tools/smoke-test.js`, Tests, README, Build-Artefakt @version 4.36.
+
+---
+
 ## v4.35 – Pagination als Count-Quelle, Resume, inkrementelle Grenze, Durchsatz
 
 **Ziel:** Die sieben Punkte aus der Bestandsaufnahme nach v4.34, in der

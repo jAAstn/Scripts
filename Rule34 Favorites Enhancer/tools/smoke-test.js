@@ -19,13 +19,23 @@ const BUILT = path.resolve('Rule34 Favorites Enhancer.js');
 // Globale, die pro Env getauscht/restauriert werden
 const GLOBALS = ['window', 'document', 'location', 'localStorage', 'history',
     'MutationObserver', 'IntersectionObserver', 'unsafeWindow', 'fetch',
-    'indexedDB', 'DOMParser', 'alert'];
+    'indexedDB', 'DOMParser', 'alert', 'confirm', 'Blob', 'URL'];
+
+// Node-URL mit Blob-Unterstützung für den lokalen Export.
+class MockURL extends URL {
+    static createObjectURL() { return 'blob:r34-smoke'; }
+    static revokeObjectURL() {}
+}
 
 async function withEnv(env, fn) {
     const prev = {};
     for (const k of GLOBALS) { prev[k] = global[k]; global[k] = env[k]; }
     try {
-        return await fn();
+        const result = await fn();
+        // Fire-and-forget-Async (z. B. Cache-Panel nach Scan/Import) läuft nach
+        // dem Rückgabewert weiter und braucht document/localStorage noch.
+        await new Promise(resolve => setTimeout(resolve, 50));
+        return result;
     } finally {
         for (const k of GLOBALS) global[k] = prev[k];
     }
@@ -63,6 +73,7 @@ function makeBaseEnv() {
         nextElementSibling: null, tagName: 'DIV', id: '', href: '',
         textContent: '', innerHTML: '', value: '',
         addEventListener() {}, removeEventListener() {}, appendChild() {}, insertBefore() {}, remove() {},
+        click() {},
         setAttribute() {}, getAttribute() { return null; }, replaceChild() {}, querySelector() { return mkEl(); },
         querySelectorAll() { return []; }, matches() { return false; }, closest() { return null; },
         insertAdjacentHTML() {}, contains() { return false; },
@@ -130,6 +141,9 @@ function makeBaseEnv() {
         MutationObserver: class { observe() {} disconnect() {} },
         IntersectionObserver: class { observe() {} disconnect() {} },
         alert: () => {},
+        confirm: () => true,
+        Blob: class { constructor(parts) { this.parts = parts; } },
+        URL: MockURL,
     };
 }
 
@@ -160,6 +174,8 @@ function makeScanEnv(options = {}) {
         firstThumbId = null,
         savedUserId = null,
         prevFavCount = null,
+        driveFileList = null,
+        driveExport = null,
     } = options;
     const storage = new Map();      // localStorage-Backing
     const idbStore = new Map();     // IndexedDB-Backing
@@ -167,6 +183,7 @@ function makeScanEnv(options = {}) {
     let galleryInsertCount = 0;
     let profileFetches = 0;
     let favoritesFetches = 0;
+    let driveUploadBody = '';
 
     if (savedUserId !== null) storage.set('userId', JSON.stringify(String(savedUserId)));
     if (prevFavCount !== null) storage.set('prevFavCount', JSON.stringify(prevFavCount));
@@ -188,6 +205,7 @@ function makeScanEnv(options = {}) {
             title: '', alt: '', border: '', loading: '', decoding: '', referrerPolicy: '',
             textContent: '', value: '', disabled: false, opacity: '', cursor: '', display: '',
             addEventListener() {}, removeEventListener() {}, appendChild() {}, insertBefore() {}, remove() {},
+            click() {},
             setAttribute() {}, getAttribute() { return null; }, replaceChild() {},
             querySelector() { return null; }, querySelectorAll() { return []; },
             matches() { return false; }, closest() { return null; },
@@ -328,7 +346,38 @@ function makeScanEnv(options = {}) {
             removeItem: (k) => storage.delete(k),
         },
         history: { pushState() {}, replaceState() {} },
-        fetch: async (url) => {
+        fetch: async (url, options = {}) => {
+            if (String(url).includes('googleapis.com/upload/drive')) {
+                driveUploadBody = typeof options.body === 'string' ? options.body : '';
+                const nameMatch = driveUploadBody.match(/"name":"([^"]+)"/);
+                const uploaded = {
+                    id: 'upload-1',
+                    name: nameMatch ? nameMatch[1] : 'export.json',
+                    size: String(driveUploadBody.length),
+                };
+                return {
+                    ok: true, status: 200, headers: { get: () => null },
+                    text: async () => JSON.stringify(uploaded),
+                    json: async () => uploaded,
+                };
+            }
+            if (String(url).includes('googleapis.com/drive')) {
+                const target = String(url);
+                if (target.includes('alt=media')) {
+                    const payload = driveExport || { images: [] };
+                    return {
+                        ok: true, status: 200, headers: { get: () => null },
+                        text: async () => JSON.stringify(payload),
+                        json: async () => payload,
+                    };
+                }
+                const list = { files: driveFileList || [] };
+                return {
+                    ok: true, status: 200, headers: { get: () => null },
+                    text: async () => JSON.stringify(list),
+                    json: async () => list,
+                };
+            }
             if (String(url).includes('page=account')) {
                 profileFetches++;
                 if (profileFails) throw new TypeError('profile request blocked');
@@ -345,11 +394,36 @@ function makeScanEnv(options = {}) {
         indexedDB,
         DOMParser,
         alert: () => {},
+        confirm: () => true,
+        Blob: class { constructor(parts) { this.parts = parts; } },
+        URL: MockURL,
         // Assertions-Helfer
         elements, storage, idbStore, gallery, getElementById,
         get galleryInsertCount() { return galleryInsertCount; },
         get profileFetches() { return profileFetches; },
         get favoritesFetches() { return favoritesFetches; },
+        get driveUploadBody() { return driveUploadBody; },
+    };
+}
+
+// GIS-Mock: liefert sofort ein Token mit dem Drive-Scope.
+function attachGoogleMock(env) {
+    env.window.google = {
+        accounts: {
+            oauth2: {
+                initTokenClient(config) {
+                    return {
+                        requestAccessToken() {
+                            queueMicrotask(() => config.callback({
+                                access_token: 'smoke-token',
+                                expires_in: 3600,
+                                scope: 'https://www.googleapis.com/auth/drive.file',
+                            }));
+                        },
+                    };
+                },
+            },
+        },
     };
 }
 
@@ -488,6 +562,281 @@ async function runIncrementalFlow() {
     });
 }
 
+// ── Dialoge: Export und Import bieten lokal + Google Drive an ──────────────
+async function runDialogFlow() {
+    const env = makeScanEnv({
+        savedUserId: '1234',
+        prevFavCount: 2,
+        cachedImages: [
+            { id: '1', link: 'index.php?page=post&s=view&id=1', src: 'a.jpg', score: null, page: 0 },
+            { id: '2', link: 'index.php?page=post&s=view&id=2', src: 'b.jpg', score: null, page: 0 },
+        ],
+    });
+    attachGoogleMock(env);
+    return withEnv(env, async () => {
+        vm.runInThisContext(fs.readFileSync(BUILT, 'utf8'), { filename: BUILT });
+        await waitFor(() => env.elements.some(el => el.textContent === 'Search'), 3000, 'UI');
+
+        const exportBtn = env.elements.find(el => el.textContent === 'Export');
+        if (!exportBtn) return 'FEHLER: Export-Button fehlt';
+        exportBtn.onclick();
+        await waitFor(
+            () => env.elements.some(el => el.textContent === 'In Google Drive speichern'),
+            3000, 'Export-Dialog'
+        );
+
+        const problems = [];
+        const exportOffered = ['Lokal herunterladen', 'In Google Drive speichern', 'Google Drive einrichten (einmalig)']
+            .map(text => env.elements.some(el => el.textContent === text));
+        if (!exportOffered.every(Boolean)) {
+            problems.push('Export-Angebot unvollständig (' + exportOffered.join(', ') + ')');
+        }
+
+        // Einrichten-Form: ungültige ID ablehnen, gültige speichern.
+        const idInput = env.elements.filter(el => el.type === 'text').at(-1);
+        const saveButton = env.elements.filter(el => el.textContent === 'Client-ID speichern').at(-1);
+        if (!idInput || !saveButton) {
+            problems.push('Einrichten-Form fehlt');
+        } else {
+            idInput.value = 'kaputt';
+            saveButton.onclick();
+            if (!env.elements.some(el => String(el.textContent).startsWith('Ungültige Client-ID'))) {
+                problems.push('ungültige Client-ID wird nicht abgelehnt');
+            }
+            idInput.value = '123-abc.apps.googleusercontent.com';
+            saveButton.onclick();
+            if (env.storage.get('driveClientId') !== '123-abc.apps.googleusercontent.com') {
+                problems.push('gültige Client-ID wird nicht gespeichert');
+            }
+        }
+
+        // Lokaler Export muss weiterhin eine Blob-Datei auslösen.
+        const localDownload = env.elements.find(el => el.textContent === 'Lokal herunterladen');
+        if (!localDownload) {
+            problems.push('„Lokal herunterladen“ fehlt');
+        } else {
+            localDownload.onclick();
+            const link = env.elements.find(el => String(el.tagName).toLowerCase() === 'a' && el.download);
+            if (!link || link.href !== 'blob:r34-smoke' || !/^r34-favorites-1234-.*\.json$/.test(link.download)) {
+                problems.push('lokaler Download wurde nicht ausgelöst');
+            }
+            if (!env.elements.some(el => String(el.textContent).startsWith('Heruntergeladen:'))) {
+                problems.push('Download-Status fehlt');
+            }
+        }
+
+        const closeBtn = env.elements.filter(el => el.textContent === 'Schließen').at(-1);
+        if (closeBtn) closeBtn.onclick();
+
+        const importBtn = env.elements.find(el => el.textContent === 'Import');
+        if (!importBtn) return 'FEHLER: Import-Button fehlt';
+        importBtn.onclick();
+        await waitFor(
+            () => env.elements.some(el => el.textContent === 'Aus Google Drive'),
+            3000, 'Import-Dialog'
+        );
+        const importOffered = ['Lokale Datei', 'Aus Google Drive', 'Google Drive einrichten (einmalig)']
+            .map(text => env.elements.some(el => el.textContent === text));
+        if (!importOffered.every(Boolean)) {
+            problems.push('Import-Angebot unvollständig (' + importOffered.join(', ') + ')');
+        }
+
+        if (problems.length) return 'FEHLER: ' + problems.join('; ');
+        return 'OK – Import und Export bieten lokal + Google Drive an';
+    });
+}
+
+// ── Lokaler Import: Datei → JSON → Cache → Status/Galerie ──────────────────
+async function runImportFlow() {
+    const env = makeScanEnv({ savedUserId: '1234' });
+    return withEnv(env, async () => {
+        vm.runInThisContext(fs.readFileSync(BUILT, 'utf8'), { filename: BUILT });
+        await waitFor(() => env.elements.some(el => el.textContent === 'Import'), 3000, 'UI');
+
+        const importBtn = env.elements.find(el => el.textContent === 'Import');
+        importBtn.onclick();
+        const localBtn = env.elements.find(el => el.textContent === 'Lokale Datei');
+        if (!localBtn) return 'FEHLER: „Lokale Datei“ fehlt';
+        localBtn.onclick();
+
+        const input = env.elements.filter(el => el.type === 'file').at(-1);
+        if (!input) return 'FEHLER: kein Datei-Input erzeugt';
+        const imported = {
+            version: 4,
+            userId: '1234',
+            updatedAt: Date.now(),
+            images: [
+                { id: 7, link: 'index.php?page=post&s=view&id=7', src: 'g.jpg', score: 3 },
+                { id: 8, link: 'index.php?page=post&s=view&id=8', src: 'h.jpg', score: 5 },
+            ],
+        };
+        input.files = [{ name: 'import.json', text: async () => JSON.stringify(imported) }];
+        await input.onchange();
+
+        const problems = [];
+        const payload = env.idbStore.get('allImagesPayload');
+        if (!payload || !Array.isArray(payload.images) || payload.images.length !== 2) {
+            problems.push(`Cache nicht ersetzt (${payload ? payload.images?.length : 'kein Payload'} Bilder)`);
+        } else if (payload.images[0].id !== '7' || payload.images[1].id !== '8') {
+            problems.push('importierte IDs falsch: ' + payload.images.map(img => img.id).join(', '));
+        }
+        const status = env.getElementById('progress').textContent;
+        if (status !== 'imported 2 favorites') problems.push(`Status unerwartet: "${status}"`);
+        if (env.galleryInsertCount < 1) problems.push('Galerie wurde nicht gerendert');
+
+        if (problems.length) return 'FEHLER: ' + problems.join('; ');
+        return 'OK – lokaler Import ersetzt den Cache (2 Bilder), Status und Galerie aktualisiert';
+    });
+}
+
+// ── Drive-Import: Liste rendern, herunterladen, Cache ersetzen ─────────────
+async function runDriveImportFlow() {
+    const driveExport = {
+        version: 4,
+        userId: '1234',
+        updatedAt: Date.now(),
+        images: [
+            { id: 21, link: 'index.php?page=post&s=view&id=21', src: 'd21.jpg', score: 1 },
+            { id: 22, link: 'index.php?page=post&s=view&id=22', src: 'd22.jpg', score: 2 },
+            { id: 23, link: 'index.php?page=post&s=view&id=23', src: 'd23.jpg', score: 3 },
+        ],
+    };
+    const env = makeScanEnv({
+        savedUserId: '1234',
+        driveFileList: [{
+            id: 'drive-1',
+            name: 'r34-favorites-1234-2026-12-01.json',
+            modifiedTime: '2026-12-01T10:00:00Z',
+            size: '4096',
+        }],
+        driveExport,
+    });
+    env.localStorage.setItem('driveClientId', 'smoke-client.apps.googleusercontent.com');
+    attachGoogleMock(env);
+
+    return withEnv(env, async () => {
+        vm.runInThisContext(fs.readFileSync(BUILT, 'utf8'), { filename: BUILT });
+        await waitFor(() => env.elements.some(el => el.textContent === 'Import'), 3000, 'UI');
+
+        env.elements.find(el => el.textContent === 'Import').onclick();
+        const driveBtn = env.elements.find(el => el.textContent === 'Aus Google Drive');
+        if (!driveBtn) return 'FEHLER: „Aus Google Drive“ fehlt';
+        driveBtn.onclick();
+
+        await waitFor(() => env.elements.some(el => el.textContent === 'Importieren'), 3000, 'Drive-Liste');
+        const problems = [];
+        if (!env.elements.some(el => el.textContent === '1 Export in Google Drive')) {
+            problems.push('Kopfzeile der Drive-Liste fehlt');
+        }
+        if (!env.elements.some(el => String(el.textContent).includes('4,0 KB'))) {
+            problems.push('Dateigröße wird nicht angezeigt');
+        }
+
+        const importRow = env.elements.find(el => el.textContent === 'Importieren');
+        await importRow.onclick();
+
+        const payload = env.idbStore.get('allImagesPayload');
+        if (!payload || !Array.isArray(payload.images) || payload.images.length !== 3) {
+            problems.push(`Drive-Import falsch (${payload ? payload.images?.length : 'kein Payload'} Bilder)`);
+        } else if (payload.images[0].id !== '21') {
+            problems.push('importierte IDs falsch: ' + payload.images.map(img => img.id).join(', '));
+        }
+        const status = env.getElementById('progress').textContent;
+        if (status !== 'imported 3 favorites') problems.push(`Status unerwartet: "${status}"`);
+
+        if (problems.length) return 'FEHLER: ' + problems.join('; ');
+        return 'OK – Drive-Liste (Name/Datum/Größe) und Drive-Import funktionieren';
+    });
+}
+
+// ── Import während eines laufenden Scans: Import gewinnt, Scan wird beendet ─
+async function runImportDuringScanFlow() {
+    const env = makeScanEnv();
+    return withEnv(env, async () => {
+        vm.runInThisContext(fs.readFileSync(BUILT, 'utf8'), { filename: BUILT });
+        await waitFor(() => env.elements.some(el => el.textContent === 'Search'), 3000, 'UI');
+        await waitFor(() => env.getElementById('progress').textContent === 'need scan', 3000, 'init()');
+
+        // Scan starten und sofort importieren (der Limiter hält die Seite zurück).
+        env.elements.find(el => el.textContent === 'Search').onclick();
+        env.elements.find(el => el.textContent === 'Import').onclick();
+        env.elements.find(el => el.textContent === 'Lokale Datei').onclick();
+
+        const input = env.elements.filter(el => el.type === 'file').at(-1);
+        if (!input) return 'FEHLER: kein Datei-Input erzeugt';
+        const imported = {
+            version: 4,
+            userId: '1234',
+            updatedAt: Date.now(),
+            images: [
+                { id: 31, link: 'index.php?page=post&s=view&id=31', src: 'i31.jpg', score: 1 },
+                { id: 32, link: 'index.php?page=post&s=view&id=32', src: 'i32.jpg', score: 2 },
+            ],
+        };
+        input.files = [{ name: 'import.json', text: async () => JSON.stringify(imported) }];
+        await input.onchange();
+
+        // Dem abgebrochenen Scan Zeit geben, falls er noch nachläuft.
+        await new Promise(resolve => setTimeout(resolve, 1200));
+
+        const problems = [];
+        const payload = env.idbStore.get('allImagesPayload');
+        if (!payload || !Array.isArray(payload.images) || payload.images.length !== 2 || payload.images[0].id !== '31') {
+            problems.push(`Cache wurde überschrieben (${payload ? payload.images?.map(img => img.id).join(',') : 'kein Payload'})`);
+        }
+        const status = env.getElementById('progress').textContent;
+        if (status !== 'imported 2 favorites') problems.push(`Status unerwartet: "${status}"`);
+        const retry = env.elements.find(el => el.textContent === 'Retry');
+        if (retry && retry.style.display === 'inline-block') problems.push('Retry-Button nach Import sichtbar');
+
+        if (problems.length) return 'FEHLER: ' + problems.join('; ');
+        return 'OK – Import beendet den Scan, Cache und Status bleiben importiert';
+    });
+}
+
+// ── Drive-Export: Dialog speichert den Cache in Google Drive ───────────────
+async function runDriveExportFlow() {
+    const env = makeScanEnv({
+        savedUserId: '1234',
+        prevFavCount: 2,
+        cachedImages: [
+            { id: '1', link: 'index.php?page=post&s=view&id=1', src: 'a.jpg', score: null, page: 0 },
+            { id: '2', link: 'index.php?page=post&s=view&id=2', src: 'b.jpg', score: null, page: 0 },
+        ],
+    });
+    env.localStorage.setItem('driveClientId', 'smoke-client.apps.googleusercontent.com');
+    attachGoogleMock(env);
+
+    return withEnv(env, async () => {
+        vm.runInThisContext(fs.readFileSync(BUILT, 'utf8'), { filename: BUILT });
+        await waitFor(() => env.elements.some(el => el.textContent === 'Export'), 3000, 'UI');
+
+        env.elements.find(el => el.textContent === 'Export').onclick();
+        await waitFor(
+            () => env.elements.some(el => el.textContent === 'In Google Drive speichern'),
+            3000, 'Export-Dialog'
+        );
+        const driveBtn = env.elements.find(el => el.textContent === 'In Google Drive speichern');
+        await driveBtn.onclick();
+
+        await waitFor(
+            () => env.elements.some(el => String(el.textContent).startsWith('In Google Drive gespeichert')),
+            3000, 'Drive-Export'
+        );
+
+        const problems = [];
+        if (!env.driveUploadBody.includes('"images":')) problems.push('Upload-Body enthält den Cache nicht');
+        if (!env.driveUploadBody.includes('r34-favorites-1234-')) problems.push('Dateiname fehlt im Upload');
+        const success = env.elements.find(el => String(el.textContent).startsWith('In Google Drive gespeichert'));
+        if (!success || !success.textContent.includes('r34-favorites-1234-')) {
+            problems.push('Erfolgsmeldung nennt die Datei nicht');
+        }
+
+        if (problems.length) return 'FEHLER: ' + problems.join('; ');
+        return 'OK – Export-Dialog lädt in Google Drive hoch (Cache im Body, Erfolgsmeldung)';
+    });
+}
+
 (async () => {
     const results = {};
     const files = [['Bundle', BUILT]];
@@ -537,5 +886,50 @@ async function runIncrementalFlow() {
         console.log('Incremental: FEHLER: ' + e.message);
     }
 
-    process.exit(baselineOk && scanOk && paginationOk && incrementalOk ? 0 : 1);
+    let dialogOk = false;
+    try {
+        const result = await runDialogFlow();
+        console.log('Dialoge:', result);
+        dialogOk = result.startsWith('OK');
+    } catch (e) {
+        console.log('Dialoge: FEHLER: ' + e.message);
+    }
+
+    let importOk = false;
+    try {
+        const result = await runImportFlow();
+        console.log('Import:', result);
+        importOk = result.startsWith('OK');
+    } catch (e) {
+        console.log('Import: FEHLER: ' + e.message);
+    }
+
+    let driveOk = false;
+    try {
+        const result = await runDriveImportFlow();
+        console.log('Drive-Import:', result);
+        driveOk = result.startsWith('OK');
+    } catch (e) {
+        console.log('Drive-Import: FEHLER: ' + e.message);
+    }
+
+    let scanImportOk = false;
+    try {
+        const result = await runImportDuringScanFlow();
+        console.log('Import während Scan:', result);
+        scanImportOk = result.startsWith('OK');
+    } catch (e) {
+        console.log('Import während Scan: FEHLER: ' + e.message);
+    }
+
+    let driveExportOk = false;
+    try {
+        const result = await runDriveExportFlow();
+        console.log('Drive-Export:', result);
+        driveExportOk = result.startsWith('OK');
+    } catch (e) {
+        console.log('Drive-Export: FEHLER: ' + e.message);
+    }
+
+    process.exit(baselineOk && scanOk && paginationOk && incrementalOk && dialogOk && importOk && driveOk && scanImportOk && driveExportOk ? 0 : 1);
 })();

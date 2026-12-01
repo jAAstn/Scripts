@@ -2,7 +2,7 @@
 // @name         Rule34 Favorites Enhancer
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      4.35
+// @version      4.36
 // @description  Favoriten hervorheben, alle laden & sortieren (Score/Random) – direkt in der rule34-Galerie
 // @match        https://rule34.xxx/index.php?page=post&s=list*
 // @match        https://rule34.xxx/index.php?page=post&s=view&id=*
@@ -11,6 +11,8 @@
 // @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAABOAACBEBD/UVH///9FPR7/AAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC
 // @tag          Eigene Scripts
 // @grant        unsafeWindow
+// @connect      www.googleapis.com
+// @connect      accounts.google.com
 // @run-at       document-idle
 // @noframes
 // ==/UserScript==
@@ -878,6 +880,706 @@
     return posts;
   }
 
+  // src/drive.js
+  var DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
+  var DRIVE_CLIENT_ID_KEY = "driveClientId";
+  var UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024;
+  var MULTIPART_UPLOAD_LIMIT_BYTES = 4.5 * 1024 * 1024;
+  var DRIVE_API_BASE = "https://www.googleapis.com/drive/v3/files";
+  var DRIVE_UPLOAD_BASE = "https://www.googleapis.com/upload/drive/v3/files";
+  var GIS_SRC = "https://accounts.google.com/gsi/client";
+  var EXPORT_NAME_PREFIX = "r34-favorites-";
+  var LIST_PAGE_SIZE = 1e3;
+  var MAX_LIST_PAGES = 5;
+  var TOKEN_SAFETY_MS = 6e4;
+  var GIS_LOAD_TIMEOUT_MS = 15e3;
+  var TOKEN_WATCHDOG_MS = 9e4;
+  var REQUEST_TIMEOUT_MS = 6e4;
+  var UPLOAD_TIMEOUT_MS = 12e4;
+  var MAX_UPLOAD_RETRIES = 3;
+  var DriveError = class extends Error {
+    constructor(message, kind = "drive", status = 0) {
+      super(message);
+      this.name = "DriveError";
+      this.kind = kind;
+      this.status = status;
+    }
+  };
+  var driveToken = "";
+  var driveTokenExpiresAt = 0;
+  var pendingTokenRequest = null;
+  var gisLoadPromise = null;
+  function isDriveTokenValid() {
+    return Boolean(driveToken) && Date.now() < driveTokenExpiresAt;
+  }
+  function resetDriveToken() {
+    driveToken = "";
+    driveTokenExpiresAt = 0;
+  }
+  function normalizeClientId(value) {
+    const trimmed = String(value ?? "").trim().replace(/^['"]|['"]$/g, "").trim();
+    return /^[A-Za-z0-9._-]+\.apps\.googleusercontent\.com$/.test(trimmed) ? trimmed : "";
+  }
+  function loadDriveClientId() {
+    try {
+      return normalizeClientId(localStorage.getItem(DRIVE_CLIENT_ID_KEY));
+    } catch {
+      return "";
+    }
+  }
+  function saveDriveClientId(value) {
+    const normalized = normalizeClientId(value);
+    try {
+      if (normalized) {
+        localStorage.setItem(DRIVE_CLIENT_ID_KEY, normalized);
+        return normalized;
+      }
+      if (!String(value ?? "").trim()) {
+        localStorage.removeItem(DRIVE_CLIENT_ID_KEY);
+        return "";
+      }
+      return loadDriveClientId();
+    } catch {
+      return "";
+    }
+  }
+  function escapeDriveQueryValue(value) {
+    return String(value ?? "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+  }
+  function clampPageSize(value) {
+    const size = Math.floor(Number(value));
+    if (!Number.isSafeInteger(size) || size < 1) return LIST_PAGE_SIZE;
+    return Math.min(size, 1e3);
+  }
+  function buildDriveListUrl({ name = "", nameContains = "", pageSize = LIST_PAGE_SIZE, pageToken = "" } = {}) {
+    const conditions = ["trashed = false"];
+    if (name) {
+      conditions.push(`name = '${escapeDriveQueryValue(name)}'`);
+    } else if (nameContains) {
+      conditions.push(`name contains '${escapeDriveQueryValue(nameContains)}'`);
+    }
+    const params = new URLSearchParams();
+    params.set("q", conditions.join(" and "));
+    params.set("fields", "files(id,name,modifiedTime,size),nextPageToken");
+    params.set("orderBy", "modifiedTime desc");
+    params.set("pageSize", String(clampPageSize(pageSize)));
+    if (pageToken) params.set("pageToken", String(pageToken));
+    return `${DRIVE_API_BASE}?${params.toString()}`;
+  }
+  function buildDriveDownloadUrl(fileId) {
+    if (!fileId) throw new DriveError("Download ohne Datei-ID.", "config");
+    return `${DRIVE_API_BASE}/${encodeURIComponent(String(fileId))}?alt=media`;
+  }
+  function buildDriveUploadUrl({ fileId = "", uploadType = "multipart" } = {}) {
+    if (!["multipart", "resumable", "media"].includes(uploadType)) {
+      throw new DriveError(`Unbekannter Upload-Typ: ${uploadType}`, "config");
+    }
+    const base = fileId ? `${DRIVE_UPLOAD_BASE}/${encodeURIComponent(String(fileId))}` : DRIVE_UPLOAD_BASE;
+    const params = new URLSearchParams({
+      uploadType,
+      fields: "id,name,size,modifiedTime"
+    });
+    return `${base}?${params.toString()}`;
+  }
+  function buildMultipartBody({ metadata, json, boundary } = {}) {
+    const safeBoundary = String(boundary ?? "").trim();
+    if (!safeBoundary) throw new DriveError("Multipart-Upload ohne Boundary.", "config");
+    const meta = typeof metadata === "string" ? metadata : JSON.stringify(metadata ?? {});
+    const payload = typeof json === "string" ? json : JSON.stringify(json ?? {});
+    const delimiter = `--${safeBoundary}`;
+    const body = [
+      delimiter,
+      "Content-Type: application/json; charset=UTF-8",
+      "",
+      meta,
+      delimiter,
+      "Content-Type: application/json; charset=UTF-8",
+      "",
+      payload,
+      `${delimiter}--`,
+      ""
+    ].join("\r\n");
+    return { body, contentType: `multipart/related; boundary=${safeBoundary}` };
+  }
+  function buildExportFileName(userId, date = /* @__PURE__ */ new Date()) {
+    const safeUser = String(userId ?? "").replace(/[^A-Za-z0-9_-]/g, "") || "export";
+    let day;
+    if (date instanceof Date && !Number.isNaN(date.getTime())) {
+      day = date.toISOString().slice(0, 10);
+    } else {
+      const raw = String(date ?? "");
+      day = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+    }
+    return `${EXPORT_NAME_PREFIX}${safeUser}-${day}.json`;
+  }
+  function normalizeExportName(name) {
+    const base = String(name ?? "").trim().replace(/[\\/:*?"<>|]/g, "-").replace(/\s+/g, " ");
+    if (!base) return "";
+    const withSuffix = /\.json$/i.test(base) ? base : `${base}.json`;
+    return withSuffix.slice(0, 240);
+  }
+  function chunkRanges(total, size = UPLOAD_CHUNK_BYTES) {
+    const count = Math.floor(Number(total));
+    const step = Math.floor(Number(size));
+    if (!Number.isSafeInteger(count) || !Number.isSafeInteger(step) || count <= 0 || step <= 0) return [];
+    const ranges = [];
+    for (let start = 0; start < count; start += step) {
+      ranges.push({ start, end: Math.min(start + step, count) });
+    }
+    return ranges;
+  }
+  function resumeOffsetFromRange(rangeHeader, fallback = 0) {
+    const match = String(rangeHeader ?? "").match(/bytes=(\d+)-(\d+)/);
+    if (!match) return fallback;
+    const end = Number(match[2]);
+    return Number.isSafeInteger(end) && end >= 0 ? end + 1 : fallback;
+  }
+  function getGoogleOAuth2() {
+    const pageWindow = typeof unsafeWindow !== "undefined" ? unsafeWindow : null;
+    const fromPage = pageWindow?.google?.accounts?.oauth2;
+    if (fromPage) return fromPage;
+    const localWindow = typeof window !== "undefined" ? window : null;
+    return localWindow?.google?.accounts?.oauth2 || null;
+  }
+  function tokenErrorMessage(type) {
+    switch (String(type || "")) {
+      case "popup_closed":
+        return "Das Google-Fenster wurde geschlossen, bevor die Anmeldung fertig war.";
+      case "popup_failed_to_open":
+        return "Das Google-Anmeldefenster konnte nicht ge\xF6ffnet werden \u2013 blockiert eine Popup-Sperre oder eine COOP-Regel der Seite?";
+      case "access_denied":
+        return "Der Zugriff auf Google Drive wurde nicht erlaubt.";
+      case "interaction_required":
+      case "immediate_failed":
+        return "Google verlangt eine erneute Best\xE4tigung \u2013 bitte den Dialog noch einmal \xF6ffnen und den Zugriff erlauben.";
+      case "invalid_client":
+        return "Die gespeicherte Google-Client-ID wird nicht akzeptiert.";
+      case "origin_mismatch":
+        return "Die Client-ID passt nicht zu dieser Seite: Trage https://rule34.xxx als autorisierte JavaScript-Quelle ein.";
+      default:
+        return `Google-Anmeldung fehlgeschlagen (${type || "unbekannter Fehler"}).`;
+    }
+  }
+  function loadGoogleIdentity() {
+    const existing = getGoogleOAuth2();
+    if (existing) return Promise.resolve(existing);
+    if (gisLoadPromise) return gisLoadPromise;
+    gisLoadPromise = new Promise((resolve, reject) => {
+      const fail = (message) => {
+        gisLoadPromise = null;
+        reject(new DriveError(message, "csp"));
+      };
+      const timer = setTimeout(
+        () => fail("Das Google-Script wurde nicht innerhalb von 15 s geladen \u2013 blockiert eine CSP-Regel accounts.google.com?"),
+        GIS_LOAD_TIMEOUT_MS
+      );
+      const script = document.createElement("script");
+      script.src = GIS_SRC;
+      script.async = true;
+      script.defer = true;
+      script.onload = () => {
+        clearTimeout(timer);
+        const oauth2 = getGoogleOAuth2();
+        if (oauth2) {
+          resolve(oauth2);
+          return;
+        }
+        fail("Das Google-Script wurde geladen, stellt aber keine Anmeldung bereit \u2013 blockiert eine CSP-/Erweiterungs-Regel die Ausf\xFChrung?");
+      };
+      script.onerror = () => {
+        clearTimeout(timer);
+        script.remove?.();
+        fail("Das Google-Script konnte nicht geladen werden \u2013 blockiert eine CSP-, Adblock- oder Netzwerk-Regel accounts.google.com?");
+      };
+      (document.head || document.documentElement).appendChild(script);
+    });
+    return gisLoadPromise;
+  }
+  function preloadGoogleIdentity() {
+    if (!loadDriveClientId()) return;
+    loadGoogleIdentity().catch(() => {
+    });
+  }
+  function requestDriveToken({ force = false } = {}) {
+    if (!force && isDriveTokenValid()) return Promise.resolve(driveToken);
+    if (pendingTokenRequest) return pendingTokenRequest;
+    const clientId = loadDriveClientId();
+    if (!clientId) {
+      return Promise.reject(new DriveError(
+        "Keine Google-Client-ID gespeichert \u2013 bitte im Dialog unter \u201EGoogle Drive einrichten\u201C eintragen.",
+        "config"
+      ));
+    }
+    pendingTokenRequest = new Promise((resolve, reject) => {
+      let settled = false;
+      const watchdog = setTimeout(() => {
+        finish(() => {
+          resetDriveToken();
+          reject(new DriveError(
+            "Google hat nicht geantwortet (90 s). Blockiert eine COOP-/CSP-Regel der Seite das Anmeldefenster?",
+            "popup"
+          ));
+        });
+      }, TOKEN_WATCHDOG_MS);
+      function finish(callback) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(watchdog);
+        callback();
+      }
+      const failWithType = (type) => finish(() => {
+        resetDriveToken();
+        reject(new DriveError(tokenErrorMessage(type), "auth"));
+      });
+      let consentRetried = false;
+      loadGoogleIdentity().then((oauth2) => {
+        if (settled) return;
+        try {
+          const client = oauth2.initTokenClient({
+            client_id: clientId,
+            scope: DRIVE_SCOPE,
+            // Erlaubt das stille Mitnehmen bereits erteilter Scopes (Default).
+            include_granted_scopes: true,
+            // GIS würde sonst bei JEDEM Token `select_account` zeigen. Der leere
+            // Prompt fragt nur beim ersten Mal und danach still nach einem Token.
+            prompt: "",
+            callback: (response) => finish(() => {
+              const token = String(response?.access_token || "");
+              if (!token) {
+                reject(new DriveError("Google hat kein Zugriffstoken geliefert.", "auth"));
+                return;
+              }
+              const granted = String(response?.scope || "").split(/\s+/).filter(Boolean);
+              if (!granted.includes(DRIVE_SCOPE)) {
+                resetDriveToken();
+                reject(new DriveError(
+                  "Google hat den Drive-Zugriff (Scope drive.file) nicht erteilt. Bitte den Zugriff im Dialog erlauben.",
+                  "scope"
+                ));
+                return;
+              }
+              const expiresIn = Number(response?.expires_in);
+              driveToken = token;
+              driveTokenExpiresAt = Date.now() + Math.max(0, (Number.isFinite(expiresIn) ? expiresIn : 3600) * 1e3 - TOKEN_SAFETY_MS);
+              resolve(token);
+            }),
+            error_callback: (error) => {
+              const type = error?.type || error?.message || "unknown";
+              if (!consentRetried && (type === "interaction_required" || type === "immediate_failed")) {
+                consentRetried = true;
+                try {
+                  client.requestAccessToken({ prompt: "consent" });
+                  return;
+                } catch {
+                }
+              }
+              failWithType(type);
+            }
+          });
+          client.requestAccessToken();
+        } catch (error) {
+          finish(() => reject(new DriveError(
+            `Google-Anmeldung konnte nicht gestartet werden: ${error?.message || error}`,
+            "auth"
+          )));
+        }
+      }).catch((error) => finish(() => reject(error)));
+    }).finally(() => {
+      pendingTokenRequest = null;
+    });
+    return pendingTokenRequest;
+  }
+  function sleep2(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+  function readHeader(response, name) {
+    const headers = response?.headers;
+    if (!headers || typeof headers.get !== "function") return null;
+    return headers.get(name) ?? headers.get(String(name).toLowerCase()) ?? null;
+  }
+  function isDriveNetworkError(error) {
+    return error instanceof DriveError && (error.kind === "network" || error.kind === "timeout");
+  }
+  function isRetryableDriveStatus(status) {
+    return status === 429 || status >= 500;
+  }
+  async function driveErrorFromResponse(response, context = "Google-Drive-Anfrage") {
+    const status = Number(response?.status) || 0;
+    let detail = "";
+    try {
+      const raw = await response?.text?.();
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw);
+          detail = String(parsed?.error?.message || parsed?.error_description || "").slice(0, 200);
+        } catch {
+        }
+      }
+    } catch {
+    }
+    const hints = {
+      400: "Die Anfrage wurde von Google abgelehnt.",
+      401: "Die Google-Anmeldung ist abgelaufen oder ung\xFCltig.",
+      403: "Zugriff verweigert. Ist die Drive API im Google-Cloud-Projekt aktiviert und der Scope drive.file erlaubt?",
+      404: "Die Datei wurde nicht gefunden (evtl. gel\xF6scht).",
+      429: "Google Drive drosselt die Anfragen (Rate-Limit)."
+    };
+    const hint = hints[status] || (status >= 500 ? "Google Drive ist gerade nicht erreichbar." : "Unerwartete Antwort von Google Drive.");
+    const suffix = detail ? ` \u2013 ${detail}` : "";
+    return new DriveError(`${context} fehlgeschlagen (HTTP ${status}): ${hint}${suffix}`, "http", status);
+  }
+  async function driveFetchRaw(url, {
+    method = "GET",
+    headers = {},
+    body,
+    timeoutMs = REQUEST_TIMEOUT_MS,
+    signal
+  } = {}) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const forwardAbort = () => controller.abort();
+    if (signal) {
+      if (signal.aborted) controller.abort();
+      else signal.addEventListener("abort", forwardAbort, { once: true });
+    }
+    try {
+      return await fetch(url, {
+        method,
+        headers,
+        body,
+        // Keine rule34- oder Google-Cookies mitsenden – nur das Bearer-Token.
+        mode: "cors",
+        credentials: "omit",
+        cache: "no-store",
+        signal: controller.signal
+      });
+    } catch (error) {
+      if (controller.signal.aborted) {
+        throw new DriveError(
+          `Google Drive hat nicht innerhalb von ${Math.round(timeoutMs / 1e3)} s geantwortet.`,
+          "timeout"
+        );
+      }
+      throw new DriveError(
+        `Google Drive ist nicht erreichbar (Netzwerk, CORS oder Offline): ${error?.message || error}`,
+        "network"
+      );
+    } finally {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener("abort", forwardAbort);
+    }
+  }
+  async function ensureDriveToken() {
+    return isDriveTokenValid() ? driveToken : requestDriveToken();
+  }
+  async function driveRequest(url, {
+    method = "GET",
+    headers = {},
+    body,
+    retryable = false,
+    retries = 2,
+    context = "Google-Drive-Anfrage",
+    timeoutMs = REQUEST_TIMEOUT_MS
+  } = {}) {
+    let authRetried = false;
+    let attempt = 0;
+    while (attempt <= retries) {
+      const token = await ensureDriveToken();
+      let response;
+      try {
+        response = await driveFetchRaw(url, {
+          method,
+          headers: { ...headers, Authorization: `Bearer ${token}` },
+          body,
+          timeoutMs
+        });
+      } catch (error) {
+        if (!isDriveNetworkError(error) || !retryable || attempt >= retries) throw error;
+        attempt += 1;
+        await sleep2(500 * attempt);
+        continue;
+      }
+      if (response.status === 401 && !authRetried) {
+        authRetried = true;
+        resetDriveToken();
+        continue;
+      }
+      if (response.status === 308 || response.ok) return response;
+      if (retryable && isRetryableDriveStatus(response.status) && attempt < retries) {
+        attempt += 1;
+        await sleep2(500 * attempt);
+        continue;
+      }
+      throw await driveErrorFromResponse(response, context);
+    }
+    throw new DriveError(`${context} fehlgeschlagen: keine Antwort von Google Drive.`, "network");
+  }
+  async function findDriveExportByName(name) {
+    const response = await driveRequest(buildDriveListUrl({ name, pageSize: 10 }), {
+      retryable: true,
+      context: "Vorhandenen Export suchen"
+    });
+    const data = await response.json().catch(() => null);
+    const files = Array.isArray(data?.files) ? data.files : [];
+    return files.length ? files[0] : null;
+  }
+  async function listDriveExports() {
+    const files = [];
+    const seenIds = /* @__PURE__ */ new Set();
+    const seenTokens = /* @__PURE__ */ new Set();
+    let pageToken = "";
+    for (let page = 0; page < MAX_LIST_PAGES; page += 1) {
+      const response = await driveRequest(buildDriveListUrl({
+        nameContains: EXPORT_NAME_PREFIX,
+        pageSize: LIST_PAGE_SIZE,
+        pageToken
+      }), {
+        retryable: true,
+        context: "Exporte auflisten"
+      });
+      const data = await response.json().catch(() => null);
+      if (!data || !Array.isArray(data.files)) {
+        throw new DriveError("Google Drive hat eine unerwartete Dateiliste geliefert.", "format");
+      }
+      for (const file of data.files) {
+        if (!file?.id || seenIds.has(String(file.id))) continue;
+        seenIds.add(String(file.id));
+        const size = Number(file.size);
+        files.push({
+          id: String(file.id),
+          name: String(file.name || ""),
+          modifiedTime: file.modifiedTime || null,
+          size: Number.isFinite(size) ? size : null
+        });
+      }
+      const next = data.nextPageToken ? String(data.nextPageToken) : "";
+      if (!next || seenTokens.has(next)) break;
+      seenTokens.add(next);
+      pageToken = next;
+    }
+    return files;
+  }
+  async function downloadDriveExport(fileId) {
+    const response = await driveRequest(buildDriveDownloadUrl(fileId), {
+      retryable: true,
+      context: "Export herunterladen"
+    });
+    let raw;
+    try {
+      raw = await response.text();
+    } catch (error) {
+      throw new DriveError(`Der Download brach ab: ${error?.message || error}`, "network");
+    }
+    try {
+      return JSON.parse(raw);
+    } catch {
+      throw new DriveError("Die Datei in Google Drive ist kein g\xFCltiges JSON. Wurde sie au\xDFerhalb des Scripts ver\xE4ndert?", "format");
+    }
+  }
+  async function readUploadedFile(response, expectedName = "") {
+    let data = null;
+    try {
+      data = await response.json();
+    } catch {
+    }
+    if (!data || !data.id) {
+      throw new DriveError(
+        "Google Drive hat den Upload nicht best\xE4tigt (keine Datei-ID in der Antwort) \u2013 die Datei ist m\xF6glicherweise unvollst\xE4ndig.",
+        "upload"
+      );
+    }
+    const size = Number(data.size);
+    return {
+      id: String(data.id),
+      name: String(data.name || expectedName || ""),
+      size: Number.isFinite(size) ? size : null
+    };
+  }
+  async function createDriveFile(name, text) {
+    const boundary = `r34fav_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`;
+    const { body, contentType } = buildMultipartBody({
+      metadata: { name, mimeType: "application/json" },
+      json: text,
+      boundary
+    });
+    const response = await driveRequest(buildDriveUploadUrl({ uploadType: "multipart" }), {
+      method: "POST",
+      headers: { "Content-Type": contentType },
+      body,
+      context: "Export hochladen"
+    });
+    return readUploadedFile(response, name);
+  }
+  async function replaceDriveFileContent(fileId, text) {
+    const response = await driveRequest(buildDriveUploadUrl({ fileId, uploadType: "media" }), {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json; charset=UTF-8" },
+      body: text,
+      context: "Export aktualisieren"
+    });
+    return readUploadedFile(response, "");
+  }
+  async function putUploadChunk(sessionUrl, contentRange, body) {
+    let authRetried = false;
+    for (; ; ) {
+      const token = await ensureDriveToken();
+      const response = await driveFetchRaw(sessionUrl, {
+        method: "PUT",
+        headers: {
+          "Content-Range": contentRange,
+          Authorization: `Bearer ${token}`
+        },
+        body,
+        timeoutMs: UPLOAD_TIMEOUT_MS
+      });
+      if (response.status === 401 && !authRetried) {
+        authRetried = true;
+        resetDriveToken();
+        continue;
+      }
+      return response;
+    }
+  }
+  async function queryUploadOffset(sessionUrl, total) {
+    const response = await putUploadChunk(sessionUrl, `bytes */${total}`, void 0);
+    if (response.status === 308) {
+      const offset = resumeOffsetFromRange(readHeader(response, "Range"), 0);
+      return { complete: false, offset: Number.isFinite(offset) ? offset : 0 };
+    }
+    if (response.ok) return { complete: true, response };
+    if (response.status === 404) {
+      throw new DriveError("Die Upload-Session ist abgelaufen \u2013 bitte den Export erneut starten.", "upload");
+    }
+    throw await driveErrorFromResponse(response, "Upload-Status pr\xFCfen");
+  }
+  async function uploadDriveExportResumable(text, { name, fileId = "", onProgress } = {}) {
+    const bytes = new TextEncoder().encode(text);
+    const total = bytes.length;
+    const response = await driveRequest(buildDriveUploadUrl({ fileId, uploadType: "resumable" }), {
+      method: fileId ? "PATCH" : "POST",
+      headers: {
+        "Content-Type": "application/json; charset=UTF-8",
+        "X-Upload-Content-Type": "application/json",
+        "X-Upload-Content-Length": String(total)
+      },
+      body: JSON.stringify({ name, mimeType: "application/json" }),
+      // Die Session allein legt noch keine Datei an; ein erneutes Init ist
+      // gefahrlos, ein erneuter Multipart-Upload wäre es nicht.
+      retryable: true,
+      context: "Upload-Session starten"
+    });
+    const sessionUrl = readHeader(response, "Location");
+    if (!sessionUrl) {
+      throw new DriveError(
+        "Google Drive hat keine Upload-URL geliefert (Location-Header fehlt \u2013 evtl. von CORS verdeckt). Bitte den Export erneut starten.",
+        "upload"
+      );
+    }
+    const chunks = chunkRanges(total, UPLOAD_CHUNK_BYTES);
+    let offset = 0;
+    let cursor = 0;
+    let failures = 0;
+    onProgress?.({ loaded: 0, total });
+    while (offset < total) {
+      while (cursor < chunks.length && chunks[cursor].end <= offset) cursor += 1;
+      if (cursor >= chunks.length) break;
+      const chunk = chunks[cursor];
+      const start = Math.max(offset, chunk.start);
+      const end = chunk.end;
+      const contentRange = `bytes ${start}-${end - 1}/${total}`;
+      let chunkResponse;
+      try {
+        chunkResponse = await putUploadChunk(sessionUrl, contentRange, bytes.subarray(start, end));
+      } catch (error) {
+        if (!isDriveNetworkError(error) || failures >= MAX_UPLOAD_RETRIES) throw error;
+        failures += 1;
+        let status;
+        try {
+          status = await queryUploadOffset(sessionUrl, total);
+        } catch (statusError) {
+          if (!isDriveNetworkError(statusError) || failures >= MAX_UPLOAD_RETRIES) throw statusError;
+          failures += 1;
+          await sleep2(500 * failures);
+          continue;
+        }
+        if (status.complete) return readUploadedFile(status.response, name);
+        if (status.offset < offset) cursor = 0;
+        offset = status.offset;
+        continue;
+      }
+      if (chunkResponse.ok) {
+        onProgress?.({ loaded: total, total });
+        return readUploadedFile(chunkResponse, name);
+      }
+      if (chunkResponse.status === 308) {
+        const rangeHeader = readHeader(chunkResponse, "Range");
+        let next;
+        if (rangeHeader) {
+          next = resumeOffsetFromRange(rangeHeader, end);
+        } else {
+          const status = await queryUploadOffset(sessionUrl, total);
+          if (status.complete) {
+            onProgress?.({ loaded: total, total });
+            return readUploadedFile(status.response, name);
+          }
+          next = status.offset;
+          if (next < offset) cursor = 0;
+        }
+        if (!Number.isFinite(next) || next <= start) {
+          throw new DriveError("Google Drive hat beim Upload keinen Fortschritt best\xE4tigt \u2013 bitte erneut exportieren.", "upload");
+        }
+        offset = next;
+        failures = 0;
+        onProgress?.({ loaded: Math.min(offset, total), total });
+        continue;
+      }
+      if ((chunkResponse.status === 429 || chunkResponse.status >= 500) && failures < MAX_UPLOAD_RETRIES) {
+        failures += 1;
+        await sleep2(500 * failures);
+        let status;
+        try {
+          status = await queryUploadOffset(sessionUrl, total);
+        } catch (statusError) {
+          if (!isDriveNetworkError(statusError) || failures >= MAX_UPLOAD_RETRIES) throw statusError;
+          failures += 1;
+          continue;
+        }
+        if (status.complete) return readUploadedFile(status.response, name);
+        if (status.offset < offset) cursor = 0;
+        offset = status.offset;
+        continue;
+      }
+      if (chunkResponse.status === 404) {
+        throw new DriveError("Die Upload-Session ist abgelaufen \u2013 bitte den Export erneut starten.", "upload");
+      }
+      throw await driveErrorFromResponse(chunkResponse, "Export hochladen");
+    }
+    throw new DriveError(
+      "Der Upload wurde von Google Drive nicht als abgeschlossen best\xE4tigt \u2013 die Datei ist m\xF6glicherweise unvollst\xE4ndig. Bitte erneut exportieren.",
+      "upload"
+    );
+  }
+  async function uploadDriveExport(json, { name, onProgress } = {}) {
+    const text = typeof json === "string" ? json : JSON.stringify(json);
+    if (!text) throw new DriveError("Leerer Export \u2013 nichts hochzuladen.", "config");
+    const fileName = normalizeExportName(name) || buildExportFileName("export");
+    const total = new TextEncoder().encode(text).length;
+    let existing = null;
+    try {
+      existing = await findDriveExportByName(fileName);
+    } catch (error) {
+      console.warn("Drive: vorhandene Datei konnte nicht gepr\xFCft werden:", error?.message || error);
+    }
+    if (total <= MULTIPART_UPLOAD_LIMIT_BYTES) {
+      return existing ? replaceDriveFileContent(String(existing.id), text) : createDriveFile(fileName, text);
+    }
+    return uploadDriveExportResumable(text, {
+      name: fileName,
+      fileId: existing?.id ? String(existing.id) : "",
+      onProgress
+    });
+  }
+
   // src/ui.js
   function displayScanStatus(text) {
     const el = document.getElementById("progress");
@@ -1098,78 +1800,18 @@
     secondRow.style.left = "100px";
     secondRow.style.top = "12px";
     const exportBtn = createActionButton({ label: "Export", color: "#3f8a54", hoverColor: "#336e44", marginRight: null, marginLeft: "0", display: "inline-block" });
-    exportBtn.title = "Favoriten-Cache als JSON exportieren (inkl. localStorage & Cookie user_id)";
+    exportBtn.title = "Favoriten-Cache als JSON exportieren \u2013 lokal herunterladen oder in Google Drive speichern";
     exportBtn.style.fontSize = "14px";
     exportBtn.style.padding = "2px 6px";
-    exportBtn.onclick = async () => {
-      const payload = await idbGet("allImagesPayload");
-      if (!payload || !payload.images || !payload.images.length) {
-        alert("Cache ist leer \u2013 nichts zu exportieren.");
-        return;
-      }
-      payload.storage = collectStorageSnapshot();
-      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `r34-favorites-${payload.userId || "export"}-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.json`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 5e3);
+    exportBtn.onclick = () => {
+      openExportDialog().catch((error) => alert("Export fehlgeschlagen: " + (error?.message || error)));
     };
     const importBtn = createActionButton({ label: "Import", color: "#3f8a54", hoverColor: "#336e44", marginRight: null, marginLeft: "6px", display: "inline-block" });
-    importBtn.title = "Favoriten-Cache aus einer Export-Datei importieren (ersetzt den Cache)";
+    importBtn.title = "Favoriten-Cache importieren \u2013 aus einer lokalen Datei oder aus Google Drive (ersetzt den Cache)";
     importBtn.style.fontSize = "14px";
     importBtn.style.padding = "2px 6px";
     importBtn.onclick = () => {
-      const input = document.createElement("input");
-      input.type = "file";
-      input.accept = "application/json,.json";
-      input.onchange = async () => {
-        const file = input.files && input.files[0];
-        if (!file) return;
-        try {
-          const data = JSON.parse(await file.text());
-          const images = Array.isArray(data) ? data : data.images;
-          if (!Array.isArray(images) || !images.length || !images.every((img) => img && img.id)) {
-            alert("Ung\xFCltige Datei: erwartet wird ein Export mit einem nicht-leeren images-Array.");
-            return;
-          }
-          if (!confirm(`${images.length} Favoriten importieren? Der bestehende Cache wird ersetzt.`)) return;
-          const payload = {
-            version: CACHE_VERSION,
-            userId: data.userId || state.userId,
-            updatedAt: Date.now(),
-            images
-          };
-          await idbSet("allImagesPayload", payload);
-          state.indexedDbImagesPromise = null;
-          restoreStorageSnapshot(data.storage);
-          const normalized = images.filter((img) => img && img.id);
-          state.loadedImages = normalized;
-          state.allImages = normalized;
-          state.allImageIds = new Set(normalized.map((img) => String(img.id)));
-          state.results = normalized.map((img) => ({ ...img, id: String(img.id) }));
-          state.resultIds = new Set(state.results.map((p) => p.id));
-          state.baseResults = [...state.results];
-          const removalSet2 = new Set(getRemovalQueue());
-          const stored = parseStoredJson(localStorage.getItem("prevFavCount"), null);
-          state.actualFavCount = Number.isFinite(stored) ? stored : normalized.length;
-          state.needScan = false;
-          state.fullScan = false;
-          localStorage.setItem("prevFavCount", JSON.stringify(state.actualFavCount));
-          if (state.userId) localStorage.setItem("userId", JSON.stringify(state.userId));
-          state.results = state.results.filter((p) => !removalSet2.has(p.id));
-          state.baseResults = state.baseResults.filter((p) => !removalSet2.has(p.id));
-          state.resultIds = new Set(state.results.map((p) => p.id));
-          displayScanStatus(`imported ${normalized.length} favorites`);
-          updateNewButtonState();
-          refreshCacheInfo();
-          applyCurrentFiltersAndRender();
-        } catch (e) {
-          alert("Import fehlgeschlagen: " + (e?.message || e));
-        }
-      };
-      input.click();
+      openImportDialog();
     };
     const cacheInfoBtn = createActionButton({ label: "\u24D8 Cache", color: "#666", hoverColor: "#555", marginRight: null, marginLeft: "6px", display: "inline-block" });
     cacheInfoBtn.title = "Cache-Status anzeigen";
@@ -1314,6 +1956,434 @@
     btn.style.display = "inline-block";
     btn.textContent = state.showOnlyNew ? `New (${count}) \u2715` : `New (${count})`;
     btn.style.backgroundColor = state.showOnlyNew ? "#4a3d63" : "#6b5a8a";
+  }
+  function createModal({ title }) {
+    const overlay = document.createElement("div");
+    overlay.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:16px;";
+    const box = document.createElement("div");
+    box.style.cssText = "background:#1b1b1b;color:#eee;border:1px solid #666;border-radius:6px;padding:16px 18px;width:100%;max-width:560px;max-height:85vh;overflow:auto;font-size:15px;box-sizing:border-box;";
+    const heading = document.createElement("h3");
+    heading.textContent = title;
+    heading.style.cssText = "margin:0 0 12px;font-size:18px;";
+    box.appendChild(heading);
+    overlay.appendChild(box);
+    const close = () => {
+      overlay.remove();
+    };
+    overlay.onclick = (event) => {
+      if (event.target === overlay) close();
+    };
+    document.body.appendChild(overlay);
+    return { overlay, box, close };
+  }
+  function modalButton(label, { color = "#3f8a54", hoverColor = null, title = "", onClick = null } = {}) {
+    const button = document.createElement("button");
+    button.textContent = label;
+    button.style.cssText = `color:#fff;background:${color};border:1px solid #bbb;border-radius:3px;padding:7px 12px;font-size:14px;cursor:pointer;`;
+    if (title) button.title = title;
+    if (hoverColor) {
+      button.onmouseover = () => {
+        button.style.background = hoverColor;
+      };
+      button.onmouseout = () => {
+        button.style.background = color;
+      };
+    }
+    if (onClick) button.onclick = onClick;
+    return button;
+  }
+  function downloadJsonFile(text, fileName) {
+    const blob = new Blob([text], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = fileName;
+    link.click();
+    setTimeout(() => {
+      try {
+        URL.revokeObjectURL(url);
+      } catch {
+      }
+    }, 5e3);
+  }
+  function formatFileSize(bytes) {
+    const value = Number(bytes);
+    if (!Number.isFinite(value) || value < 0) return "?";
+    if (value < 1024) return `${value} B`;
+    const units = ["KB", "MB", "GB"];
+    let size = value / 1024;
+    let unit = 0;
+    while (size >= 1024 && unit < units.length - 1) {
+      size /= 1024;
+      unit += 1;
+    }
+    return `${size.toFixed(size >= 100 ? 0 : 1).replace(".", ",")} ${units[unit]}`;
+  }
+  function createStatusLine() {
+    const element = document.createElement("div");
+    element.style.cssText = "font-size:13px;min-height:18px;margin-top:10px;color:#cfcfcf;";
+    const setStatus = (message, isError = false) => {
+      element.textContent = message;
+      element.style.color = isError ? "#ff9a9a" : "#cfcfcf";
+    };
+    return { element, setStatus };
+  }
+  function formatDriveDate(value) {
+    if (!value) return "";
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? "" : date.toLocaleString();
+  }
+  function appendDriveSetup(container, { onSaved } = {}) {
+    const details = document.createElement("details");
+    details.style.cssText = "margin-top:14px;border-top:1px solid #444;padding-top:10px;";
+    const summary = document.createElement("summary");
+    summary.textContent = "Google Drive einrichten (einmalig)";
+    summary.style.cssText = "cursor:pointer;font-weight:bold;font-size:14px;";
+    details.appendChild(summary);
+    const steps = document.createElement("div");
+    steps.style.cssText = "font-size:13px;line-height:1.5;opacity:.85;margin:8px 0;";
+    steps.innerHTML = [
+      '<ol style="margin:0;padding-left:18px">',
+      "<li>In der Google Cloud Console ein Projekt ausw\xE4hlen oder anlegen.</li>",
+      "<li>\u201EAPIs &amp; Dienste\u201C \u2192 \u201EBibliothek\u201C \u2192 <b>Google Drive API</b> aktivieren.</li>",
+      "<li>\u201EOAuth consent screen\u201C einrichten (External) und den Scope <code>\u2026/auth/drive.file</code> eintragen. Eigenes Konto als Testnutzer hinzuf\xFCgen.</li>",
+      "<li>\u201ECredentials\u201C \u2192 <b>OAuth-Client-ID</b> (Typ \u201EWebanwendung\u201C) anlegen und <code>https://rule34.xxx</code> als autorisierte JavaScript-Quelle eintragen.</li>",
+      "<li>Die angezeigte Client-ID hier einf\xFCgen und speichern.</li>",
+      "</ol>"
+    ].join("");
+    details.appendChild(steps);
+    const note = document.createElement("div");
+    note.textContent = "Die Client-ID ist \xF6ffentlich. Ein Client-Secret wird nicht gebraucht und darf hier nicht eingetragen werden. Das Script sieht nur Dateien, die es selbst angelegt hat (Scope drive.file).";
+    note.style.cssText = "font-size:12px;opacity:.7;margin:6px 0 8px;";
+    details.appendChild(note);
+    const input = document.createElement("input");
+    input.type = "text";
+    input.placeholder = "1234567890-abc.apps.googleusercontent.com";
+    input.value = loadDriveClientId();
+    input.style.cssText = "width:100%;box-sizing:border-box;margin:2px 0 8px;padding:6px;font-size:13px;background:#111;color:#eee;border:1px solid #555;border-radius:3px;";
+    details.appendChild(input);
+    const error = document.createElement("div");
+    error.style.cssText = "font-size:12px;color:#ff9a9a;min-height:16px;margin-bottom:6px;";
+    details.appendChild(error);
+    const save = modalButton("Client-ID speichern", { color: "#555", hoverColor: "#444" });
+    save.style.fontSize = "12px";
+    save.style.padding = "3px 8px";
+    save.onclick = () => {
+      const normalized = normalizeClientId(input.value);
+      if (!normalized) {
+        error.textContent = "Ung\xFCltige Client-ID \u2013 sie muss auf \u201E.apps.googleusercontent.com\u201C enden.";
+        return;
+      }
+      saveDriveClientId(normalized);
+      input.value = normalized;
+      error.textContent = "";
+      if (onSaved) onSaved(normalized);
+    };
+    details.appendChild(save);
+    container.appendChild(details);
+    return details;
+  }
+  async function openExportDialog() {
+    let payload;
+    try {
+      payload = await idbGet("allImagesPayload");
+    } catch (error) {
+      alert("Cache konnte nicht gelesen werden: " + (error?.message || error));
+      return;
+    }
+    if (!payload || !Array.isArray(payload.images) || payload.images.length === 0) {
+      alert("Cache ist leer \u2013 nichts zu exportieren.");
+      return;
+    }
+    preloadGoogleIdentity();
+    const data = { ...payload, storage: collectStorageSnapshot() };
+    const text = JSON.stringify(data, null, 2);
+    const fileName = buildExportFileName(payload.userId || state.userId, /* @__PURE__ */ new Date());
+    const modal = createModal({ title: "Favoriten exportieren" });
+    const intro = document.createElement("p");
+    intro.textContent = `${payload.images.length} Favoriten \xB7 ${fileName}`;
+    intro.style.cssText = "margin:0 0 12px;opacity:.8;font-size:13px;word-break:break-all;";
+    modal.box.appendChild(intro);
+    const { element: status, setStatus } = createStatusLine();
+    let setup = null;
+    const actions = document.createElement("div");
+    actions.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;";
+    const localButton = modalButton("Lokal herunterladen", {
+      color: "#3f8a54",
+      hoverColor: "#336e44",
+      title: "JSON-Datei wie bisher im Browser herunterladen",
+      onClick: () => {
+        downloadJsonFile(text, fileName);
+        setStatus(`Heruntergeladen: ${fileName}`);
+      }
+    });
+    const driveButton = modalButton("In Google Drive speichern", {
+      color: "#2a6fb0",
+      hoverColor: "#23598f",
+      title: "Export in Google Drive ablegen (aktualisiert den Export desselben Tages)",
+      onClick: async () => {
+        if (!loadDriveClientId()) {
+          setup.open = true;
+          setStatus("Bitte zuerst die Google-Client-ID eintragen und speichern (siehe unten).", true);
+          return;
+        }
+        driveButton.disabled = true;
+        localButton.disabled = true;
+        setStatus("Verbinde mit Google \u2026");
+        try {
+          const result = await uploadDriveExport(text, {
+            name: fileName,
+            onProgress: ({ loaded, total }) => setStatus(`Lade hoch: ${formatFileSize(loaded)} / ${formatFileSize(total)}`)
+          });
+          setStatus(`In Google Drive gespeichert: ${result.name} (${formatFileSize(result.size)})`);
+        } catch (error) {
+          setStatus(`Drive-Export fehlgeschlagen: ${error?.message || error}`, true);
+        } finally {
+          driveButton.disabled = false;
+          localButton.disabled = false;
+        }
+      }
+    });
+    actions.appendChild(localButton);
+    actions.appendChild(driveButton);
+    modal.box.appendChild(actions);
+    modal.box.appendChild(status);
+    setup = appendDriveSetup(modal.box, {
+      onSaved: () => setStatus("Client-ID gespeichert \u2013 \u201EIn Google Drive speichern\u201C ist jetzt verf\xFCgbar.")
+    });
+    const footer = document.createElement("div");
+    footer.style.cssText = "margin-top:14px;text-align:right;";
+    footer.appendChild(modalButton("Schlie\xDFen", { color: "#555", hoverColor: "#444", onClick: modal.close }));
+    modal.box.appendChild(footer);
+  }
+  function openImportDialog() {
+    preloadGoogleIdentity();
+    const modal = createModal({ title: "Favoriten importieren" });
+    const intro = document.createElement("p");
+    intro.textContent = "Der Import ersetzt den bestehenden Cache. Lokale Datei und Google Drive verhalten sich identisch.";
+    intro.style.cssText = "margin:0 0 6px;opacity:.8;font-size:13px;";
+    modal.box.appendChild(intro);
+    const scopeHint = document.createElement("p");
+    scopeHint.textContent = "Aus Google Drive erscheinen nur Exporte, die dieses Script selbst angelegt hat (Scope drive.file).";
+    scopeHint.style.cssText = "margin:0 0 12px;opacity:.6;font-size:12px;";
+    modal.box.appendChild(scopeHint);
+    const { element: status, setStatus } = createStatusLine();
+    const driveBox = document.createElement("div");
+    driveBox.style.display = "none";
+    driveBox.style.marginTop = "12px";
+    const actions = document.createElement("div");
+    actions.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;";
+    const localButton = modalButton("Lokale Datei", {
+      color: "#3f8a54",
+      hoverColor: "#336e44",
+      title: "Export-Datei vom Computer ausw\xE4hlen"
+    });
+    localButton.onclick = () => pickLocalImportFile(async (content, name) => {
+      setStatus(`Lese \u201E${name}\u201C \u2026`);
+      let data;
+      try {
+        data = JSON.parse(content);
+      } catch {
+        setStatus(`\u201E${name}\u201C ist keine g\xFCltige JSON-Datei.`, true);
+        return;
+      }
+      try {
+        const imported = await importFavoritesData(data);
+        if (imported === null) setStatus("Import abgebrochen.");
+        else setStatus(`Importiert: ${imported} Favoriten aus \u201E${name}\u201C.`);
+      } catch (error) {
+        setStatus(`Import fehlgeschlagen: ${error?.message || error}`, true);
+      }
+    });
+    const driveButton = modalButton("Aus Google Drive", {
+      color: "#2a6fb0",
+      hoverColor: "#23598f",
+      title: "Exporte aus Google Drive auflisten und importieren",
+      onClick: () => {
+        driveBox.style.display = "block";
+        renderDriveFileList(driveBox, { setStatus });
+      }
+    });
+    actions.appendChild(localButton);
+    actions.appendChild(driveButton);
+    modal.box.appendChild(actions);
+    modal.box.appendChild(status);
+    modal.box.appendChild(driveBox);
+    appendDriveSetup(modal.box, {
+      onSaved: () => setStatus("Client-ID gespeichert \u2013 \u201EAus Google Drive\u201C ist jetzt verf\xFCgbar.")
+    });
+    const footer = document.createElement("div");
+    footer.style.cssText = "margin-top:14px;text-align:right;";
+    footer.appendChild(modalButton("Schlie\xDFen", { color: "#555", hoverColor: "#444", onClick: modal.close }));
+    modal.box.appendChild(footer);
+  }
+  function pickLocalImportFile(onFile) {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "application/json,.json";
+    input.style.display = "none";
+    input.onchange = async () => {
+      try {
+        const file = input.files && input.files[0];
+        if (!file) return;
+        let content;
+        try {
+          content = await file.text();
+        } catch (error) {
+          alert("Datei konnte nicht gelesen werden: " + (error?.message || error));
+          return;
+        }
+        await onFile(content, file.name || "Export");
+      } finally {
+        input.remove();
+      }
+    };
+    document.body.appendChild(input);
+    input.click();
+  }
+  async function renderDriveFileList(container, { setStatus } = {}) {
+    container.textContent = "";
+    if (!loadDriveClientId()) {
+      const note = document.createElement("div");
+      note.textContent = "Google Drive ist noch nicht eingerichtet: Client-ID unten eintragen, speichern und \u201EAus Google Drive\u201C erneut \xF6ffnen.";
+      note.style.cssText = "font-size:13px;color:#ffcf7a;";
+      container.appendChild(note);
+      return;
+    }
+    const loading = document.createElement("div");
+    loading.textContent = "Lade Exporte aus Google Drive \u2026";
+    loading.style.cssText = "font-size:13px;opacity:.8;";
+    container.appendChild(loading);
+    const refresh = () => {
+      const button = modalButton("Aktualisieren", {
+        color: "#555",
+        hoverColor: "#444",
+        onClick: () => renderDriveFileList(container, { setStatus })
+      });
+      button.style.fontSize = "12px";
+      button.style.padding = "3px 8px";
+      return button;
+    };
+    let files;
+    try {
+      files = await listDriveExports();
+    } catch (error) {
+      container.textContent = "";
+      const failure = document.createElement("div");
+      failure.textContent = `Drive-Liste fehlgeschlagen: ${error?.message || error}`;
+      failure.style.cssText = "font-size:13px;color:#ff9a9a;margin-bottom:8px;";
+      container.appendChild(failure);
+      container.appendChild(refresh());
+      return;
+    }
+    container.textContent = "";
+    const toolbar = document.createElement("div");
+    toolbar.style.cssText = "display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;";
+    const caption = document.createElement("span");
+    caption.textContent = files.length ? `${files.length} Export${files.length === 1 ? "" : "e"} in Google Drive` : "Keine Exporte in Google Drive gefunden";
+    caption.style.cssText = "font-size:13px;opacity:.8;";
+    toolbar.appendChild(caption);
+    toolbar.appendChild(refresh());
+    container.appendChild(toolbar);
+    for (const file of files) {
+      const row = document.createElement("div");
+      row.style.cssText = "display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px solid #333;";
+      const info = document.createElement("div");
+      info.style.cssText = "flex:1;min-width:0;";
+      const title = document.createElement("div");
+      title.textContent = file.name;
+      title.style.cssText = "font-size:13px;word-break:break-all;";
+      const meta = document.createElement("div");
+      meta.textContent = [formatDriveDate(file.modifiedTime), formatFileSize(file.size)].filter(Boolean).join(" \xB7 ");
+      meta.style.cssText = "font-size:12px;opacity:.65;";
+      info.appendChild(title);
+      info.appendChild(meta);
+      const importButton = modalButton("Importieren", { color: "#3f8a54", hoverColor: "#336e44" });
+      importButton.style.fontSize = "12px";
+      importButton.style.padding = "3px 8px";
+      importButton.onclick = async () => {
+        const original = importButton.textContent;
+        importButton.disabled = true;
+        importButton.textContent = "Lade \u2026";
+        try {
+          const data = await downloadDriveExport(file.id);
+          const imported = await importFavoritesData(data);
+          if (imported === null) {
+            importButton.textContent = original;
+            if (setStatus) setStatus("Import abgebrochen.");
+          } else {
+            importButton.textContent = "Importiert \u2713";
+            if (setStatus) setStatus(`Importiert: ${imported} Favoriten aus \u201E${file.name}\u201C.`);
+          }
+        } catch (error) {
+          importButton.textContent = original;
+          if (setStatus) setStatus(`Drive-Import fehlgeschlagen: ${error?.message || error}`, true);
+        } finally {
+          importButton.disabled = false;
+        }
+      };
+      row.appendChild(info);
+      row.appendChild(importButton);
+      container.appendChild(row);
+    }
+  }
+  async function importFavoritesData(data) {
+    const images = Array.isArray(data) ? data : data?.images;
+    if (!Array.isArray(images) || images.length === 0 || !images.every((img) => img && img.id)) {
+      throw new Error("Ung\xFCltige Datei: erwartet wird ein Export mit einem nicht-leeren images-Array.");
+    }
+    if (!confirm(`${images.length} Favoriten importieren? Der bestehende Cache wird ersetzt.`)) return null;
+    if (state.scanInProgress) {
+      displayScanStatus("stopping scan \u2026");
+      cancelScan();
+      const deadline = Date.now() + 5e3;
+      while (state.scanInProgress && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      if (state.scanInProgress) {
+        throw new Error("Ein Scan l\xE4uft noch und lie\xDF sich nicht beenden. Bitte \xFCber \u201ECancel\u201C abbrechen und den Import erneut starten.");
+      }
+    }
+    state.scanIncomplete = false;
+    state.failedScanPages = /* @__PURE__ */ new Set();
+    state.partialScanInfo = null;
+    state.lastScanError = null;
+    state.scanProgress = null;
+    if (state.retryButton) state.retryButton.style.display = "none";
+    await clearPartialScan();
+    const normalized = images.filter((img) => img && img.id).map((img) => ({ ...img, id: String(img.id) }));
+    const payload = {
+      version: CACHE_VERSION,
+      userId: (Array.isArray(data) ? null : data?.userId) || state.userId,
+      updatedAt: Date.now(),
+      images: normalized
+    };
+    await idbSet("allImagesPayload", payload);
+    state.indexedDbImagesPromise = null;
+    restoreStorageSnapshot(Array.isArray(data) ? null : data?.storage);
+    state.loadedImages = normalized;
+    state.allImages = normalized;
+    state.allImageIds = new Set(normalized.map((img) => img.id));
+    state.results = normalized.map((img) => ({ ...img }));
+    state.resultIds = new Set(state.results.map((p) => p.id));
+    state.baseResults = [...state.results];
+    state.showOnlyNew = false;
+    state.newSinceLastScan = /* @__PURE__ */ new Set();
+    const removalSet2 = new Set(getRemovalQueue());
+    const stored = parseStoredJson(localStorage.getItem("prevFavCount"), null);
+    state.actualFavCount = Number.isFinite(stored) ? stored : normalized.length;
+    state.needScan = false;
+    state.fullScan = false;
+    localStorage.setItem("prevFavCount", JSON.stringify(state.actualFavCount));
+    if (state.userId) localStorage.setItem("userId", JSON.stringify(state.userId));
+    state.results = state.results.filter((p) => !removalSet2.has(p.id));
+    state.baseResults = state.baseResults.filter((p) => !removalSet2.has(p.id));
+    state.resultIds = new Set(state.results.map((p) => p.id));
+    displayScanStatus(`imported ${normalized.length} favorites`);
+    updateNewButtonState();
+    refreshCacheInfo();
+    applyCurrentFiltersAndRender();
+    return normalized.length;
   }
 
   // src/highlight.js

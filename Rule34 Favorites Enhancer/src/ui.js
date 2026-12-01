@@ -5,6 +5,16 @@ import { state, CACHE_VERSION, parseStoredJson } from './core.js';
 import { idbGet, idbSet, idbDelete, getRemovalQueue, removeFromAdditionalQueue, addToRemovalQueue, removeFromRemovalQueue, collectStorageSnapshot, restoreStorageSnapshot, clearPartialScan } from './storage.js';
 import { addFavorite, removeFavorite } from './api.js';
 import { scan, retryFailedPages, applyAutoScanSetting, cancelScan } from './scan.js';
+import {
+  listDriveExports,
+  downloadDriveExport,
+  uploadDriveExport,
+  loadDriveClientId,
+  saveDriveClientId,
+  normalizeClientId,
+  buildExportFileName,
+  preloadGoogleIdentity,
+} from './drive.js';
 
 export function displayScanStatus(text) {
   const el = document.getElementById('progress');
@@ -281,91 +291,21 @@ export function createHeaderUI() {
 		secondRow.style.left = "100px";
 		secondRow.style.top = "12px"; 
 
-  // Export (3a): Favoriten-Cache als JSON-Datei herunterladen.
+  // Export (3a): Dialog mit „lokal herunterladen“ und optional Google Drive.
   const exportBtn = createActionButton({ label: 'Export', color: '#3f8a54', hoverColor: '#336e44', marginRight: null, marginLeft: '0', display: 'inline-block' });
-  exportBtn.title = 'Favoriten-Cache als JSON exportieren (inkl. localStorage & Cookie user_id)';
+  exportBtn.title = 'Favoriten-Cache als JSON exportieren – lokal herunterladen oder in Google Drive speichern';
   exportBtn.style.fontSize = '14px';
   exportBtn.style.padding  = '2px 6px';
-  exportBtn.onclick = async () => {
-    const payload = await idbGet('allImagesPayload');
-    if (!payload || !payload.images || !payload.images.length) {
-      alert('Cache ist leer – nichts zu exportieren.');
-      return;
-    }
-    payload.storage = collectStorageSnapshot();
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url  = URL.createObjectURL(blob);
-    const a    = document.createElement('a');
-    a.href     = url;
-    a.download = `r34-favorites-${payload.userId || 'export'}-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  exportBtn.onclick = () => {
+    openExportDialog().catch(error => alert('Export fehlgeschlagen: ' + (error?.message || error)));
   };
 
-  // Import (3a): JSON-Datei einlesen → Cache ersetzen → Neu-Scan erzwingen.
+  // Import (3a): Dialog mit lokaler Datei oder Google Drive.
   const importBtn = createActionButton({ label: 'Import', color: '#3f8a54', hoverColor: '#336e44', marginRight: null, marginLeft: '6px', display: 'inline-block' });
-  importBtn.title = 'Favoriten-Cache aus einer Export-Datei importieren (ersetzt den Cache)';
+  importBtn.title = 'Favoriten-Cache importieren – aus einer lokalen Datei oder aus Google Drive (ersetzt den Cache)';
   importBtn.style.fontSize = '14px';
   importBtn.style.padding  = '2px 6px';
-  importBtn.onclick = () => {
-    const input = document.createElement('input');
-    input.type   = 'file';
-    input.accept = 'application/json,.json';
-    input.onchange = async () => {
-      const file = input.files && input.files[0];
-      if (!file) return;
-      try {
-        const data = JSON.parse(await file.text());
-        const images = Array.isArray(data) ? data : data.images;
-        if (!Array.isArray(images) || !images.length || !images.every(img => img && img.id)) {
-          alert('Ungültige Datei: erwartet wird ein Export mit einem nicht-leeren images-Array.');
-          return;
-        }
-        if (!confirm(`${images.length} Favoriten importieren? Der bestehende Cache wird ersetzt.`)) return;
-        const payload = {
-          version:   CACHE_VERSION,
-          userId:    data.userId || state.userId,
-          updatedAt: Date.now(),
-          images
-        };
-        await idbSet('allImagesPayload', payload);
-        state.indexedDbImagesPromise = null; // Cache-Promise invalidieren
-
-        restoreStorageSnapshot(data.storage);
-
-        // Cache direkt in den State laden + rendern – KEIN erneuter Scan nötig.
-        const normalized = images.filter(img => img && img.id);
-        state.loadedImages = normalized;
-        state.allImages    = normalized;
-        state.allImageIds  = new Set(normalized.map(img => String(img.id)));
-        state.results      = normalized.map(img => ({ ...img, id: String(img.id) }));
-        state.resultIds    = new Set(state.results.map(p => p.id));
-        state.baseResults  = [...state.results];
-
-        // Scan-Status zurücksetzen: Die Daten sind vollständig, nichts zu scannen.
-        const removalSet = new Set(getRemovalQueue());
-        const stored = parseStoredJson(localStorage.getItem('prevFavCount'), null);
-        state.actualFavCount = Number.isFinite(stored) ? stored : normalized.length;
-        state.needScan  = false;
-        state.fullScan  = false;
-        localStorage.setItem('prevFavCount', JSON.stringify(state.actualFavCount));
-        if (state.userId) localStorage.setItem('userId', JSON.stringify(state.userId));
-
-        // Entfernte Posts (aus der Queue) nicht anzeigen.
-        state.results     = state.results.filter(p => !removalSet.has(p.id));
-        state.baseResults = state.baseResults.filter(p => !removalSet.has(p.id));
-        state.resultIds   = new Set(state.results.map(p => p.id));
-
-        displayScanStatus(`imported ${normalized.length} favorites`);
-        updateNewButtonState();
-        refreshCacheInfo();
-        applyCurrentFiltersAndRender();
-      } catch (e) {
-        alert('Import fehlgeschlagen: ' + (e?.message || e));
-      }
-    };
-    input.click();
-  };
+  importBtn.onclick = () => { openImportDialog(); };
 
   // Cache-Info (2b): Anzeige von updatedAt + Bildanzahl, dazu Auto-Scan (1b).
   const cacheInfoBtn = createActionButton({ label: 'ⓘ Cache', color: '#666', hoverColor: '#555', marginRight: null, marginLeft: '6px', display: 'inline-block' });
@@ -535,4 +475,510 @@ export function updateNewButtonState() {
   btn.style.display = 'inline-block';
   btn.textContent = state.showOnlyNew ? `New (${count}) ✕` : `New (${count})`;
   btn.style.backgroundColor = state.showOnlyNew ? '#4a3d63' : '#6b5a8a';
+}
+
+// ── Export-/Import-Dialoge (v4.36) ─────────────────────────────────────────
+// Ein Dialog pro Aktion statt confirm()-Ketten. Lokaler Weg und Google Drive
+// laufen beim Import durch dieselbe Routine importFavoritesData().
+
+function createModal({ title }) {
+  const overlay = document.createElement('div');
+  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:16px;';
+
+  const box = document.createElement('div');
+  box.style.cssText = 'background:#1b1b1b;color:#eee;border:1px solid #666;border-radius:6px;padding:16px 18px;width:100%;max-width:560px;max-height:85vh;overflow:auto;font-size:15px;box-sizing:border-box;';
+
+  const heading = document.createElement('h3');
+  heading.textContent = title;
+  heading.style.cssText = 'margin:0 0 12px;font-size:18px;';
+  box.appendChild(heading);
+  overlay.appendChild(box);
+
+  const close = () => { overlay.remove(); };
+  overlay.onclick = (event) => { if (event.target === overlay) close(); };
+
+  document.body.appendChild(overlay);
+  return { overlay, box, close };
+}
+
+function modalButton(label, { color = '#3f8a54', hoverColor = null, title = '', onClick = null } = {}) {
+  const button = document.createElement('button');
+  button.textContent = label;
+  button.style.cssText = `color:#fff;background:${color};border:1px solid #bbb;border-radius:3px;padding:7px 12px;font-size:14px;cursor:pointer;`;
+  if (title) button.title = title;
+  if (hoverColor) {
+    button.onmouseover = () => { button.style.background = hoverColor; };
+    button.onmouseout  = () => { button.style.background = color; };
+  }
+  if (onClick) button.onclick = onClick;
+  return button;
+}
+
+function downloadJsonFile(text, fileName) {
+  const blob = new Blob([text], { type: 'application/json' });
+  const url  = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href     = url;
+  link.download = fileName;
+  link.click();
+  setTimeout(() => {
+    try { URL.revokeObjectURL(url); } catch { /* Blob-URL ist bereits weg */ }
+  }, 5000);
+}
+
+function formatFileSize(bytes) {
+  const value = Number(bytes);
+  if (!Number.isFinite(value) || value < 0) return '?';
+  if (value < 1024) return `${value} B`;
+  const units = ['KB', 'MB', 'GB'];
+  let size = value / 1024;
+  let unit = 0;
+  while (size >= 1024 && unit < units.length - 1) {
+    size /= 1024;
+    unit += 1;
+  }
+  return `${size.toFixed(size >= 100 ? 0 : 1).replace('.', ',')} ${units[unit]}`;
+}
+
+function createStatusLine() {
+  const element = document.createElement('div');
+  element.style.cssText = 'font-size:13px;min-height:18px;margin-top:10px;color:#cfcfcf;';
+  const setStatus = (message, isError = false) => {
+    element.textContent = message;
+    element.style.color = isError ? '#ff9a9a' : '#cfcfcf';
+  };
+  return { element, setStatus };
+}
+
+function formatDriveDate(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString();
+}
+
+// Einrichten-Form: Client-ID, Anleitung und Validierung direkt im Dialog.
+// Zurückgegeben wird das <details>, damit der Aufrufer es bei Bedarf öffnen kann.
+function appendDriveSetup(container, { onSaved } = {}) {
+  const details = document.createElement('details');
+  details.style.cssText = 'margin-top:14px;border-top:1px solid #444;padding-top:10px;';
+
+  const summary = document.createElement('summary');
+  summary.textContent = 'Google Drive einrichten (einmalig)';
+  summary.style.cssText = 'cursor:pointer;font-weight:bold;font-size:14px;';
+  details.appendChild(summary);
+
+  const steps = document.createElement('div');
+  steps.style.cssText = 'font-size:13px;line-height:1.5;opacity:.85;margin:8px 0;';
+  steps.innerHTML = [
+    '<ol style="margin:0;padding-left:18px">',
+    '<li>In der Google Cloud Console ein Projekt auswählen oder anlegen.</li>',
+    '<li>„APIs &amp; Dienste“ → „Bibliothek“ → <b>Google Drive API</b> aktivieren.</li>',
+    '<li>„OAuth consent screen“ einrichten (External) und den Scope <code>…/auth/drive.file</code> eintragen. Eigenes Konto als Testnutzer hinzufügen.</li>',
+    '<li>„Credentials“ → <b>OAuth-Client-ID</b> (Typ „Webanwendung“) anlegen und <code>https://rule34.xxx</code> als autorisierte JavaScript-Quelle eintragen.</li>',
+    '<li>Die angezeigte Client-ID hier einfügen und speichern.</li>',
+    '</ol>',
+  ].join('');
+  details.appendChild(steps);
+
+  const note = document.createElement('div');
+  note.textContent = 'Die Client-ID ist öffentlich. Ein Client-Secret wird nicht gebraucht und darf hier nicht eingetragen werden. Das Script sieht nur Dateien, die es selbst angelegt hat (Scope drive.file).';
+  note.style.cssText = 'font-size:12px;opacity:.7;margin:6px 0 8px;';
+  details.appendChild(note);
+
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.placeholder = '1234567890-abc.apps.googleusercontent.com';
+  input.value = loadDriveClientId();
+  input.style.cssText = 'width:100%;box-sizing:border-box;margin:2px 0 8px;padding:6px;font-size:13px;background:#111;color:#eee;border:1px solid #555;border-radius:3px;';
+  details.appendChild(input);
+
+  const error = document.createElement('div');
+  error.style.cssText = 'font-size:12px;color:#ff9a9a;min-height:16px;margin-bottom:6px;';
+  details.appendChild(error);
+
+  const save = modalButton('Client-ID speichern', { color: '#555', hoverColor: '#444' });
+  save.style.fontSize = '12px';
+  save.style.padding = '3px 8px';
+  save.onclick = () => {
+    const normalized = normalizeClientId(input.value);
+    if (!normalized) {
+      error.textContent = 'Ungültige Client-ID – sie muss auf „.apps.googleusercontent.com“ enden.';
+      return;
+    }
+    saveDriveClientId(normalized);
+    input.value = normalized;
+    error.textContent = '';
+    if (onSaved) onSaved(normalized);
+  };
+  details.appendChild(save);
+
+  container.appendChild(details);
+  return details;
+}
+
+async function openExportDialog() {
+  let payload;
+  try {
+    payload = await idbGet('allImagesPayload');
+  } catch (error) {
+    alert('Cache konnte nicht gelesen werden: ' + (error?.message || error));
+    return;
+  }
+  if (!payload || !Array.isArray(payload.images) || payload.images.length === 0) {
+    alert('Cache ist leer – nichts zu exportieren.');
+    return;
+  }
+
+  // GIS erst laden, wenn jemand Drive tatsächlich benutzt (Client-ID nötig).
+  preloadGoogleIdentity();
+
+  const data = { ...payload, storage: collectStorageSnapshot() };
+  const text = JSON.stringify(data, null, 2);
+  const fileName = buildExportFileName(payload.userId || state.userId, new Date());
+
+  const modal = createModal({ title: 'Favoriten exportieren' });
+
+  const intro = document.createElement('p');
+  intro.textContent = `${payload.images.length} Favoriten · ${fileName}`;
+  intro.style.cssText = 'margin:0 0 12px;opacity:.8;font-size:13px;word-break:break-all;';
+  modal.box.appendChild(intro);
+
+  const { element: status, setStatus } = createStatusLine();
+
+  // Wird unten befüllt; der Drive-Knopf öffnet es, wenn noch keine ID da ist.
+  let setup = null;
+
+  const actions = document.createElement('div');
+  actions.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;';
+
+  const localButton = modalButton('Lokal herunterladen', {
+    color: '#3f8a54',
+    hoverColor: '#336e44',
+    title: 'JSON-Datei wie bisher im Browser herunterladen',
+    onClick: () => {
+      downloadJsonFile(text, fileName);
+      setStatus(`Heruntergeladen: ${fileName}`);
+    },
+  });
+
+  const driveButton = modalButton('In Google Drive speichern', {
+    color: '#2a6fb0',
+    hoverColor: '#23598f',
+    title: 'Export in Google Drive ablegen (aktualisiert den Export desselben Tages)',
+    onClick: async () => {
+      if (!loadDriveClientId()) {
+        setup.open = true;
+        setStatus('Bitte zuerst die Google-Client-ID eintragen und speichern (siehe unten).', true);
+        return;
+      }
+      driveButton.disabled = true;
+      localButton.disabled = true;
+      setStatus('Verbinde mit Google …');
+      try {
+        const result = await uploadDriveExport(text, {
+          name: fileName,
+          onProgress: ({ loaded, total }) => setStatus(`Lade hoch: ${formatFileSize(loaded)} / ${formatFileSize(total)}`),
+        });
+        setStatus(`In Google Drive gespeichert: ${result.name} (${formatFileSize(result.size)})`);
+      } catch (error) {
+        setStatus(`Drive-Export fehlgeschlagen: ${error?.message || error}`, true);
+      } finally {
+        driveButton.disabled = false;
+        localButton.disabled = false;
+      }
+    },
+  });
+
+  actions.appendChild(localButton);
+  actions.appendChild(driveButton);
+  modal.box.appendChild(actions);
+  modal.box.appendChild(status);
+
+  setup = appendDriveSetup(modal.box, {
+    onSaved: () => setStatus('Client-ID gespeichert – „In Google Drive speichern“ ist jetzt verfügbar.'),
+  });
+
+  const footer = document.createElement('div');
+  footer.style.cssText = 'margin-top:14px;text-align:right;';
+  footer.appendChild(modalButton('Schließen', { color: '#555', hoverColor: '#444', onClick: modal.close }));
+  modal.box.appendChild(footer);
+}
+
+function openImportDialog() {
+  preloadGoogleIdentity();
+  const modal = createModal({ title: 'Favoriten importieren' });
+
+  const intro = document.createElement('p');
+  intro.textContent = 'Der Import ersetzt den bestehenden Cache. Lokale Datei und Google Drive verhalten sich identisch.';
+  intro.style.cssText = 'margin:0 0 6px;opacity:.8;font-size:13px;';
+  modal.box.appendChild(intro);
+
+  const scopeHint = document.createElement('p');
+  scopeHint.textContent = 'Aus Google Drive erscheinen nur Exporte, die dieses Script selbst angelegt hat (Scope drive.file).';
+  scopeHint.style.cssText = 'margin:0 0 12px;opacity:.6;font-size:12px;';
+  modal.box.appendChild(scopeHint);
+
+  const { element: status, setStatus } = createStatusLine();
+
+  const driveBox = document.createElement('div');
+  driveBox.style.display = 'none';
+  driveBox.style.marginTop = '12px';
+
+  const actions = document.createElement('div');
+  actions.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;';
+
+  const localButton = modalButton('Lokale Datei', {
+    color: '#3f8a54',
+    hoverColor: '#336e44',
+    title: 'Export-Datei vom Computer auswählen',
+  });
+  localButton.onclick = () => pickLocalImportFile(async (content, name) => {
+    setStatus(`Lese „${name}“ …`);
+    let data;
+    try {
+      data = JSON.parse(content);
+    } catch {
+      setStatus(`„${name}“ ist keine gültige JSON-Datei.`, true);
+      return;
+    }
+    try {
+      const imported = await importFavoritesData(data);
+      if (imported === null) setStatus('Import abgebrochen.');
+      else setStatus(`Importiert: ${imported} Favoriten aus „${name}“.`);
+    } catch (error) {
+      setStatus(`Import fehlgeschlagen: ${error?.message || error}`, true);
+    }
+  });
+
+  const driveButton = modalButton('Aus Google Drive', {
+    color: '#2a6fb0',
+    hoverColor: '#23598f',
+    title: 'Exporte aus Google Drive auflisten und importieren',
+    onClick: () => {
+      driveBox.style.display = 'block';
+      renderDriveFileList(driveBox, { setStatus });
+    },
+  });
+
+  actions.appendChild(localButton);
+  actions.appendChild(driveButton);
+  modal.box.appendChild(actions);
+  modal.box.appendChild(status);
+  modal.box.appendChild(driveBox);
+
+  appendDriveSetup(modal.box, {
+    onSaved: () => setStatus('Client-ID gespeichert – „Aus Google Drive“ ist jetzt verfügbar.'),
+  });
+
+  const footer = document.createElement('div');
+  footer.style.cssText = 'margin-top:14px;text-align:right;';
+  footer.appendChild(modalButton('Schließen', { color: '#555', hoverColor: '#444', onClick: modal.close }));
+  modal.box.appendChild(footer);
+}
+
+// Öffnet den Dateiauswahl-Dialog und reicht Inhalt + Namen an den Aufrufer.
+function pickLocalImportFile(onFile) {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = 'application/json,.json';
+  input.style.display = 'none';
+  input.onchange = async () => {
+    try {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      let content;
+      try {
+        content = await file.text();
+      } catch (error) {
+        alert('Datei konnte nicht gelesen werden: ' + (error?.message || error));
+        return;
+      }
+      await onFile(content, file.name || 'Export');
+    } finally {
+      input.remove();
+    }
+  };
+  document.body.appendChild(input);
+  input.click();
+}
+
+async function renderDriveFileList(container, { setStatus } = {}) {
+  container.textContent = '';
+
+  if (!loadDriveClientId()) {
+    const note = document.createElement('div');
+    note.textContent = 'Google Drive ist noch nicht eingerichtet: Client-ID unten eintragen, speichern und „Aus Google Drive“ erneut öffnen.';
+    note.style.cssText = 'font-size:13px;color:#ffcf7a;';
+    container.appendChild(note);
+    return;
+  }
+
+  const loading = document.createElement('div');
+  loading.textContent = 'Lade Exporte aus Google Drive …';
+  loading.style.cssText = 'font-size:13px;opacity:.8;';
+  container.appendChild(loading);
+
+  const refresh = () => {
+    const button = modalButton('Aktualisieren', {
+      color: '#555',
+      hoverColor: '#444',
+      onClick: () => renderDriveFileList(container, { setStatus }),
+    });
+    button.style.fontSize = '12px';
+    button.style.padding = '3px 8px';
+    return button;
+  };
+
+  let files;
+  try {
+    files = await listDriveExports();
+  } catch (error) {
+    container.textContent = '';
+    const failure = document.createElement('div');
+    failure.textContent = `Drive-Liste fehlgeschlagen: ${error?.message || error}`;
+    failure.style.cssText = 'font-size:13px;color:#ff9a9a;margin-bottom:8px;';
+    container.appendChild(failure);
+    container.appendChild(refresh());
+    return;
+  }
+
+  container.textContent = '';
+
+  const toolbar = document.createElement('div');
+  toolbar.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;';
+  const caption = document.createElement('span');
+  caption.textContent = files.length
+    ? `${files.length} Export${files.length === 1 ? '' : 'e'} in Google Drive`
+    : 'Keine Exporte in Google Drive gefunden';
+  caption.style.cssText = 'font-size:13px;opacity:.8;';
+  toolbar.appendChild(caption);
+  toolbar.appendChild(refresh());
+  container.appendChild(toolbar);
+
+  for (const file of files) {
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px solid #333;';
+
+    const info = document.createElement('div');
+    info.style.cssText = 'flex:1;min-width:0;';
+    const title = document.createElement('div');
+    title.textContent = file.name;
+    title.style.cssText = 'font-size:13px;word-break:break-all;';
+    const meta = document.createElement('div');
+    meta.textContent = [formatDriveDate(file.modifiedTime), formatFileSize(file.size)].filter(Boolean).join(' · ');
+    meta.style.cssText = 'font-size:12px;opacity:.65;';
+    info.appendChild(title);
+    info.appendChild(meta);
+
+    const importButton = modalButton('Importieren', { color: '#3f8a54', hoverColor: '#336e44' });
+    importButton.style.fontSize = '12px';
+    importButton.style.padding = '3px 8px';
+    importButton.onclick = async () => {
+      const original = importButton.textContent;
+      importButton.disabled = true;
+      importButton.textContent = 'Lade …';
+      try {
+        const data = await downloadDriveExport(file.id);
+        const imported = await importFavoritesData(data);
+        if (imported === null) {
+          importButton.textContent = original;
+          if (setStatus) setStatus('Import abgebrochen.');
+        } else {
+          importButton.textContent = 'Importiert ✓';
+          if (setStatus) setStatus(`Importiert: ${imported} Favoriten aus „${file.name}“.`);
+        }
+      } catch (error) {
+        importButton.textContent = original;
+        if (setStatus) setStatus(`Drive-Import fehlgeschlagen: ${error?.message || error}`, true);
+      } finally {
+        importButton.disabled = false;
+      }
+    };
+
+    row.appendChild(info);
+    row.appendChild(importButton);
+    container.appendChild(row);
+  }
+}
+
+// Gemeinsame Import-Routine für beide Wege: Cache ersetzen, Storage-Snapshot
+// restaurieren, State direkt laden und rendern (kein erneuter Scan nötig).
+// Rückgabe: Anzahl importierter Favoriten oder null bei Abbruch.
+async function importFavoritesData(data) {
+  const images = Array.isArray(data) ? data : data?.images;
+  if (!Array.isArray(images) || images.length === 0 || !images.every(img => img && img.id)) {
+    throw new Error('Ungültige Datei: erwartet wird ein Export mit einem nicht-leeren images-Array.');
+  }
+  if (!confirm(`${images.length} Favoriten importieren? Der bestehende Cache wird ersetzt.`)) return null;
+
+  // Ein laufender Scan darf den frisch importierten Cache nicht überschreiben:
+  // abbrechen, auf sein Ende warten und den Scan-Reststatus vollständig verwerfen.
+  if (state.scanInProgress) {
+    displayScanStatus('stopping scan …');
+    cancelScan();
+    const deadline = Date.now() + 5000;
+    while (state.scanInProgress && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    if (state.scanInProgress) {
+      // Lieber abbrechen als einen Cache schreiben, den der alte Scan danach
+      // wieder überschreibt.
+      throw new Error('Ein Scan läuft noch und ließ sich nicht beenden. Bitte über „Cancel“ abbrechen und den Import erneut starten.');
+    }
+  }
+  state.scanIncomplete = false;
+  state.failedScanPages = new Set();
+  state.partialScanInfo = null;
+  state.lastScanError = null;
+  state.scanProgress = null;
+  if (state.retryButton) state.retryButton.style.display = 'none';
+  await clearPartialScan();
+
+  const normalized = images
+    .filter(img => img && img.id)
+    .map(img => ({ ...img, id: String(img.id) }));
+
+  const payload = {
+    version:   CACHE_VERSION,
+    userId:    (Array.isArray(data) ? null : data?.userId) || state.userId,
+    updatedAt: Date.now(),
+    images:    normalized,
+  };
+  await idbSet('allImagesPayload', payload);
+  state.indexedDbImagesPromise = null; // Cache-Promise invalidieren
+
+  restoreStorageSnapshot(Array.isArray(data) ? null : data?.storage);
+
+  // Cache direkt in den State laden + rendern – KEIN erneuter Scan nötig.
+  state.loadedImages = normalized;
+  state.allImages    = normalized;
+  state.allImageIds  = new Set(normalized.map(img => img.id));
+  state.results      = normalized.map(img => ({ ...img }));
+  state.resultIds    = new Set(state.results.map(p => p.id));
+  state.baseResults  = [...state.results];
+
+  // Ein Diff aus dem alten Scan passt nicht mehr zum neuen Cache: ohne Reset
+  // würde die Galerie nach dem Import gegen alte IDs gefiltert (leer).
+  state.showOnlyNew = false;
+  state.newSinceLastScan = new Set();
+
+  // Scan-Status zurücksetzen: Die Daten sind vollständig, nichts zu scannen.
+  const removalSet = new Set(getRemovalQueue());
+  const stored = parseStoredJson(localStorage.getItem('prevFavCount'), null);
+  state.actualFavCount = Number.isFinite(stored) ? stored : normalized.length;
+  state.needScan  = false;
+  state.fullScan  = false;
+  localStorage.setItem('prevFavCount', JSON.stringify(state.actualFavCount));
+  if (state.userId) localStorage.setItem('userId', JSON.stringify(state.userId));
+
+  // Entfernte Posts (aus der Queue) nicht anzeigen.
+  state.results     = state.results.filter(p => !removalSet.has(p.id));
+  state.baseResults = state.baseResults.filter(p => !removalSet.has(p.id));
+  state.resultIds   = new Set(state.results.map(p => p.id));
+
+  displayScanStatus(`imported ${normalized.length} favorites`);
+  updateNewButtonState();
+  refreshCacheInfo();
+  applyCurrentFiltersAndRender();
+  return normalized.length;
 }

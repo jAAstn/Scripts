@@ -3,7 +3,7 @@
 > Userscript für https://rule34.xxx – hebt gespeicherte Favoriten hervor, lädt alle
 > Favoriten eines Nutzers und sortiert sie direkt in der rule34-Galerie (Score/Random).
 
-**Stand: v4.35** – Quelltext in `src/`, Build-Artefakt `Rule34 Favorites Enhancer.js`.
+**Stand: v4.36** – Quelltext in `src/`, Build-Artefakt `Rule34 Favorites Enhancer.js`.
 Änderungen stehen mit Begründung im [CHANGELOG](CHANGELOG.md).
 
 ## ✨ Features
@@ -30,6 +30,9 @@
 - **Diff-Modus** – „New (n)“-Button zeigt nur Favoriten, die beim letzten Scan neu
   hinzukamen (Ein/Aus schaltbar).
 - **Export / Import** – Favoriten-Cache als JSON-Datei sichern und wiederherstellen.
+  Seit v4.36 öffnet jeder Weg einen Dialog: **lokal herunterladen** oder **in Google
+  Drive speichern**, bzw. **lokale Datei** oder **aus Google Drive** importieren
+  (Einrichtung und Grenzen: siehe „Google Drive (optional)“).
   Der Export enthält zusätzlich einen **Storage-Snapshot** (`storage`-Feld): die
   Script-eigenen localStorage-Keys (`prevFavCount`, `userId`, Queues, Einstellungen)
   und den Session-Cookie `user_id`. Der Import restauriert beides – kein manuelles
@@ -79,6 +82,8 @@ npm run test:parser   # pure Helfer (core.js)
 npm run test:core     # ID-Extraktion + Queues (core.js/storage.js)
 npm run test:features # Extraktion + Diff-Modus
 npm run test:api      # Timeout, Retry, Rate-Limiter, Abbruch, Score-Nachtrag
+npm run test:drive    # Drive-Helfer: Client-ID, URLs, Multipart, Chunks, Offsets
+npm run test:drive-network # Drive gegen gemocktes fetch + GIS (Liste, Upload, Retry)
 npm run test:secrets  # Secret-Leak-Schutz für Quell-, Konfig- und Bundle-Dateien
 npm run test:smoke    # Mock-Browser-Test: Bundle vs. Git-Stand, inkl. Scan-Flow,
                       # Count-Fallback (Profil-Request scheitert) und Incremental-Scan
@@ -163,6 +168,70 @@ Entfernen und Wiederherstellen von Favoriten bleibt bei den HTML-Endpunkten.
 Blockiert der Browser den Cross-Origin-Request, bleibt der HTML-Scan voll
 funktionsfähig und die Anreicherung entfällt.
 
+## ☁️ Google Drive (optional)
+
+Export und Import können zusätzlich über Google Drive laufen. Ohne Einrichtung
+bleibt alles wie bisher: lokaler Download bzw. lokale Datei. Ein Server ist
+dafür nicht nötig – das Script nutzt **Google Identity Services** mit einer
+eigenen, öffentlichen OAuth-Client-ID. Ein Client-Secret gibt es nicht; das
+Access-Token liegt nur im Speicher und wird nie gespeichert oder geloggt.
+
+### Einrichtung (einmalig)
+
+1. In der [Google Cloud Console](https://console.cloud.google.com/) ein Projekt
+   auswählen oder anlegen.
+2. **APIs & Dienste → Bibliothek → Google Drive API** aktivieren.
+3. **OAuth consent screen** einrichten (Typ „External“), den Scope
+   `…/auth/drive.file` eintragen und das eigene Konto als Testnutzer hinzufügen.
+4. **APIs & Dienste → Credentials → OAuth-Client-ID** (Typ „Webanwendung“)
+   anlegen und `https://rule34.xxx` als **autorisierte JavaScript-Quelle**
+   eintragen. Eine Redirect-URI wird nicht gebraucht.
+5. Die Client-ID im Export- oder Import-Dialog unter „Google Drive einrichten
+   (einmalig)“ einfügen und speichern.
+
+Die Client-ID ist öffentlich und liegt unter `localStorage: driveClientId`. Ein
+Client-Secret wird nicht verwendet und darf nirgends eingetragen werden.
+
+### Was der Scope bedeutet
+
+`drive.file` erlaubt **nur Dateien, die dieses Script selbst angelegt hat**
+(nicht-sensitiver Scope, keine Google-Verification nötig). Der Import listet
+deshalb ausschließlich selbst angelegte Exporte mit dem Namensmuster
+`r34-favorites-*.json` – beliebige andere JSON-Dateien im Drive erscheinen
+nicht. Wer eine fremde Datei importieren will, lädt sie lokal
+herunter und nimmt den lokalen Weg.
+
+### Upload-Strategie
+
+Drive erlaubt einfache Uploads nur bis 5 MB; ein aktiver Cache liegt eher bei
+20–25 MB. Deshalb:
+
+| Größe | Weg |
+|---|---|
+| ≤ 4,5 MB, keine Datei mit diesem Namen | `uploadType=multipart` (Metadaten + JSON in einem Body) |
+| ≤ 4,5 MB, Datei existiert | `uploadType=media`-PATCH (Inhalt ersetzen, kein Duplikat) |
+| > 4,5 MB | resumable Upload in 4-MB-Chunks (Vielfaches von 256 KB) |
+
+Der Resumable-Upload liest bei jedem `308` den `Range`-Header (Server-Offset),
+fragt nach Netzwerkfehlern den bestätigten Stand per `Content-Range: bytes */N`
+ab und **wirft**, wenn Drive den Abschluss nicht bestätigt – die UI meldet dann
+einen Fehler statt „gespeichert“. Die Liste der Exporte nutzt `pageSize=1000`
+und bis zu fünf `nextPageToken`-Seiten, mit Dedupe gegen doppelte IDs/Tokens.
+
+### Bekannte Grenzen
+
+- **COOP/CSP:** GIS braucht für den Popup-Kanal `same-origin-allow-popups`.
+  Sendet rule34 `Cross-Origin-Opener-Policy: same-origin`, kann der Login
+  scheitern. Das Script erkennt das (90-s-Watchdog, deutsche Meldung), kann es
+  aber nicht reparieren.
+- **CORS-Header:** Der `Location`-Header der Resumable-Session und der
+  `Range`-Header der Chunks müssen von Google für `rule34.xxx` freigegeben sein.
+  Fehlt `Location`, bricht der Export mit einem klaren Hinweis ab; fehlt
+  `Range`, nutzt der Client den erwarteten Offset.
+- **Kein echter Login getestet:** Die Tests decken den Netzwerkpfad gegen Mocks
+  ab; ein echter Google-Login/Drive-Upload war in der Entwicklungsumgebung
+  nicht möglich.
+
 ## 🧩 Module
 
 | Modul | Inhalt |
@@ -171,6 +240,7 @@ funktionsfähig und die Anreicherung entfällt.
 | `storage.js` | IndexedDB-Cache + Removal/Additional-Queues (localStorage) |
 | `api.js` | Zentraler Netzwerk-Client: HTML-/JSON-Requests, Timeout, Retry, Rate-Limit, optionales Score-Nachtragen |
 | `config.js` | Build-Time-Konfiguration und Credential-Funktionen |
+| `drive.js` | Optionale Google-Drive-Anbindung: GIS-Token, Liste/Download, Multipart-/Resumable-Upload |
 | `scan.js` | Extraktion, Scan-Orchestrierung, `init()`, Entry-Points (**Build-Einstieg**) |
 | `ui.js` | Header-UI (Score/Random/Search/Cancel/Retry/Undo), Status, Chunked-Gallery-Renderer |
 | `highlight.js` | exploreModule: Favoriten-Rahmen, `addFav`-Hook, MutationObserver |
@@ -187,6 +257,7 @@ funktionsfähig und die Anreicherung entfällt.
 | `additionalQueue` | localStorage | frisch favorisierte Posts (Cross-Tab-Sync) |
 | `fromBack`, `prevFavCount`, `userId` | localStorage | Scan-Status pro Nutzer |
 | `borderFavs` | localStorage | roter Rahmen an/aus |
+| `driveClientId` | localStorage | öffentliche Google-OAuth-Client-ID (optional, kein Secret) |
 
 Der Cache-Payload je Post ist bewusst klein: `id`, `link`, `src`, `score` und
 optional `page` (für den fortgesetzten Scan; alte Caches ohne das Feld bleiben
