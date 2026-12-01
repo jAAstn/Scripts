@@ -2,7 +2,7 @@
 // @name         SimpCity Media Assistant & Downloader
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      19.3.2
+// @version      19.2.84.2
 // @description  Enhances SimpCity threads with media preloading, a fullscreen gallery, zoom, video controls, and batch downloads
 // @match        https://simpcity.cr/*
 // @exclude      https://turbo.cr/*
@@ -23,7 +23,7 @@
 // @tag          Eigene Scripts
 // @icon         https://i.imgur.com/dwQoMTK.png
 // ==/UserScript==
-
+// @version      19.3.2
 (()=>{
 
 	'use strict';

@@ -7,7 +7,7 @@ Konvention: neueste Version oben. Je Version die Abschnitte **Entfernt**, **Hinz
 
 ---
 
-## 19.3.2 – Aufräum-Runde (2026-11-20)
+## 19.2.84.2 – Aufräum-Runde (2026-11-20)
 
 Vier Entfernungs-Runden in einem Release: nicht genutzte Panels, Buttons, Layouts und die dazugehörige Logik sind raus.
 
