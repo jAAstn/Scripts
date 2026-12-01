@@ -2,10 +2,9 @@
 // @name         findr - QOL++
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      2
-// @description  Entfernt Advertisement-, Sponsored-Content- und leere Spacer-Divs auf findr.to und ergänzt an jeder Album- und Datei-Karte einen Button, der direkt zur Original-Quelle führt
+// @version      3
+// @description  Entfernt Advertisement-, Sponsored-Content- und leere Spacer-Divs auf findr.to, ergänzt an jeder Album- und Datei-Karte einen Button, der direkt zur Original-Quelle führt, und hängt bei Suchen immer den Provider-Filter exclude_provider an
 // @match        https://findr.to/*
-// @run-at       document-start
 // @grant        none
 // @tag          Eigene Scripts
 // @icon         https://findr.to/favicon-32x32.png
@@ -13,6 +12,64 @@
 
 (function () {
 	'use strict';
+
+	/* ================================================================== */
+	/*  Suche: Provider-Filter immer anhängen                             */
+	/* ================================================================== */
+
+	const SEARCH_PATH = '/search';
+	const EXCLUDE_PARAM = 'exclude_provider=turbo%2Cgoonbox%2Cmega';
+
+	// Gibt die korrigierte URL zurück, falls eine Umleitung nötig ist, sonst null
+	function getSearchRedirectTarget(href) {
+		let url;
+		try {
+			url = new URL(href, location.href);
+		} catch {
+			return null;
+		}
+
+		if (url.host !== location.host) return null;
+		if (url.pathname !== SEARCH_PATH) return null;
+		if (!url.searchParams.has('q')) return null;
+
+		// Vorhandenen exclude_provider entfernen, damit unser Wert immer ganz hinten steht
+		const params = url.search
+		.slice(1)
+		.split('&')
+		.filter(part => part && !/^exclude_provider=/.test(part));
+
+		params.push(EXCLUDE_PARAM);
+		url.search = params.join('&');
+
+		return url.href === new URL(href, location.href).href ? null : url.href;
+	}
+
+	function enforceSearchFilter() {
+		const target = getSearchRedirectTarget(location.href);
+		if (target) location.replace(target);
+	}
+
+	// Für SPA-Navigation: Suchen, die die Seite per pushState/replaceState startet
+	for (const method of ['pushState', 'replaceState']) {
+		const original = history[method];
+		history[method] = function (state, title, url) {
+			if (url) {
+				const target = getSearchRedirectTarget(new URL(url, location.href).href);
+				if (target) {
+					location.replace(target);
+					return;
+				}
+			}
+			return original.apply(this, arguments);
+		};
+	}
+
+	// Beim Zurück/Vor-Navigieren ebenfalls prüfen
+	window.addEventListener('popstate', enforceSearchFilter);
+
+	// Sofort beim Laden prüfen (document-start)
+	enforceSearchFilter();
 
 	/* ================================================================== */
 	/*  Quell-Button: Konfiguration                                       */
@@ -189,7 +246,7 @@
 			activeFetches++;
 
 			fetchSourceFromAlbumPage(job.albumId)
-			.then(
+				.then(
 				url => {
 					sourceCache.set(job.albumId, url);
 					job.resolve(url);
@@ -199,7 +256,7 @@
 					job.resolve(null);
 				}
 			)
-			.finally(() => {
+				.finally(() => {
 				activeFetches--;
 				pumpQueue();
 			});
@@ -241,9 +298,9 @@
 
 	function unescapeJsonString(value) {
 		return value
-		.replace(/\\u002F/gi, '/')
-		.replace(/\\\//g, '/')
-		.replace(/\\"/g, '"');
+			.replace(/\\u002F/gi, '/')
+			.replace(/\\\//g, '/')
+			.replace(/\\"/g, '"');
 	}
 
 	/* ================================================================== */
@@ -305,13 +362,13 @@
 	function cleanUp() {
 		// 1. Advertisement-Sections komplett entfernen
 		document
-		.querySelectorAll('section[aria-label="Advertisement"]')
-		.forEach(el => el.remove());
+			.querySelectorAll('section[aria-label="Advertisement"]')
+			.forEach(el => el.remove());
 
 		// 2. Sponsored-content-Sections prüfen
 		document
-		.querySelectorAll('section[aria-label="Sponsored content"]')
-		.forEach(section => {
+			.querySelectorAll('section[aria-label="Sponsored content"]')
+			.forEach(section => {
 			const wrapper = section.closest('div.col-span-full.my-1');
 			if (wrapper) {
 				wrapper.remove();
@@ -322,8 +379,8 @@
 
 		// 3. Leere Spacer-Divs entfernen
 		document
-		.querySelectorAll('div.col-span-full.my-2.py-2')
-		.forEach(div => {
+			.querySelectorAll('div.col-span-full.my-2.py-2')
+			.forEach(div => {
 			if (isTrulyEmpty(div)) {
 				div.remove();
 			}
