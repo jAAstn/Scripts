@@ -2,7 +2,7 @@
 // @name         R34 FastView++
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      5.0
+// @version      5.0.1
 // @icon         https://i.imgur.com/m2kIFiy.png
 // @description  FastView mit direkter API-Nutzung für Source-Bilder (Instant-Overlay, Pfeiltasten-/Mausrad-Navigation, Preloading, progressives Bild-Rendering, wimg-First-Bildhost)
 // @match        https://rule34.xxx/index.php?*
@@ -18,6 +18,13 @@
 
 (async function() {
 	'use strict';
+
+	// ====================== v5.0.1 – Änderungen gegenüber 5.0 ======================
+	// Pfeilnavigation überspringt Posts, die Tag Hider++ (display:none am Thumb oder
+	// Favoriten-Wrapper), die Site-Blacklist oder das WebM-CSS ausblenden. Der
+	// aktuell offene Post bleibt auch ausgeblendet Anker und ist damit weiter
+	// navigierbar.
+	// =============================================================================
 
 	// ====================== v5.0 – Änderungen gegenüber 4.9.5 ======================
 	// 1. Thumb-Selektor: span.thumb statt nacktem img; resolvePageUrl findet den
@@ -472,6 +479,43 @@
 			: null;
 	};
 
+	// v5.0.1: Tag Hider++ setzt display:none am Thumb bzw. Favoriten-Wrapper,
+	// die Site-Blacklist und das WebM-CSS blenden per CSS aus. checkVisibility
+	// deckt beides ab; offsetParent ist der Fallback für ältere Browser.
+	const isThumbHidden = (thumb) => {
+		if (!thumb || !thumb.isConnected) return true;
+		if (thumb.closest('[data-r34th-hider-hidden="1"], [hidden]')) return true;
+		if (thumb.closest('[style*="display: none"], [style*="display:none"], [style*="visibility: hidden"], [style*="visibility:hidden"]')) {
+			return true;
+		}
+
+		// Site-Blacklist: rule34 versteckt den Anker a#p<id> INNERHALB des
+		// Thumbs per jQuery-.hide(); das <img> bleibt im DOM. Deshalb die
+		// Medien-Nachfahren bis zum Thumb prüfen (wie features.js#isHiddenMedia).
+		const media = thumb.matches('img, video')
+			? [thumb]
+			: Array.from(thumb.querySelectorAll('img, video'));
+		for (const node of media) {
+			if (node.tagName === 'IMG' && node.matches('img.blacklist-img, img[src*="blacklisted.png"]')) return true;
+			for (let el = node; el && el !== thumb.parentElement; el = el.parentElement) {
+				if (el.hasAttribute && el.hasAttribute('hidden')) return true;
+				if (el.dataset && el.dataset.r34thHiderHidden === '1') return true;
+				const style = (el.getAttribute && el.getAttribute('style')) || '';
+				if (/display\s*:\s*none/i.test(style) || /visibility\s*:\s*hidden/i.test(style)) return true;
+				if (el === thumb) break;
+			}
+		}
+
+		if (typeof thumb.checkVisibility === 'function') {
+			try {
+				return !thumb.checkVisibility({ checkVisibilityCSS: true });
+			} catch (err) {
+				// Ältere Implementierungen kennen die Option nicht.
+			}
+		}
+		return thumb.offsetParent === null;
+	};
+
 	const initFastImageView = (postList, content) => {
 		const fastViewEl = document.createElement("div");
 		fastViewEl.className = "image-view";
@@ -544,9 +588,12 @@
 		};
 
 		// ---------- Galerie-Reihenfolge (Navigation & Nachbar-Prefetch) ----------
+		// v5.0.1: Versteckte Posts bleiben als Anker in der Liste, werden bei der
+		// Navigation aber übersprungen. So bleibt der offene Post navigierbar,
+		// auch wenn Tag Hider++ ihn nachträglich ausblendet.
 		const getNavItems = () => {
 			const items = [];
-			const seen = new Set();
+			const byKey = new Map();
 
 			document.querySelectorAll(selectors.thumb).forEach((el) => {
 				const url = resolvePageUrl(el);
@@ -560,10 +607,23 @@
 				}
 
 				const key = postId || url;
-				if (seen.has(key)) return;
-				seen.add(key);
+				const item = { el, url, postId, hidden: isThumbHidden(el) };
+				const existing = byKey.get(key);
 
-				items.push({ el, url, postId });
+				if (!existing) {
+					byKey.set(key, item);
+					items.push(item);
+					return;
+				}
+
+				// Ein sichtbares Duplikat gewinnt gegen ein früheres verstecktes
+				// und wird an seiner eigenen DOM-Position einsortiert.
+				if (existing.hidden && !item.hidden) {
+					const existingIndex = items.indexOf(existing);
+					if (existingIndex !== -1) items.splice(existingIndex, 1);
+					byKey.set(key, item);
+					items.push(item);
+				}
 			});
 
 			return items;
@@ -581,6 +641,14 @@
 			if (currentThumb) {
 				const byEl = items.findIndex((item) => item.el === currentThumb || item.el.contains(currentThumb));
 				if (byEl !== -1) return byEl;
+			}
+			return -1;
+		};
+
+		// Nächster sichtbarer Post in Richtung; -1 am Anfang/Ende.
+		const findNextVisibleIndex = (items, startIndex, direction) => {
+			for (let i = startIndex + direction; i >= 0 && i < items.length; i += direction) {
+				if (!items[i].hidden) return i;
 			}
 			return -1;
 		};
@@ -682,10 +750,11 @@
 			const index = items.findIndex((item) => item.url === pageUrl);
 			if (index === -1) return;
 
-			for (let offset = 1; offset <= prefetchConfig.neighbors; offset++) {
-				const next = items[index + offset];
-				if (!next) break;
-				prefetchMedia(next.url);
+			let cursor = index;
+			for (let prefetched = 0; prefetched < prefetchConfig.neighbors; prefetched++) {
+				cursor = findNextVisibleIndex(items, cursor, 1);
+				if (cursor === -1) break;
+				prefetchMedia(items[cursor].url);
 			}
 		};
 
@@ -759,10 +828,13 @@
 			const index = findNavIndex(items);
 			if (index === -1) return;
 
-			const target = items[index + direction];
-			if (!target) return; // am Anfang/Ende nicht umbrechen
-
-			openMedia(target.url, target.el);
+			// Der offene Post bleibt Bezugspunkt, auch wenn Tag Hider++ ihn
+			// nachträglich ausblendet: von dort zum nächsten sichtbaren Post.
+			// Das gilt für ausgeblendete Thumbs; wird der Thumb aus dem DOM
+			// entfernt, gibt es keine Position mehr.
+			const targetIndex = findNextVisibleIndex(items, index, direction);
+			if (targetIndex === -1) return; // am Anfang/Ende nicht umbrechen
+			openMedia(items[targetIndex].url, items[targetIndex].el);
 		};
 
 		const requestNavigation = (direction) => {
