@@ -2,9 +2,10 @@
 // @name         findr - QOL++
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      3
-// @description  Entfernt Advertisement-, Sponsored-Content- und leere Spacer-Divs auf findr.to, ergänzt an jeder Album- und Datei-Karte einen Button, der direkt zur Original-Quelle führt, und hängt bei Suchen immer den Provider-Filter exclude_provider an
+// @version      4
+// @description  Entfernt Advertisement-, Sponsored-Content- und leere Spacer-Divs auf findr.to, ergänzt an jeder Album- und Datei-Karte einen Button, der direkt zur Original-Quelle führt, und hängt bei Suchen immer den Provider-Filter exclude_provider an (auch an die Suchanfragen der Seite)
 // @match        https://findr.to/*
+// @run-at       document-start
 // @grant        none
 // @tag          Eigene Scripts
 // @icon         https://findr.to/favicon-32x32.png
@@ -18,9 +19,21 @@
 	/* ================================================================== */
 
 	const SEARCH_PATH = '/search';
-	const EXCLUDE_PARAM = 'exclude_provider=turbo%2Cgoonbox%2Cmega';
+	const EXCLUDE_VALUE = 'turbo%2Cgoonbox%2Cmega';
 
-	// Gibt die korrigierte URL zurück, falls eine Umleitung nötig ist, sonst null
+	// Hängt exclude_provider immer ganz hinten an und entfernt eine vorhandene Angabe
+	function withExcludeParam(url) {
+		const params = url.search
+		.slice(1)
+		.split('&')
+		.filter(part => part && !/^exclude_provider=/.test(part));
+
+		params.push('exclude_provider=' + EXCLUDE_VALUE);
+		url.search = params.join('&');
+		return url;
+	}
+
+	// Für die Adresszeile: nur auf der Suchseite
 	function getSearchRedirectTarget(href) {
 		let url;
 		try {
@@ -33,43 +46,125 @@
 		if (url.pathname !== SEARCH_PATH) return null;
 		if (!url.searchParams.has('q')) return null;
 
-		// Vorhandenen exclude_provider entfernen, damit unser Wert immer ganz hinten steht
-		const params = url.search
-		.slice(1)
-		.split('&')
-		.filter(part => part && !/^exclude_provider=/.test(part));
-
-		params.push(EXCLUDE_PARAM);
-		url.search = params.join('&');
-
-		return url.href === new URL(href, location.href).href ? null : url.href;
+		const before = url.href;
+		const after = withExcludeParam(url).href;
+		return after === before ? null : after;
 	}
 
-	function enforceSearchFilter() {
+	// Für Netzwerkanfragen der Seite: jede Same-Origin-Anfrage mit "q" bekommt den Filter
+	function rewriteRequestUrl(raw) {
+		try {
+			const url = new URL(raw, location.href);
+			if (url.host !== location.host) return raw;
+			if (!url.searchParams.has('q')) return raw;
+
+			const before = url.href;
+			const after = withExcludeParam(url).href;
+			return after === before ? raw : after;
+		} catch {
+			return raw;
+		}
+	}
+
+	// URL für pushState/replaceState umschreiben, falls nötig
+	function applySearchFilter(url) {
+		if (!url) return url;
+		try {
+			return getSearchRedirectTarget(new URL(url, location.href).href) || url;
+		} catch {
+			return url;
+		}
+	}
+
+	/* ------------------------------------------------------------------ */
+	/*  fetch und XMLHttpRequest: Suchanfragen der Seite filtern          */
+	/* ------------------------------------------------------------------ */
+
+	const nativeFetch = window.fetch;
+	window.fetch = function (input, init) {
+		try {
+			if (input instanceof Request) {
+				const rewritten = rewriteRequestUrl(input.url);
+				if (rewritten !== input.url) input = new Request(rewritten, input);
+			} else {
+				const raw = String(input);
+				const rewritten = rewriteRequestUrl(raw);
+				if (rewritten !== raw) input = rewritten;
+			}
+		} catch {
+			/* bei Fehlern die Anfrage unverändert durchlassen */
+		}
+		return nativeFetch.call(this, input, init);
+	};
+
+	const nativeXhrOpen = XMLHttpRequest.prototype.open;
+	XMLHttpRequest.prototype.open = function (method, url, ...rest) {
+		try {
+			url = rewriteRequestUrl(String(url));
+		} catch {
+			/* unverändert lassen */
+		}
+		return nativeXhrOpen.call(this, method, url, ...rest);
+	};
+
+	/* ------------------------------------------------------------------ */
+	/*  History: Adresszeile stimmt, ohne Neuladen                        */
+	/* ------------------------------------------------------------------ */
+
+	const nativeReplaceState = history.replaceState;
+
+	// Die Methoden so absichern, dass unser Filter immer die äußerste Schicht ist,
+	// auch wenn die Seite (z. B. ihr Router) pushState/replaceState später selbst
+	// überschreibt.
+	function guardHistoryMethod(name) {
+		const native = history[name];
+		let current = native;
+		let inside = false;
+
+		function wrapper(state, title, url) {
+			// Rekursion verhindern: wenn die Seite unseren Wrapper aufruft, direkt nativ weitergeben
+			if (inside) return native.call(this, state, title, url);
+
+			inside = true;
+			try {
+				return current.call(this, state, title, applySearchFilter(url));
+			} finally {
+				inside = false;
+			}
+		}
+
+		Object.defineProperty(history, name, {
+			configurable: true,
+			enumerable: true,
+			get() {
+				return wrapper;
+			},
+			set(fn) {
+				if (typeof fn === 'function') current = fn;
+			}
+		});
+	}
+
+	guardHistoryMethod('pushState');
+	guardHistoryMethod('replaceState');
+
+	// Erster Seitenaufruf: vollständiges Laden mit korrigierter URL, damit die
+	// serverseitig gerenderte Ergebnisliste den Filter bereits enthält
+	function enforceSearchFilterOnLoad() {
 		const target = getSearchRedirectTarget(location.href);
 		if (target) location.replace(target);
 	}
 
-	// Für SPA-Navigation: Suchen, die die Seite per pushState/replaceState startet
-	for (const method of ['pushState', 'replaceState']) {
-		const original = history[method];
-		history[method] = function (state, title, url) {
-			if (url) {
-				const target = getSearchRedirectTarget(new URL(url, location.href).href);
-				if (target) {
-					location.replace(target);
-					return;
-				}
-			}
-			return original.apply(this, arguments);
-		};
+	// Zurück/Vor: URL still korrigieren, ohne Neuladen
+	function enforceSearchFilterSilently() {
+		const target = getSearchRedirectTarget(location.href);
+		if (target) nativeReplaceState.call(history, history.state, '', target);
 	}
 
-	// Beim Zurück/Vor-Navigieren ebenfalls prüfen
-	window.addEventListener('popstate', enforceSearchFilter);
+	window.addEventListener('popstate', enforceSearchFilterSilently);
 
 	// Sofort beim Laden prüfen (document-start)
-	enforceSearchFilter();
+	enforceSearchFilterOnLoad();
 
 	/* ================================================================== */
 	/*  Quell-Button: Konfiguration                                       */
@@ -264,7 +359,7 @@
 	}
 
 	async function fetchSourceFromAlbumPage(albumId) {
-		const response = await fetch('/albums/' + encodeURIComponent(albumId), {
+		const response = await nativeFetch.call(window, '/albums/' + encodeURIComponent(albumId), {
 			credentials: 'same-origin'
 		});
 		if (!response.ok) return null;
