@@ -19,7 +19,7 @@
 
 	// DEBUG = true: zeigt im Favoriten-Panel zusätzlich "Check all" – prüft alle
 	// gespeicherten Alben nacheinander auf ihre aktuelle Dateianzahl.
-	const DEBUG = false;
+	const DEBUG = true;
 	const PREFIX = "[BunkrFavorites]";
 	const STORE_KEYS = { favorites: "bgv:favorites:v1" };
 
@@ -171,8 +171,8 @@
 			const url = this.normalizeAlbumUrl(raw.url);
 			const cover = this.safeHttpsUrl(raw.cover || "");
 			const files = (raw.fileCount === null || raw.fileCount === undefined || raw.fileCount === "")
-				? NaN
-				: Number(raw.fileCount);
+			? NaN
+			: Number(raw.fileCount);
 			return {
 				key:     this.albumKey(url),
 				title:   String(raw.title || "Untitled album").slice(0, 300),
@@ -195,8 +195,8 @@
 	// Liefert den ersten passenden Header-Target (bunkr/balbums haben unterschiedliche Markup).
 	function findHeaderTarget() {
 		const list = Utils.isBalbums()
-			? CONFIG.selectors.balbums.headerCandidates
-			: CONFIG.selectors.bunkr.headerCandidates;
+		? CONFIG.selectors.balbums.headerCandidates
+		: CONFIG.selectors.bunkr.headerCandidates;
 		for (const sel of list) {
 			const el = document.querySelector(sel);
 			if (el) return el;
@@ -1163,7 +1163,7 @@
           background-color: var(--border, rgba(255,255,255,.12));
         }
         .bgv-fav-title { font: 700 14px/1.25 system-ui, sans-serif; margin-bottom: 4px; color: var(--text, #fff); }
-        .bgv-fav-item a { color: var(--accent, #a78bfa); overflow-wrap: anywhere; font: 500 12px system-ui, sans-serif; padding: 55px 1240px 18px 0px }
+        .bgv-fav-item a { color: var(--accent, #a78bfa); overflow-wrap: anywhere; font: 500 12px system-ui, sans-serif; padding: 55px 1240px 18px 0px; }
         .bgv-meta {
           display: flex; gap: 10px; flex-wrap: wrap;
           color: var(--muted, rgba(255,255,255,.72));

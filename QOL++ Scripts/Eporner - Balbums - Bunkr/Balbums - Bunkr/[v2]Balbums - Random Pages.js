@@ -1,5 +1,5 @@
 // ==UserScript==
-// @name         balbums - Random Pages
+// @name         Balbums - Random Pages
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
 // @version      2
@@ -53,8 +53,8 @@
 			// textContent statt innerText (kein Reflow), EN + DE
 			const txt = document.body.textContent || '';
 			const m = txt.match(/page\s+\d+\s+of\s+(\d+)/i)          // v2.0: "Page 1 of 20499"
-				|| txt.match(/page\s+\d+\s*\/\s*(\d+)/i)   // v2.1: "PAGE 1 / 20454"
-				|| txt.match(/seite\s+\d+\s+von\s+(\d+)/i);
+			|| txt.match(/page\s+\d+\s*\/\s*(\d+)/i)   // v2.1: "PAGE 1 / 20454"
+			|| txt.match(/seite\s+\d+\s+von\s+(\d+)/i);
 			if (m) { totalPages = parseInt(m[1], 10); return totalPages; }
 		}
 		let max = 0;
@@ -289,11 +289,11 @@
 
 	// Wichtig: kein isRandom()-Check mehr hier – loadMorePage() entscheidet selbst über den Modus
 	const io = typeof IntersectionObserver !== 'undefined'
-		? new IntersectionObserver(entries => {
-			if (!AUTOLOAD) return;
-			if (entries.some(en => en.isIntersecting)) loadMorePage();
-		}, { rootMargin: '900px 0px' })
-		: null;
+	? new IntersectionObserver(entries => {
+		if (!AUTOLOAD) return;
+		if (entries.some(en => en.isIntersecting)) loadMorePage();
+	}, { rootMargin: '900px 0px' })
+	: null;
 
 	if (!io) {
 		let lastScroll = 0;

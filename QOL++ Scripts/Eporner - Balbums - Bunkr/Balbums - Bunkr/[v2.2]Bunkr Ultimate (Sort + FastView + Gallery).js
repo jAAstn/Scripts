@@ -14,19 +14,8 @@
 // @grant        GM_registerMenuCommand
 // @grant        unsafeWindow
 // @connect      bunkr.cr
-// @connect      bunkr.si
-// @connect      bunkr.la
-// @connect      bunkr.audio
-// @connect      cdn.bunkr.si
-// @connect      media-files.bunkr.la
-// @connect      balbums.st
-// @connect      dl.bunkr.cr
-// @connect      s.bunkr.ru
-// @connect      glb-apisign.cdn.cr
-// @connect      cdn.cr
-// @connect      *.cdn.cr
-// @connect      scdn.st
-// @connect      *.scdn.st
+// @connect      self
+// @connect      *
 // @run-at       document-end
 // @tag          Eigene Scripts
 // @noframes
@@ -535,9 +524,9 @@
 			// FIX 1.2.1: Das erste <img> im Item ist das Typ-Badge (/images/image.svg),
 			// nicht das Thumbnail. Vorher landete das Icon in thumbUrl/Preview.
 			const imgEl = item.querySelector('img.grid-images_box-img')
-				|| item.querySelector('.grid-images_box-txt img')
-				|| [...item.querySelectorAll('img')].find(i => !/\/images\//.test(i.getAttribute('src') || ''))
-				|| null;
+			|| item.querySelector('.grid-images_box-txt img')
+			|| [...item.querySelectorAll('img')].find(i => !/\/images\//.test(i.getAttribute('src') || ''))
+			|| null;
 
 			// PATCH perf: native lazy + async decode + low fetchpriority for
 			// off-screen gallery thumbnails. Cuts initial image bytes on big
@@ -712,7 +701,7 @@
 		const end = findArrayEnd(html, start);
 		if (end < 0) return null;
 		const json = html.slice(start, end + 1)
-			.replace(/([{,]\s*)([A-Za-z_$][\w$]*)\s*:/g, '$1"$2":');
+		.replace(/([{,]\s*)([A-Za-z_$][\w$]*)\s*:/g, '$1"$2":');
 		try {
 			const arr = JSON.parse(json);
 			return Array.isArray(arr) ? arr : null;
@@ -722,8 +711,8 @@
 	}
 
 	const escapeHtml = (value) => String(value ?? '')
-		.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-		.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+	.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+	.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
 	// Karte im selben Aufbau wie Bunkrs Grid: Typ-Badge, Thumbnail, Name, Größe,
 	// Datum und der /f/-Link. An diesen Klassen hängen Sortierung, FastView,
@@ -1321,9 +1310,9 @@
 				signal.addEventListener('abort', onAbort, { once: true });
 			}
 			fetch(url, { signal: ctrl.signal, credentials: 'include' })
-			.then(r => (r.ok ? r.text() : Promise.reject(new Error('HTTP ' + r.status))))
-			.then(t => { clearTimeout(timer); resolve(t); },
-				  e => { clearTimeout(timer); reject(e); });
+				.then(r => (r.ok ? r.text() : Promise.reject(new Error('HTTP ' + r.status))))
+				.then(t => { clearTimeout(timer); resolve(t); },
+					  e => { clearTimeout(timer); reject(e); });
 		});
 	}
 
@@ -1598,8 +1587,8 @@
 			setHdState(isPreview ? 'fail' : 'hd', isPreview ? '⚠ nur Vorschau verfügbar' : '✔ Original');
 			setRetryVisible(!!isPreview);
 			const dims = (img.naturalWidth && img.naturalHeight)
-				? `${img.naturalWidth} × ${img.naturalHeight} px`
-				: '–';
+			? `${img.naturalWidth} × ${img.naturalHeight} px`
+			: '–';
 			setDims(dims + (isPreview ? ' · Vorschau' : ''));
 			trimImageCache();                    // altes Bild darf jetzt raus
 			preloadImagesAround(index);

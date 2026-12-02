@@ -2,8 +2,8 @@
 // @name         Eporner & Bunkr QOL++
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      5.72
-// @description  Enhances Eporner and Bunkr with auto-unmute, UI fixes, auto-show related, favicon changing, fullscreen exit scrolling, filtering of low-res/VR content, and improved watch later buttons.
+// @version      5.74
+// @description  Enhances Eporner and Bunkr with auto-unmute, UI fixes, auto-show related, favicon changing, fullscreen exit scrolling, filtering of low-res/VR content, improved watch later buttons, and profile scroll protection.
 // @include      *://*.eporner.com/*
 // @include      *://bunkr.*/*
 // @include      *://balbums.*/*
@@ -46,18 +46,19 @@
 
 		// Abstand beim Scrollen zurueck zum Player (Header-/Ad-Hoehe)
 		EPORNER_SCROLL_OFFSET: 40,
-		BUNKR_SCROLL_OFFSET: 77,
+		BUNKR_SCROLL_OFFSET: 66.5,
 
 		BLOCKED_EXTENSIONS: ['.00', '.part', '.f4v', '.gif'],
 		BLOCKED_PATTERNS: [
 			/\.part\d+\.(rar|zip|7z|tar|gz|rev)$/i,  // *.part1.rar, *.part02.zip, ...
+			/\-seg\d+\.mp4$/i,                       // *--seg1.mp4, *-seg02.mp4, ...
 			/\.\d{3}$/i,                             // *.001, *.002, *.003 ... (HJSplit/7-Zip)
 			/\.r\d{2,3}$/i,                          // altes RAR-Volume: *.r00, *.r01 …
 			/\.z\d{2,3}$/i                           // Split-ZIP: *.z01, *.z02 …
 		],
 
 		// Profil, dessen Upload-Eintraege komplett verschwinden sollen
-		HIDE_PROFILE_ENTRIES: { 'TrunkSSJ': '.streameventsday' },
+		HIDE_PROFILE_ENTRIES: { 'TrunkSSJ': '.streamevents' },
 
 		// Watch-Later-/Playlist-Knoepfe. id = Checkbox-ID der Seite,
 		// on/off = Button-Text im Zustand "drin" bzw. "nicht drin".
@@ -127,13 +128,13 @@
 
 		const isProtected = (el) =>
 		el.classList.contains('mbplaylist') ||
-					(isVideoPage && !!el.closest('#inplaylistsdiv')) ||
-					(isProfilePlaylists && !!el.closest('.ep-cols-container .streamevents'));
+			  (isVideoPage && !!el.closest('#inplaylistsdiv')) ||
+			  (isProfilePlaylists && !!el.closest('.ep-cols-container .streamevents'));
 
 		const isLowQuality = (mb) =>
 		!mb.classList.contains('hdy') ||
-					!!mb.querySelector('div.mbimg span.vrico') ||
-					!!mb.querySelector('span.mb-uploader.ischannel');
+			  !!mb.querySelector('div.mbimg span.vrico') ||
+			  !!mb.querySelector('span.mb-uploader.ischannel');
 
 		// Sichtbarkeits-Sperre bis zur Klassifizierung. Nach 3s wieder aufheben,
 		// falls der Observer aus irgendeinem Grund nichts markiert hat.
@@ -185,6 +186,60 @@
 			childList: true,
 			subtree: true
 		});
+	}
+
+	// =============================================================================
+	// COMMUNITY SHOW MORE (Eporner): "Show all (N)"-Buttons automatisch ausführen
+	// =============================================================================
+	// ajax3.js: showMoreEvent() / EP.profile.initPage() – der Klick auf
+	//   .communityshowmore macht nur: .streameventsday → class 'showAll'
+	//   + Button verstecken. Kein Ajax: Die Karten sind bereits im DOM,
+	//   nur per CSS versteckt.
+	// Damit es so früh wie möglich passiert (bevor der Button sichtbar wird),
+	// setzt ein eigener Observer (document-start, auf <html>) jeden neuen
+	// Button sofort um – ohne die Click-Handler der Seite zu brauchen
+	// (Bindungsreihenfolge egal).
+	// Nebeneffekt: 'showAll' verhindert die CSS-Truncation, die beim
+	// Neu-Rendern (z. B. Batch-Modus) sonst Karten verstecken würde.
+	if (isOn('communityShowMore') && /(^|\.)eporner\.com$/.test(location.hostname)) {
+		const showMoreProcessed = new WeakSet();
+
+		const expandShowMore = (btn) => {
+			if (showMoreProcessed.has(btn)) return;
+			showMoreProcessed.add(btn);
+			const day = btn.closest('.streameventsday') || btn.parentElement;
+			if (day) day.classList.add('showAll');
+			btn.style.display = 'none'; // wie $(this).hide() in ajax3.js
+		};
+
+		const expandShowMoreIn = (root) => {
+			if (!root || root.nodeType !== 1) return;
+			if (root.matches && root.matches('.communityshowmore')) expandShowMore(root);
+			if (typeof root.querySelectorAll === 'function') {
+				root.querySelectorAll('.communityshowmore').forEach(expandShowMore);
+			}
+		};
+
+		const startShowMoreAutoExpand = () => {
+			if (startShowMoreAutoExpand.done) return;
+			startShowMoreAutoExpand.done = true;
+			expandShowMoreIn(document.documentElement);
+			new MutationObserver((muts) => {
+				for (const m of muts) {
+					for (const node of m.addedNodes) {
+						if (node && node.nodeType === 1) expandShowMoreIn(node);
+					}
+				}
+			}).observe(document.documentElement, { childList: true, subtree: true });
+		};
+
+		// document-start: <html> kann noch fehlen → kurz nachstarten, bis er da ist
+		(function bootShowMore() {
+			if (document.documentElement) { startShowMoreAutoExpand(); return; }
+			const iv = setInterval(() => {
+				if (document.documentElement) { clearInterval(iv); startShowMoreAutoExpand(); }
+			}, 5);
+		})();
 	}
 
 	const main = () => {
@@ -262,6 +317,7 @@
 		PAGE.isVideo = PAGE.isEporner && PAGE.path.startsWith('/video-');
 		PAGE.isHdPorn = PAGE.isEporner && PAGE.path.startsWith('/hd-porn');
 		PAGE.isProfilePlaylists = PAGE.isEporner && /^\/profile\/[^/]+\/playlists\//.test(PAGE.path);
+		PAGE.isProfile = PAGE.isEporner && PAGE.path.startsWith('/profile/');
 		PAGE.isBunkrFilePage = PAGE.isBunkr && (PAGE.path.startsWith('/a/') || PAGE.path.startsWith('/f/'));
 
 		// =============================================================================
@@ -319,8 +375,8 @@
 				const playPromise = player.play();
 				if (playPromise && typeof playPromise.then === 'function') {
 					playPromise
-					.then(() => unmutePlayer(player))
-					.catch(() => {
+						.then(() => unmutePlayer(player))
+						.catch(() => {
 						// Autoplay geblockt: erster Klick/Tastendruck startet es mit Ton.
 						bindInteractionListeners();
 					});
@@ -336,8 +392,8 @@
 				const playPromise = player.play();
 				if (playPromise && typeof playPromise.then === 'function') {
 					playPromise
-					.then(() => unmutePlayer(player))
-					.catch(err => console.warn('[Eporner] Playback error:', err));
+						.then(() => unmutePlayer(player))
+						.catch(err => console.warn('[Eporner] Playback error:', err));
 				} else {
 					unmutePlayer(player);
 				}
@@ -397,8 +453,8 @@
 				if (!element) return;
 
 				const scrollElement = element.parentElement?.classList.contains('video-control-wrapper')
-					? element.parentElement
-					: element;
+				? element.parentElement
+				: element;
 
 				const scrollY = window.scrollY + scrollElement.getBoundingClientRect().top - offset;
 				window.scrollTo({ top: scrollY, behavior: 'smooth' });
@@ -449,9 +505,9 @@
 		const pageUrlForFavicon = location.href;
 		if (PAGE.isEporner || bunkerRegex.test(pageUrlForFavicon) || balbumsRegex.test(pageUrlForFavicon)) {
 			const matchedIcon = CONFIG.FAVICON_MAP.find(entry =>
-																									(entry.match && pageUrlForFavicon === entry.match) ||
-																									(entry.include && pageUrlForFavicon.includes(entry.include))
-																								 );
+														(entry.match && pageUrlForFavicon === entry.match) ||
+														(entry.include && pageUrlForFavicon.includes(entry.include))
+													   );
 
 			if (matchedIcon) {
 				let applying = false;
@@ -1097,8 +1153,8 @@
 			};
 
 			const selector = PAGE.path.startsWith('/a/')
-				? 'main > div.grid.grid-images > div'
-				: '#related-files-grid > div';
+			? 'main > div.grid.grid-images > div'
+			: '#related-files-grid > div';
 
 			const filterRoot = (root) => {
 				const items = [];
@@ -1144,15 +1200,188 @@
 				});
 			};
 
-			removeEntries();
-
-			// Der Debounce laeuft ohne Argumente. Nur ein Flag/Trigger reicht, weil
-			// removeEntries() immer die komplette Seite prueft.
 			const runRemoval = debounce(removeEntries, 250);
 
-			onMutations((mutations) => {
-				if (mutations.some(m => m.addedNodes.length > 0)) runRemoval();
+			// Initial
+			removeEntries();
+
+			onMutations(() => runRemoval());
+		}
+
+		// =============================================================================
+		// EPORNER: PROFIL-SCROLL-SCHUTZ (/profile/*)
+		// =============================================================================
+		// Problem (ajax3.js): EP.profileActivityStream / EP.activityStream laden per
+		// Infinite-Scroll nach (POST auf die eigene URL mit curPos/cursor). Meldet der
+		// Server {reload:true} – oder im Cursor-Modus eine Antwort ohne Cursor-Feld –,
+		// ruft die Seite window.location.reload() auf. Wer weit unten in einer
+		// Playlist (Watch-Later, Favoriten, Playlists, ...) steht, landet danach
+		// wieder ganz oben und muss alles neu nachladen/scrollen.
+		// Loesung: Der Reload wird NICHT unterdrueckt (das waere gegen die
+		// Server-Logik und wuerde den Loader wegen der geschlossenen
+		// fetching-Flags einfrieren), sondern verlustfrei gemacht: Die
+		// Scrollposition wird laufend pro URL in sessionStorage gesichert und nach
+		// einem Reload automatisch wiederhergestellt – inkl. schrittweisem
+		// Nachladen per Hochscrollen, bis die alte Dokumenthoehe wieder da ist.
+		// location.reload() wird dafuer nur zum sicheren Speichern umhuellt,
+		// danach laeuft der originale Reload unveraendert weiter.
+		if (isOn('profileScrollProtect') && PAGE.isProfile) {
+			const KEEP_KEY = `epbunkr-pkeep:${PAGE.path}${pageUrl.search}`;
+			const COUNT_KEY = `epbunkr-preload:${PAGE.path}${pageUrl.search}`;
+			const SAVE_MIN_Y = 600;              // erst ab dieser Tiefe wiederherstellen
+			const RESTORE_MAX_AGE = 30 * 60 * 1000;
+			const RELOAD_WINDOW = 5 * 60 * 1000;  // Reload-Zaehler-Fenster (Loop-Schutz)
+			const RELOAD_MAX = 4;
+
+			try { if ('scrollRestoration' in history) history.scrollRestoration = 'manual'; } catch { /* ignore */ }
+
+			const ss = {
+				get(k) { try { const v = sessionStorage.getItem(k); return v ? JSON.parse(v) : null; } catch { return null; } },
+				set(k, v) { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch { /* Quota/privat */ } }
+			};
+
+			const maxScroll = () => {
+				const el = document.scrollingElement || document.documentElement;
+				return Math.max(0, (el ? el.scrollHeight : 0) - window.innerHeight);
+			};
+			const saveNow = () => {
+				try {
+					const y = window.scrollY || (document.documentElement && document.documentElement.scrollTop) || 0;
+					const el = document.scrollingElement || document.documentElement;
+					ss.set(KEEP_KEY, { y, h: el ? el.scrollHeight : 0, t: Date.now(), url: location.href });
+				} catch { /* ignore */ }
+			};
+
+			// reload() nur zum Speichern umhuellen, danach normal weiterlaufen lassen.
+			try {
+				const uw = (typeof unsafeWindow !== 'undefined') ? unsafeWindow : window;
+				const proto = uw.Location && uw.Location.prototype;
+				if (proto && !proto.__gmKeepWrapped) {
+					const origReload = proto.reload;
+					Object.defineProperty(proto, '__gmKeepWrapped', { value: true, configurable: true });
+					proto.reload = function (...args) {
+						try { saveNow(); } catch { /* ignore */ }
+						return origReload.apply(this, args);
+					};
+				}
+			} catch { /* nicht ueberschreibbar -> pagehide-Sicherung greift */ }
+
+			// Laufend sichern (rAF-gedrosselt) + Intervall + pagehide/visibilitychange.
+			let saveQueued = false;
+			const queueSave = () => {
+				if (saveQueued) return;
+				saveQueued = true;
+				(window.requestAnimationFrame || setTimeout)(() => { saveQueued = false; saveNow(); });
+			};
+			window.addEventListener('scroll', queueSave, { passive: true });
+			const keepTimer = setInterval(saveNow, 1500);
+			window.addEventListener('pagehide', () => { saveNow(); clearInterval(keepTimer); });
+			document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveNow(); });
+
+			addStyle('gm-profile-keeper-css', `
+				#gm-profile-keeper {
+					position: fixed; right: 14px; bottom: 14px; z-index: 999999;
+					background: #1a1a1a; color: #eee; border: 1px solid #444; border-radius: 8px;
+					padding: 8px 10px; font-size: 12px; line-height: 1.4; max-width: 320px;
+					box-shadow: 0 4px 16px rgba(0,0,0,.5); display: none;
+				}
+				#gm-profile-keeper button {
+					background: #ae0000; color: #fff; border: 0; border-radius: 5px;
+					padding: 4px 8px; margin: 6px 6px 0 0; cursor: pointer; font-size: 12px;
+				}
+				#gm-profile-keeper button.gm-keeper-close { background: #444; }
+			`);
+
+			const keeperEl = () => document.getElementById('gm-profile-keeper');
+			const showKeeper = (html, { sticky = false } = {}) => {
+				let box = keeperEl();
+				if (!box) {
+					box = document.createElement('div');
+					box.id = 'gm-profile-keeper';
+					document.body.appendChild(box);
+				}
+				box.innerHTML = html;
+				box.style.display = 'block';
+				box.querySelectorAll('[data-gm-keeper-close]').forEach(b =>
+																	   b.addEventListener('click', () => { box.style.display = 'none'; }));
+				if (!sticky) setTimeout(() => { if (keeperEl() === box && !box.querySelector('[data-gm-keeper-back]')) box.style.display = 'none'; }, 6000);
+				return box;
+			};
+
+			const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+			const waitForFeed = (ms = 12000) => new Promise(resolve => {
+				const t0 = Date.now();
+				const iv = setInterval(() => {
+					const hit = document.querySelector('[data-pf-more-activity], #EP_UP_streamLoader, .pf-act, .streamevents, .filler');
+					if (hit || Date.now() - t0 > ms) { clearInterval(iv); resolve(!!hit); }
+				}, 150);
 			});
+
+			let restoreCancelled = false;
+			const cancelRestore = () => { restoreCancelled = true; };
+
+			// Generisch: per Scrollen ans Ende den seiten-eigenen Loader
+			// (IntersectionObserver oder Scroll-Handler) triggern, bis die alte
+			// Hoehe wieder erreicht ist – unabhaengig vom Feed-Typ.
+			const restoreTo = async (targetY) => {
+				restoreCancelled = false;
+				window.addEventListener('wheel', cancelRestore, { passive: true, once: true });
+				window.addEventListener('touchmove', cancelRestore, { passive: true, once: true });
+				window.addEventListener('keydown', cancelRestore, { once: true });
+				const found = await waitForFeed();
+				if (!found) {
+					showKeeper('Gespeicherte Position: Feed nicht gefunden – nichts wiederhergestellt. <button data-gm-keeper-close class="gm-keeper-close">OK</button>');
+					return false;
+				}
+				// QOL-Filter + erste Batches brauchen einen Moment.
+				await sleep(800);
+				let lastH = 0, stable = 0;
+				for (let i = 0; i < 40 && !restoreCancelled; i++) {
+					if (maxScroll() >= targetY - 80) break;
+					const box = showKeeper(`Stelle Position wieder her … (${i + 1}/40)<br><button data-gm-keeper-close class="gm-keeper-close">Abbrechen</button>`, { sticky: true });
+					box.querySelector('[data-gm-keeper-close]').addEventListener('click', cancelRestore, { once: true });
+					window.scrollTo(0, (document.scrollingElement || document.documentElement).scrollHeight);
+					await sleep(900);
+					const h = (document.scrollingElement || document.documentElement).scrollHeight;
+					if (h <= lastH + 2) { if (++stable >= 3) break; } else stable = 0;
+					lastH = h;
+				}
+				if (restoreCancelled) { const b = keeperEl(); if (b) b.style.display = 'none'; return false; }
+				window.scrollTo(0, Math.min(targetY, maxScroll()));
+				saveNow();
+				showKeeper('Position wiederhergestellt. <button data-gm-keeper-close class="gm-keeper-close">OK</button>');
+				return true;
+			};
+
+			const isReloadNav = () => {
+				try {
+					const nav = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
+					if (nav && nav.type) return nav.type === 'reload';
+				} catch { /* ignore */ }
+				try { return performance.navigation && performance.navigation.type === 1; } catch { return false; }
+			};
+
+			const saved = ss.get(KEEP_KEY);
+			const fresh = saved && (Date.now() - saved.t) < RESTORE_MAX_AGE && saved.y > SAVE_MIN_Y;
+
+			if (fresh) {
+				if (isReloadNav()) {
+					// Loop-Schutz: Dauer-Reloads nicht endlos hinterher scrollen.
+					const c = ss.get(COUNT_KEY) || { n: 0, first: Date.now() };
+					const count = (Date.now() - c.first > RELOAD_WINDOW) ? { n: 1, first: Date.now() } : { n: c.n + 1, first: c.first };
+					ss.set(COUNT_KEY, count);
+					if (count.n > RELOAD_MAX) {
+						const box = showKeeper(`Seite wurde ${count.n}x neu geladen – automatisches Zurückscrollen pausiert (Endlosschutz).<br><button data-gm-keeper-back>Trotzdem zurückspringen</button><button data-gm-keeper-close class="gm-keeper-close">Schließen</button>`, { sticky: true });
+						box.querySelector('[data-gm-keeper-back]').addEventListener('click', () => restoreTo(saved.y));
+					} else {
+						setTimeout(() => restoreTo(saved.y), 1200);
+					}
+				} else {
+					const when = new Date(saved.t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+					const box = showKeeper(`Gespeicherte Position (${when}, ${Math.round(saved.y)}px).<br><button data-gm-keeper-back>Zurückspringen</button><button data-gm-keeper-close class="gm-keeper-close">Verwerfen</button>`, { sticky: true });
+					box.querySelector('[data-gm-keeper-back]').addEventListener('click', () => restoreTo(saved.y));
+				}
+			}
 		}
 
 		// =============================================================================
@@ -1165,6 +1394,8 @@
 		registerToggle('showAllRelated', 'Alle verwandten Videos anzeigen');
 		registerToggle('uploadDate', 'Upload-Datum anzeigen');
 		registerToggle('bunkrFilter', 'Dateifilter (Bunkr/Balbums)');
+		registerToggle('communityShowMore', 'Show-all-Buttons automatisch ausführen (Eporner)');
+		registerToggle('profileScrollProtect', 'Profil-Scroll-Schutz (Reload/Position)');
 
 	};
 
@@ -1177,6 +1408,48 @@
 })();
 
 /*
+  5.73 -> 5.74
+  - Feature: Profil-Scroll-Schutz für /profile/* (Menü-Schalter
+    profileScrollProtect, Default an).
+    Ursache (ajax3.js): EP.profileActivityStream / EP.activityStream laden per
+    Infinite-Scroll nach (POST mit curPos/cursor). Antwortet der Server mit
+    {reload:true} – oder im Cursor-Modus ohne Cursor-Feld –, ruft die Seite
+    window.location.reload() auf (Zeilen 933-971). Wer weit unten in einer
+    Playlist steht, landet danach wieder ganz oben.
+    Umsetzung (verlustfrei statt Reload-Block): Scrollposition wird laufend
+    pro URL in sessionStorage gesichert (rAF-gedrosselter Scroll-Listener +
+    1,5s-Intervall + pagehide/visibilitychange) und nach einem Reload
+    automatisch wiederhergestellt – inkl. schrittweisem Nachladen per
+    Hochscrollen, bis die alte Dokumenthöhe wieder erreicht ist (generisch,
+    triggert sowohl IntersectionObserver- als auch Scroll-Handler-Loader).
+    location.reload() wird nur zum sicheren Speichern umhüllt (danach läuft
+    der originale Reload unverändert weiter); KEIN Unterdrücken des Reloads,
+    damit der Loader nicht mit gesetztem fetching-Flag einfriert.
+    Details: history.scrollRestoration='manual'; Auto-Restore nur nach
+    Reload-Navigation (PerformanceNavigationTiming) und Position >600px und
+    <30min alt; Abbruch bei Nutzer-Input (wheel/touch/keydown);
+    Endlosschutz (max. 4 Auto-Restores pro 5min pro URL, danach nur noch
+    manueller Button); schwebende Keeper-Pille unten rechts mit
+    Abbrechen-/Zurückspringen-Buttons.
+  - Neu: PAGE.isProfile (jedes /profile/...) als Schalter-Basis.
+  - Versionsheader auf 5.74 angehoben.
+
+  5.72 -> 5.73
+  - Feature: .communityshowmore-Buttons ("Show all (N)") werden auf Eporner
+    automatisch ausgeführt, sobald sie im DOM auftauchen – so früh wie möglich.
+    Eigener MutationObserver auf <html> ab document-start (mit 5ms-Nachstart-
+    Schleife, falls <html> noch nicht existiert), damit der Button nie sichtbar
+    wird. Verhalten identisch zum Seiten-Klick (ajax3.js showMoreEvent() /
+    EP.profile.initPage()): .streameventsday bekommt 'showAll', der Button
+    wird per display:none versteckt. Kein Ajax – die Karten sind bereits im
+    DOM, nur per CSS versteckt. Kein Klick nötig, Bindungsreihenfolge egal.
+  - Nebeneffekt (gewollt): 'showAll' verhindert die CSS-Truncation, die beim
+    Neu-Rendern (z. B. Watch-Later-Batch-Modus) sonst Karten verstecken würde;
+    der Low-Quality-Filter kann leere Tages-Container dadurch sauber entfernen.
+  - Menü-Schalter: communityShowMore ("Show-all-Buttons automatisch
+    ausführen (Eporner)"), Default an, Reload nötig.
+  - Versionsheader auf 5.73 angehoben.
+
   5.71 -> 5.72
   - Feature: Blockierte Endungen um Split-/Volume-Archive erweitert. Bisher
     matchte endsWith('.part') nur Dateinamen, die exakt auf ".part" enden -
