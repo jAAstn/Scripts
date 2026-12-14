@@ -172,12 +172,63 @@ export function toggleLaterFor(id, thumb, tags) {
     const all = getCollections();
     const c = laterCollection(all);
     const i = c.posts.findIndex(p => String(p.id) === String(id));
-    if (i >= 0) { c.posts.splice(i, 1); showToast('Taken off Watch later.'); }
+    if (i >= 0) { c.posts.splice(i, 1); setLaterDone(id, false); showToast('Taken off Watch later.'); }
     else { c.posts.unshift({ id, thumb: thumb || '', time: Date.now(), tags: tags || '' }); showToast('On your Watch later list – it\'s in Collections.'); }
     saveCollections(all);
 }
 
 export function inWatchLater(id) { const c = getCollections().find(x => x.id === LATER_ID); return !!c && c.posts.some(p => String(p.id) === String(id)); }
+
+// ---- Watch later as a queue (extra): a "done" mark per post ----
+// The post stays in Watch later; only the open list shrinks.
+export const LATER_DONE_KEY = 'steamy34_later_done';
+
+function laterDoneMap() {
+    try { const v = GM_getValue(LATER_DONE_KEY, {}); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch (e) { return {}; }
+}
+
+export function isLaterDone(id) { return !!laterDoneMap()[String(id)]; }
+
+export function setLaterDone(id, on) {
+    const all = laterDoneMap();
+    if (on) all[String(id)] = Date.now(); else delete all[String(id)];
+    try { GM_setValue(LATER_DONE_KEY, all); } catch (e) {}
+}
+
+// Watch later posts that are not done yet, newest first (as the collection keeps them)
+export function laterOpenPosts() {
+    const c = getCollections().find(x => x.id === LATER_ID);
+    return c ? c.posts.filter(p => !isLaterDone(p.id)) : [];
+}
+
+export function laterOpenCount() { return laterOpenPosts().length; }
+
+export function nextLaterId(exclude) {
+    const p = laterOpenPosts().find(x => String(x.id) !== String(exclude || ''));
+    return p ? p.id : '';
+}
+
+// The popup's "✓ Done" button
+export function markLaterDone() {
+    const st = popupState;
+    if (!st || CONFIG.extras === false) return;
+    const id = postIdFrom(st.postUrl);
+    if (!id) return;
+    if (!inWatchLater(id)) { showToast('Not on Watch later – put it on the list first.'); return; }
+    if (isLaterDone(id)) {
+        setLaterDone(id, false);
+        stylePopupExtras();
+        showToast('Back on your open Watch later list.');
+        return;
+    }
+    setLaterDone(id, true);
+    stylePopupExtras();
+    const next = nextLaterId(id);
+    const n = laterOpenCount();
+    showToast(n ? `Done – ${n} still open in Watch later.` : 'Done – that was the last open post in Watch later.',
+        next ? 'Next open' : null,
+        next ? () => { location.href = location.origin + '/index.php?page=post&s=view&id=' + encodeURIComponent(next); } : null, 12000);
+}
 
 export function toggleWatchLater() {
     const st = popupState;
@@ -398,6 +449,18 @@ export function stylePopupExtras() {
     const id = postIdFrom(st.postUrl);
     const later = st.overlay.querySelector('.s34-pv-later');
     if (later) { const on = inWatchLater(id); later.classList.toggle('s34-on', on); later.title = on ? 'On your Watch later list – click to take it off' : 'Watch later – a list for posts to look at properly later'; }
+    const laterDoneBtn = st.overlay.querySelector('.s34-pv-laterdone');
+    if (laterDoneBtn) {
+        const onList = CONFIG.extras !== false && inWatchLater(id);
+        const done = onList && isLaterDone(id);
+        laterDoneBtn.hidden = !onList;
+        laterDoneBtn.style.gridColumn = onList ? '1 / -1' : ''; // its own row in the 2-column marks grid
+        laterDoneBtn.classList.toggle('s34-on', done);
+        laterDoneBtn.style.color = done ? '#8ab4f8' : '';
+        laterDoneBtn.title = !onList ? 'Watch later: put the post on the list first'
+            : done ? 'Done – click to put it back on the open list'
+            : 'Done with this post – it leaves the open list (the post stays in Watch later)';
+    }
     styleICame(st.overlay.querySelector('.s34-pv-icame'), id);
     // (Beta 3.13) the viewed / downloaded buttons
     const marks = st.overlay.querySelector('.s34-pv-marks');

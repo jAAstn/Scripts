@@ -6,10 +6,14 @@
 //   node build.js --help        → zeigt die Hilfe
 //
 // Die Version kommt aus src/version.js und wird in @version gestempelt.
-// Der Rahmen ist derselbe wie im Original: (function () { 'use strict'; … })();
+// Den umschließenden Funktionsrahmen ((() => { … })();) setzt esbuild selbst.
+//
+// Die Optionen sind exportiert, damit tools/check-bundle.mjs denselben Build
+// im Speicher ausführen und das Ergebnis mit Steamy34.js vergleichen kann.
 import esbuild from 'esbuild';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const HELP = `build.js – baut die installierbare Einzeldatei aus den src/-Modulen
 
@@ -27,36 +31,18 @@ Beispiele:
   node build.js --watch         Auto-Rebuild bei src/-Änderungen
 `;
 
-if (process.argv.includes('--help') || process.argv.includes('-h')) {
-    process.stdout.write(HELP);
-    process.exit(0);
-}
-
 const ROOT = import.meta.dirname;
 const OUT_FILE = path.join(ROOT, 'Steamy34.js');
 const VERSION_FILE = path.join(ROOT, 'src', 'version.js');
 
-const readVersion = () => fs.readFileSync(VERSION_FILE, 'utf8')
+export const readVersion = () => fs.readFileSync(VERSION_FILE, 'utf8')
     .match(/VERSION\s*=\s*'([^']+)'/)[1];
-const VERSION = readVersion();
-
-// Minor erhöhen – bewusst als String-Parsing, nicht als Float-Arithmetik.
-const bumpVersion = () => {
-    const [major, minor] = VERSION.split('.');
-    const next = major + '.' + (Number(minor) + 1) + (VERSION.includes('-') ? '-' + VERSION.split('-').slice(1).join('-') : '');
-    fs.writeFileSync(VERSION_FILE,
-        "// version.js – die eine Quelle für @version im Build.\n" +
-        "// Der Wert ist die Version des Originals, das portiert wurde; der Build\n" +
-        "// stempelt sie in den Userscript-Header.\n" +
-        `export const VERSION = '${next}';\n`);
-    return next;
-};
 
 // Userscript-Kopf wie im Original (Reihenfolge und Wortlaut unverändert).
-const banner = `// ==UserScript==
+const banner = (version) => `// ==UserScript==
 // @name         Steamy34
 // @namespace    https://linktr.ee/steamycorner
-// @version      ${VERSION}
+// @version      ${version}
 // @license      CC-BY-NC-SA-4.0
 // @author       steamycorner
 // @homepageURL  https://sleazyfork.org/en/scripts/606445-steamy34
@@ -79,43 +65,58 @@ const banner = `// ==UserScript==
 'use strict';
 `;
 
-// Kein eigenes Wrapper-Paar: esbuild setzt für format 'iife' selbst die
-// umschließende Funktion. Ein zweiter (function(){…})() wäre nur Ballast.
-const footer = '\n';
+export function makeOptions(version = readVersion()) {
+    return {
+        entryPoints: [path.join(ROOT, 'src', 'init.js')],
+        bundle: true,
+        format: 'iife',
+        platform: 'browser',
+        target: ['es2020'],
+        charset: 'utf8',
+        banner: { js: banner(version) },
+        outfile: OUT_FILE,
+        legalComments: 'none',
+    };
+}
 
-const options = {
-    entryPoints: [path.join(ROOT, 'src', 'init.js')],
-    bundle: true,
-    format: 'iife',
-    platform: 'browser',
-    target: ['es2020'],
-    charset: 'utf8',
-    banner: { js: banner },
-    footer: { js: footer },
-    outfile: OUT_FILE,
-    legalComments: 'none',
-    logLevel: 'info',
+// Minor erhöhen – bewusst als String-Parsing, nicht als Float-Arithmetik.
+const bumpVersion = (version) => {
+    const [major, minor] = version.split('.');
+    const next = major + '.' + (Number(minor) + 1) + (version.includes('-') ? '-' + version.split('-').slice(1).join('-') : '');
+    fs.writeFileSync(VERSION_FILE,
+        '// version.js – die eine Quelle für @version im Userscript-Kopf.\n' +
+        '// Der Wert ist die Version des Originals, das portiert wurde: build.js stempelt\n' +
+        '// ihn in @version. Der Code selbst liest diese Konstante nicht; seine\n' +
+        "// Versionsanzeige kommt wie im Original aus CHANGELOG[0].v ('Beta 3.27.3',\n" +
+        '// siehe features/changelog.js).\n' +
+        `export const VERSION = '${next}';\n`);
+    return next;
 };
 
-const WATCH = process.argv.includes('--watch');
-const BUMP = process.argv.includes('--bump');
-
-const logBuild = () => {
-    if (BUMP) {
-        const next = bumpVersion();
-        console.log(`Build OK → Steamy34.js (v${VERSION}) – Version erhöht: v${next}`);
-    } else {
-        console.log(`Build OK → Steamy34.js (v${VERSION})`);
+// Nur die Kommandozeile baut; beim Import (check-bundle) passiert nichts.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+    if (process.argv.includes('--help') || process.argv.includes('-h')) {
+        process.stdout.write(HELP);
+        process.exit(0);
     }
-};
 
-if (WATCH) {
-    esbuild.context(options).then(async (ctx) => {
-        await ctx.rebuild();
-        logBuild();
-        console.log('Watch aktiv – warte auf Änderungen unter src/ (Strg+C zum Beenden)…');
-        await ctx.watch();
-    }).catch(() => process.exit(1));
-} else {
-    esbuild.build(options).then(logBuild).catch(() => process.exit(1));
+    const VERSION = readVersion();
+    const WATCH = process.argv.includes('--watch');
+    const BUMP = process.argv.includes('--bump');
+
+    const logBuild = () => {
+        console.log(`Build OK → Steamy34.js (v${VERSION})`);
+        if (BUMP) console.log(`Version in src/version.js erhöht → v${bumpVersion(VERSION)}`);
+    };
+
+    if (WATCH) {
+        esbuild.context({ ...makeOptions(VERSION), logLevel: 'info' }).then(async (ctx) => {
+            await ctx.rebuild();
+            logBuild();
+            console.log('Watch aktiv – warte auf Änderungen unter src/ (Strg+C zum Beenden)…');
+            await ctx.watch();
+        }).catch(() => process.exit(1));
+    } else {
+        esbuild.build({ ...makeOptions(VERSION), logLevel: 'info' }).then(logBuild).catch(() => process.exit(1));
+    }
 }

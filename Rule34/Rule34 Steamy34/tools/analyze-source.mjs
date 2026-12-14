@@ -7,12 +7,11 @@
 // ist Genauigkeit hier wichtiger als Tempo.
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import * as acorn from 'acorn';
+import { basisFile } from './basis.mjs';
 
-const BASIS = path.join(import.meta.dirname, '..', '.Basis');
-const files = fs.readdirSync(BASIS).filter((f) => f.endsWith('.js'));
-if (files.length !== 1) throw new Error(`Genau eine .js in .Basis erwartet, gefunden: ${files.join(', ')}`);
-const SRC = path.join(BASIS, files[0]);
+const SRC = basisFile();
 const code = fs.readFileSync(SRC, 'utf8');
 const lines = code.split('\n');
 
@@ -275,6 +274,10 @@ body.forEach((stmt, i) => walkStatement(stmt, i));
 // ---------------------------------------------------------------- Output
 const out = {
     source: path.basename(SRC),
+    // Prüfsumme des Inhalts: der Generator bricht ab, wenn sie nicht mehr zur
+    // Datei in .Basis passt (alte Analyse, neue Datei).
+    hash: createHash('sha256').update(code).digest('hex'),
+    bytes: code.length,
     total: body.length,
     statements: body.map((stmt, i) => ({
         i,

@@ -26,7 +26,7 @@ const FI_PATTERNS = [
 const FI_ICON = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 13l2 2 4-4"/></svg>';
 
 
-function postIdFromFileName(name) {
+export function postIdFromFileName(name) {
     const base = String(name || '').split(/[\\/]/).pop();
     for (const re of FI_PATTERNS) {
         const m = base.match(re);
@@ -37,7 +37,7 @@ function postIdFromFileName(name) {
 
 
 // files: File-likes ({ name, lastModified }) -> what was found
-function scanFileNames(files) {
+export function scanFileNames(files) {
     const found = new Map();   // id -> newest file date
     let skipped = 0;
     for (const f of files) {
@@ -53,7 +53,7 @@ function scanFileNames(files) {
 
 
 // Writes the marks (with the files' dates). Resolves the ids that were new.
-function importDownloadedIds(found, ids) {
+export function importDownloadedIds(found, ids) {
     if (!CONFIG.trackDownloads || downloadedUnreadable) return [];
     loadDownloaded();
     const fresh = ids.filter(id => id && !downloaded[id]);

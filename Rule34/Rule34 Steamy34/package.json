@@ -7,9 +7,10 @@
   "scripts": {
     "build": "node build.js",
     "lint": "eslint .",
-    "test": "node tools/check-bundle.mjs && node tools/parity-test.mjs",
+    "test": "node tools/check-bundle.mjs && node tools/extras-hooks.mjs && node tools/parity-test.mjs && node tools/parity-test.mjs --extras && node tools/extras-test.mjs",
     "test:bundle": "node tools/check-bundle.mjs",
-    "test:parity": "node tools/parity-test.mjs"
+    "test:parity": "node tools/parity-test.mjs",
+    "test:extras": "node tools/extras-test.mjs && node tools/parity-test.mjs --extras"
   },
   "keywords": [],
   "license": "CC-BY-NC-SA-4.0",

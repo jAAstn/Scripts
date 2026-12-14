@@ -26,7 +26,7 @@ import { isFav, styleFavButton, toggleFavourite } from '../features/favourites.j
 import { applyVideoPrefs, autoMute, makeVideoOptions } from '../features/api.js';
 import { readComments, readPostInfo, renderComments, renderPopupInfo } from '../features/popup-info.js';
 import { autoAdvance, autoNext, renderAutoNext, setupAutoNextControls, stopAutoNext } from '../features/auto-next.js';
-import { CLOCK_SVG, SPLASH_SVG, openSimilarStrip, sendICame, similarStripStep, stylePopupExtras, toggleWatchLater } from '../features/collections-sync.js';
+import { CLOCK_SVG, SPLASH_SVG, markLaterDone, openSimilarStrip, sendICame, similarStripStep, stylePopupExtras, toggleWatchLater } from '../features/collections-sync.js';
 import { openCollectMenu } from '../features/collections.js';
 import { besideMedia, fitLongStrip, preloadNeighbours, resetZoom, setupPopupZoom } from '../features/popup-zoom.js';
 import { laForPopup } from '../features/look-alike-marks.js';
@@ -149,6 +149,7 @@ function buildPopup() {
                     <button type="button" class="s34-pv-icame" data-act="icame" title="iCame – rule34's own counter (once every 24 hours)">${SPLASH_SVG}<span>iCame</span></button>
                 </div>
                 <div class="s34-pv-marks">
+                    <button type="button" class="s34-pv-laterdone" data-act="laterdone" title="Done with this post – it leaves the open Watch later list" hidden>✓<span>Done</span></button>
                     <button type="button" data-act="markseen" title="Viewed – click to mark as not viewed (${keyLabel(CONFIG.markViewedKey)})">${TB_EYE_SVG}<span>Viewed</span></button>
                     <button type="button" data-act="markdl" title="Mark as downloaded without downloading – or take the mark off (${keyLabel(CONFIG.markDlKey)})">${TB_DL_SVG}<span>Downloaded</span></button>
                 </div>
@@ -194,6 +195,7 @@ function buildPopup() {
         else if (act === 'tips') openQuickTips();
         else if (act === 'theater') setTheater(!overlay.classList.contains('s34-pv-theater'));
         else if (act === 'later') toggleWatchLater();
+        else if (act === 'laterdone') markLaterDone();
         else if (act === 'icame') sendICame(actEl);
         else if (act === 'markseen' || act === 'markdl') popupToggleMark(act);
         else if (act === 'collect') {

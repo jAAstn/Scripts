@@ -1,19 +1,53 @@
 // tools/generate-modules.mjs – schneidet die Original-Einzeldatei entlang
 // tools/module-map.mjs in ES-Module und erzeugt Importe/Exporte/mount().
 // Läuft einmal beim Umbau; bleibt im Repo, damit die Aufteilung wiederholbar ist.
+//
+//   node tools/generate-modules.mjs                  → schreibt src/
+//   node tools/generate-modules.mjs --out .tmp/src   → schreibt woanders hin
+//   node tools/generate-modules.mjs --report         → mit Zahlen am Ende
+//
+// --out ist für neue Originalversionen gedacht: erst in einen leeren Ordner
+// erzeugen, dann mit src/ vergleichen (siehe docs/update-upstream.md).
 import fs from 'node:fs';
 import path from 'node:path';
-import { MODULES, INIT_BOUNDARY, DROPPED_NAMES, EXTRA_IMPORTS, PATCHES } from './module-map.mjs';
+import { createHash } from 'node:crypto';
+import { MODULES, INIT_BOUNDARY, DROPPED_NAMES, EXTRA_IMPORTS, EXTRA_FILE_IMPORTS, PATCHES } from './module-map.mjs';
 import { templateLineMask } from './template-lines.mjs';
+import { basisFile } from './basis.mjs';
 
 const ROOT = path.join(import.meta.dirname, '..');
-const OUT = path.join(ROOT, 'src');
+// Zielordner: src/ oder der Ordner aus --out (relativ zur aktuellen Shell).
+const OUT = (() => {
+    let value = null;
+    for (let i = 2; i < process.argv.length; i++) {
+        const a = process.argv[i];
+        if (a === '--out') value = process.argv[i + 1] || null;
+        else if (a.startsWith('--out=')) value = a.slice('--out='.length);
+    }
+    if (value === null) return path.join(ROOT, 'src');
+    if (!value || value.startsWith('--')) {
+        console.error('--out braucht einen Ordner, z. B. --out .tmp/src');
+        process.exit(1);
+    }
+    return path.resolve(process.cwd(), value);
+})();
 const analysis = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'analysis.json'), 'utf8'));
 const stmts = analysis.statements;
+// Die Analyse muss zur Datei in .Basis passen – sonst schneidet der Generator
+// neuen Text mit alten Grenzen (beim Update der stille Fehler).
+const SOURCE = basisFile();
+const raw = fs.readFileSync(SOURCE, 'utf8');
+if (path.basename(SOURCE) !== analysis.source) {
+    console.error(`analysis.json gehört zu "${analysis.source}", in .Basis liegt "${path.basename(SOURCE)}" – erst "node tools/analyze-source.mjs" ausführen.`);
+    process.exit(1);
+}
+if (analysis.hash !== createHash('sha256').update(raw).digest('hex')) {
+    console.error('analysis.json passt nicht zum Inhalt von .Basis – erst "node tools/analyze-source.mjs" ausführen.');
+    process.exit(1);
+}
 // Das Original hat gemischte Zeilenenden (CRLF und LF); die Module bekommen
 // einheitlich LF (nur Whitespace in Strings/CSS ändert sich dadurch).
-const lines = fs.readFileSync(path.join(ROOT, '.Basis', analysis.source), 'utf8')
-    .split('\n').map((l) => l.replace(/\r$/, ''));
+const lines = raw.split('\n').map((l) => l.replace(/\r$/, ''));
 const REPORT = process.argv.includes('--report');
 
 // ---------------------------------------------------------------- Grenzen
@@ -131,6 +165,19 @@ for (const [file, list] of Object.entries(EXTRA_IMPORTS)) {
     }
 }
 
+// Importe aus Dateien, die nicht aus dem Original stammen (Extras-Module).
+const fileImportsOf = new Map();
+for (const [file, list] of Object.entries(EXTRA_FILE_IMPORTS)) {
+    const mod = MODULES.find((m) => m.file === file);
+    if (!mod) throw new Error(`EXTRA_FILE_IMPORTS: unbekannte Datei ${file}`);
+    const groups = new Map();
+    for (const [name, from] of list) {
+        if (!groups.has(from)) groups.set(from, new Set());
+        groups.get(from).add(name);
+    }
+    fileImportsOf.set(mod, groups);
+}
+
 // ---------------------------------------------------------------- Text
 // Einrück-Einheit des Originals ermitteln (3.27.3 nutzt 4 Leerzeichen, ältere
 // Fassungen Tabs): die gemeinsame Einrückung aller Top-Level-Statements.
@@ -156,6 +203,16 @@ const indentBlock = (text) => {
 };
 // Patches sind mit Tabs als „eine Einrückebene“ geschrieben.
 const expand = (text) => text.replace(/\t/g, UNIT);
+function applyPatches(text, file) {
+    for (const patch of PATCHES.filter((p) => p.file === file)) {
+        const find = expand(patch.find);
+        const replace = expand(patch.replace);
+        const hits = text.split(find).length - 1;
+        if (hits !== 1) throw new Error(`PATCH ${file}: ${hits} Treffer für „${find.slice(0, 60)}…“`);
+        text = text.replace(find, () => replace);
+    }
+    return text;
+}
 const leadingStart = (i) => (stmts[i - 1] ? stmts[i - 1].endLine + 1 : 1);
 function blockText(i) {
     const s = stmts[i];
@@ -215,17 +272,16 @@ for (const mod of MODULES) {
     ].join('\n');
 
     const body = bodyParts.join('\n\n');
-    const importLines = importGroups.filter((g) => g.names.length)
-        .map((g) => `import { ${g.names.join(', ')} } from '${g.from}';`);
+    const importLines = [
+        ...importGroups.filter((g) => g.names.length)
+            .map((g) => `import { ${g.names.join(', ')} } from '${g.from}';`),
+        ...[...(fileImportsOf.get(mod) || new Map())]
+            .sort((a, b) => (a[0] < b[0] ? -1 : 1))
+            .map(([from, names]) => `import { ${[...names].sort().join(', ')} } from '${from}';`),
+    ];
 
     let text = [header, importLines.join('\n'), body].filter((p) => p && p.trim()).join('\n') + '\n';
-    for (const patch of PATCHES.filter((p) => p.file === mod.file)) {
-        const find = expand(patch.find);
-        const replace = expand(patch.replace);
-        const hits = text.split(find).length - 1;
-        if (hits !== 1) throw new Error(`PATCH ${mod.file}: ${hits} Treffer für „${find.slice(0, 60)}…“`);
-        text = text.replace(find, () => replace);
-    }
+    text = applyPatches(text, mod.file);
     fs.mkdirSync(path.dirname(path.join(OUT, mod.file)), { recursive: true });
     fs.writeFileSync(path.join(OUT, mod.file), text);
     generated.push({ mod, sideEffects, decls, mountMode });
@@ -273,12 +329,13 @@ for (const mod of MODULES) {
         '',
     ];
     for (const i of initStmts) parts.push(blockText(i), '');
-    fs.writeFileSync(path.join(OUT, 'init.js'), parts.join('\n'));
+    // Auch init.js bekommt Patches: Extras-Import und mount-Aufruf.
+    fs.writeFileSync(path.join(OUT, 'init.js'), applyPatches(parts.join('\n'), 'init.js'));
 }
 
 // ---------------------------------------------------------------- Bericht
 if (REPORT) {
-    console.log(`Module: ${MODULES.length} · generierte Dateien: ${generated.length}`);
+    console.log(`Module: ${MODULES.length} · generierte Dateien: ${generated.length} · Ziel: ${path.relative(ROOT, OUT) || '.'}`);
     let sum = 0;
     for (const g of generated) {
         sum += g.decls.length + g.sideEffects.length;

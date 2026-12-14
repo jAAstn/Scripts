@@ -18,7 +18,7 @@ import { blockedTagSet, blockedTagsOf } from './blocklist.js';
 import { cloudflarePaused } from './page-queue.js';
 import { pause } from './favourites.js';
 import { openDownloadPanel } from './api.js';
-import { CLOCK_SVG, LATER_ID, buildCollSyncCard, checkFavouritesElsewhere, collSyncAsked, collectionsAdded, stylePopupExtras } from './collections-sync.js';
+import { CLOCK_SVG, LATER_ID, buildCollSyncCard, checkFavouritesElsewhere, collSyncAsked, collectionsAdded, laterOpenCount, stylePopupExtras } from './collections-sync.js';
 import { DL_ICON_SVG, openDownloadsWindow, updateDownloadsCount } from './downloads-window.js';
 import { openLookAlikes } from './look-alikes.js';
 import { buildFindRow, collectionResults, findNothing, newShuffle, noTagsNote, postSearch, shuffledPosts } from './shuffle.js';
@@ -343,6 +343,10 @@ export function openCollectionsWindow(openId) {
             const n = document.createElement('div');
             n.className = 's34-coll-n';
             n.textContent = c.posts.length + (c.posts.length === 1 ? ' post' : ' posts');
+            if (c.id === LATER_ID && CONFIG.extras !== false) {
+                const open = laterOpenCount();
+                if (open !== c.posts.length) n.textContent += ' · ' + open + ' open';
+            }
             card.append(cover, name, n);
             if (c.note) {
                 const note = document.createElement('div');

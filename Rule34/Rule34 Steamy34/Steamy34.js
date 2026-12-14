@@ -121,6 +121,13 @@
     // popup: load the next post in advance (once you stay on a post for a moment)
     popupBesideCloses: true,
     // popup: a click on the empty bands beside the picture closes it, like Esc (3.19)
+    // Extras of this fork (not in the original 3.27.3)
+    extras: true,
+    // library check (Downloads), your notes list, Watch later progress
+    backupReminder: true,
+    // a calm note when the last backup is more than a month old
+    dupGuard: true,
+    // before saving: ask when the same file is already saved as another post
     // Fit to viewport
     padding: 10,
     // px gap kept to the window edges
@@ -402,6 +409,11 @@
       ["postTagChips", "Tags as bubbles on single posts"],
       ["reloadAfterBlock", "Reload the page after blocking", { adv: true }]
     ] },
+    { id: "extras", title: "Extras", icon: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M3 12h18"/><circle cx="12" cy="12" r="8.5"/></svg>', rows: [
+      ["extras", "steamy34 extras", { hint: "Additions to this modular version, not in the original 3.27.3: New for you, check your download folder (Downloads window), search your library, a list of all your notes, artist dossiers, progress for Watch later and the backup reminder. Off: exactly the original behaviour" }],
+      ["backupReminder", "Remind me to back up", { hint: "A calm note when your last backup is more than a month old – everything steamy34 knows lives only on this device. At most once a week" }],
+      ["dupGuard", "Duplicate check before saving", { hint: "Before a file is saved, steamy34 compares its SHA-256 with files from other posts. Same content: one calm question, not a silent second copy. Big files (over 64 MB) are not hashed" }]
+    ] },
     // (Beta 3.16.1, #21) tools for screenshots - Censored mode moved here from the sidebar
     { id: "dev", title: "Developer tools", icon: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14"/></svg>', rows: [
       ["censoredMode", "Censored mode", { instant: true, hint: "Blurs every picture and video – the bigger it is on screen, the stronger – so screenshots are safe to share. Works right away, no saving needed. Key: X" }],
@@ -431,8 +443,8 @@
   };
   var thumbSizeKeys = () => isPhoneLayout() ? ["thumbRowHeightPhone", "thumbMinWidthPhone"] : ["thumbRowHeight", "thumbMinWidth"];
   function applyThumbSize() {
-    const [row, tile] = thumbSizeKeys();
-    document.documentElement.style.setProperty("--s34-row", CONFIG[row] + "px");
+    const [row2, tile] = thumbSizeKeys();
+    document.documentElement.style.setProperty("--s34-row", CONFIG[row2] + "px");
     document.documentElement.style.setProperty("--s34-tile", CONFIG[tile] + "px");
   }
   applyThumbSize();
@@ -6594,6 +6606,9 @@
     } catch (e) {
     }
   }
+  function setNotes(postId, list) {
+    saveNotes(postId, Array.isArray(list) ? list : []);
+  }
   var NOTE_MARK_SVG = '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>';
   function markNoteThumbs(thumbs) {
     const all = getAllNotes();
@@ -7298,32 +7313,32 @@
   var fmtN = (n) => Number(n).toLocaleString("en-US");
   function addFolderImport(body, onDone) {
     if (!CONFIG.trackDownloads) return;
-    const row = document.createElement("div");
-    row.className = "s34-fi";
+    const row2 = document.createElement("div");
+    row2.className = "s34-fi";
     const canFolder = "webkitdirectory" in document.createElement("input") && !isPhoneLayout();
-    row.innerHTML = `<button type="button" class="s34-fi-pick">${FI_ICON}<span>${canFolder ? "Mark a folder as downloaded" : "Mark files as downloaded"}</span></button><span class="s34-fi-hint">Already have posts saved? steamy34 reads the file names – <b>rule34.xxx-1234567.jpg</b> or <b>… #1234567.jpg</b> – and marks those posts. Nothing is uploaded.</span>`;
+    row2.innerHTML = `<button type="button" class="s34-fi-pick">${FI_ICON}<span>${canFolder ? "Mark a folder as downloaded" : "Mark files as downloaded"}</span></button><span class="s34-fi-hint">Already have posts saved? steamy34 reads the file names – <b>rule34.xxx-1234567.jpg</b> or <b>… #1234567.jpg</b> – and marks those posts. Nothing is uploaded.</span>`;
     const input = document.createElement("input");
     input.type = "file";
     input.multiple = true;
     if (canFolder) input.webkitdirectory = true;
     input.hidden = true;
-    row.appendChild(input);
-    row.querySelector(".s34-fi-pick").addEventListener("click", () => {
+    row2.appendChild(input);
+    row2.querySelector(".s34-fi-pick").addEventListener("click", () => {
       input.value = "";
       input.click();
     });
     input.addEventListener("change", () => {
       const files = Array.from(input.files || []);
-      if (files.length) showFolderResult(row, scanFileNames(files), onDone);
+      if (files.length) showFolderResult(row2, scanFileNames(files), onDone);
     });
-    body.insertBefore(row, body.firstChild);
+    body.insertBefore(row2, body.firstChild);
   }
-  function showFolderResult(row, r, onDone) {
-    let box = row.querySelector(".s34-fi-result");
+  function showFolderResult(row2, r, onDone) {
+    let box = row2.querySelector(".s34-fi-result");
     if (!box) {
       box = document.createElement("div");
       box.className = "s34-fi-result";
-      row.appendChild(box);
+      row2.appendChild(box);
     }
     box.replaceChildren();
     const p = document.createElement("div");
@@ -7427,17 +7442,17 @@
       sub.id = "subnavbar";
       nav.after(sub);
     }
-    let row = "";
+    let row2 = "";
     try {
-      row = GM_getValue(POSTS_ROW_KEY, "");
+      row2 = GM_getValue(POSTS_ROW_KEY, "");
     } catch (e) {
     }
-    if (!row) return;
+    if (!row2) return;
     const postsLi = Array.from(nav.querySelectorAll("li")).find((li) => li.querySelector('a[href*="page=post"][href*="s=list"]'));
     if (!postsLi) return;
     nav.querySelectorAll("li.current-page").forEach((li) => li.classList.remove("current-page"));
     postsLi.classList.add("current-page");
-    sub.innerHTML = row;
+    sub.innerHTML = row2;
     const fav = sub.querySelector('a[href*="page=favorites"]');
     if (fav) fav.closest("li").classList.add("s34-sub-current");
   }
@@ -7791,7 +7806,7 @@
   var topNavLoggedIn = () => !!readSiteCookie("user_id");
   function topNavSubs(kind, mainHref, liveRow) {
     const out = [], seen = /* @__PURE__ */ new Set();
-    const norm = (h) => {
+    const norm2 = (h) => {
       try {
         const u = new URL(h, location.href);
         return u.protocol === "mailto:" ? u.href.toLowerCase() : (u.pathname.replace(/^.*\//, "") + "?" + Array.from(u.searchParams).sort().map((p) => p.join("=")).join("&")).toLowerCase();
@@ -7799,10 +7814,10 @@
         return h;
       }
     };
-    const main = norm(mainHref || "");
+    const main = norm2(mainHref || "");
     const id = myUserId();
     const add = (text, href, extra) => {
-      const k = extra && extra.newTopic ? "newtopic" : norm(href);
+      const k = extra && extra.newTopic ? "newtopic" : norm2(href);
       const t = "text:" + String(text).toLowerCase();
       if (!href || seen.has(k) || seen.has(t) || k === main) return;
       seen.add(k);
@@ -7829,16 +7844,16 @@
       if (href === "video") {
         const own = liveRow.find((l) => /[?&]tags=video(&|$)/.test(l.href));
         add(own ? own.text : text, TOPNAV_VIDEO_URL + (CONFIG.randomLink === "classic" ? "" : "#s34-first"));
-        if (own) seen.add(norm(own.href));
+        if (own) seen.add(norm2(own.href));
         return;
       }
       if (href === "random") {
         const own = liveRow.find((l) => /s=random\b/.test(l.href));
         add(own ? own.text : text, CONFIG.randomLink === "classic" ? "index.php?page=post&s=random" : TOPNAV_RANDOM_URL);
-        if (own) seen.add(norm(own.href));
+        if (own) seen.add(norm2(own.href));
         return;
       }
-      const live = liveRow.find((l) => norm(l.href) === norm(href)) || liveRow.find((l) => !l.onclick && l.text.toLowerCase() === text.toLowerCase());
+      const live = liveRow.find((l) => norm2(l.href) === norm2(href)) || liveRow.find((l) => !l.onclick && l.text.toLowerCase() === text.toLowerCase());
       add(live ? live.text : text, live ? live.href : href);
     });
     if (kind === "account" && !topNavLoggedIn()) add("Log in", "index.php?page=account&s=login&code=00");
@@ -8451,6 +8466,22 @@
     window.addEventListener("s34-perf-check", () => perfCheck());
   }
 
+  // src/features/backup-state.js
+  var LAST_BACKUP_KEY = "steamy34_lastbackup";
+  function lastBackupAt() {
+    try {
+      return +GM_getValue(LAST_BACKUP_KEY, 0) || 0;
+    } catch (e) {
+      return 0;
+    }
+  }
+  function markBackupSaved() {
+    try {
+      GM_setValue(LAST_BACKUP_KEY, Date.now());
+    } catch (e) {
+    }
+  }
+
   // src/features/sync-code.js
   var SYNC_PREFIX = "STEAMY34-SYNC:";
   var SYNC_PARTS = [
@@ -8679,12 +8710,14 @@
     ["steamy34_pinned", "Pinned filters", "Search filters kept for every new search", {}],
     ["steamy34_downloaded", "Downloaded posts", "Post numbers you downloaded (for the ⬇ mark)", {}],
     ["steamy34_dlhistory", "Download tags", "Artist / character / series of each download (for Stats)", []],
+    ["steamy34_filehashes", "File checksums", "SHA-256 and size of files you saved, so steamy34 can ask before saving the same file twice (extras) – safe to delete", {}],
     ["steamy34_collections", "Collections", "Your own folders of saved posts", []],
     ["steamy34_viewed", "Viewed posts", "Post numbers you opened (for the eye mark)", {}],
     ["steamy34_favs", "Favourite marks", "Posts you added to favourites (the ♥ stays filled)", {}],
     ["steamy34_favindex", "Your favourites list", "Post numbers, tags and thumbnail addresses of your favourites, so you can search and shuffle them – read again from rule34 when needed, never in a backup", {}],
     ["steamy34_votes", "Votes", "Posts you voted for (the ▲ stays green)", {}],
     ["steamy34_notes", "Private notes", "Your own notes on posts (the ✎ boxes on the picture) – only kept here and in your backup", {}],
+    ["steamy34_later_done", "Watch later progress", "Which Watch later posts you marked as done (extras)", {}],
     ["steamy34_bl_full", "Full blacklist", "Your whole blacklist – also the tags that don't fit into rule34's own list (its cookie holds about 4,000 characters)", []],
     ["steamy34_bl_account", "Your account's blacklist", `What your account's blacklist held the last time Options was open – for the "not on your account yet" marks`, {}],
     ["steamy34_bltimes", "Blacklist dates", "When you blacklisted each tag", {}],
@@ -8756,6 +8789,7 @@
                     storage – nothing is uploaded or shared.
                 </div>
             </div>
+            <div class="s34-privacy-backup"></div>
             <div class="s34-privacy-note">
                 The script only talks to rule34.xxx itself (loading pages, pictures and tag
                 suggestions – just like browsing), and only sends something to your account when you
@@ -8770,6 +8804,7 @@
             </div>
             <div class="s34-privacy-list"></div>
             <div class="s34-privacy-actions">
+                <button type="button" class="s34-btn" data-pv="notes">✎ Your notes</button>
                 <button type="button" class="s34-btn" data-pv="export">⬇ Export a backup first</button>
                 <button type="button" class="s34-btn s34-danger" data-pv="all">Delete all steamy34 data</button>
             </div>
@@ -8778,6 +8813,14 @@
                 or open the Tampermonkey dashboard → steamy34 → <i>Storage</i> tab.
                 Downloaded files are normal files in your downloads folder – steamy34 never touches them.
             </div>`;
+    const backupEl = wrap.querySelector(".s34-privacy-backup");
+    if (backupEl) {
+      const t = lastBackupAt();
+      const days = t ? Math.floor((Date.now() - t) / 864e5) : 0;
+      backupEl.innerHTML = t ? `Last backup: <b>${new Date(t).toLocaleDateString()}</b>${days ? ` (${days} day${days === 1 ? "" : "s"} ago)` : " (today)"} – it is the only copy of your notes, collections and marks.` : "No backup yet – your notes, collections and marks live only on this device. The button below writes one file.";
+    }
+    const notesBtn = wrap.querySelector('[data-pv="notes"]');
+    if (notesBtn && CONFIG.extras === false) notesBtn.hidden = true;
     const list = wrap.querySelector(".s34-privacy-list");
     function render() {
       list.replaceChildren();
@@ -8801,8 +8844,8 @@
         }, 0);
         total += size;
         const count = ["steamy34_sbmenu_open", "steamy34_video", "steamy34_settings", "steamy34_lastsearch"].includes(key) ? null : key === "steamy34_api" ? null : key === "steamy34_favindex" ? v && Array.isArray(v.posts) ? v.posts.length : 0 : key === "steamy34_bl_account" ? v && Array.isArray(v.tags) ? v.tags.length : 0 : storedCount(v);
-        const row = document.createElement("div");
-        row.className = "s34-privacy-row" + (size ? "" : " s34-privacy-empty");
+        const row2 = document.createElement("div");
+        row2.className = "s34-privacy-row" + (size ? "" : " s34-privacy-empty");
         const info = document.createElement("div");
         info.className = "s34-privacy-info";
         const name = document.createElement("div");
@@ -8839,8 +8882,8 @@
           render();
           showToast(`Deleted: ${label}.`);
         });
-        row.append(info, amount, clear);
-        list.appendChild(row);
+        row2.append(info, amount, clear);
+        list.appendChild(row2);
       });
       wrap.querySelector(".s34-privacy-total").textContent = "Total " + formatSize(total);
     }
@@ -8848,6 +8891,7 @@
       const act = e.target.closest("[data-pv]");
       if (!act) return;
       if (act.dataset.pv === "export") exportBackup();
+      else if (act.dataset.pv === "notes") document.dispatchEvent(new CustomEvent("s34-open-notes"));
       else if (act.dataset.pv === "all") {
         if (!confirm("Delete ALL steamy34 data from this computer?\n\nSettings, saved & recent searches, favourite tags, downloaded / viewed marks and everything else listed here will be gone. This can't be undone.\n\nYour blacklist (kept by rule34.xxx) and your downloaded files are not touched.")) return;
         const keys = typeof GM_listValues === "function" ? GM_listValues() : STORED_DATA.map((d) => d[0]);
@@ -8898,9 +8942,9 @@
   var BL_FILTER_RE = /^(rating|score|user|id|md5|width|height|sort|source|fav|pool|parent|status|ratio|filetype|date|order):/i;
   function refreshBlockStates() {
     markBlocklisted();
-    document.querySelectorAll('#tag-sidebar li[class*="tag-type-"]').forEach((row) => {
-      const btn = row.querySelector(".r34-block-btn");
-      const tag = getTagFromRow(row);
+    document.querySelectorAll('#tag-sidebar li[class*="tag-type-"]').forEach((row2) => {
+      const btn = row2.querySelector(".r34-block-btn");
+      const tag = getTagFromRow(row2);
       if (btn && tag) styleButton(btn, isBlocked(tag));
     });
     const count = document.querySelector(".s34-blbtn-count");
@@ -9277,8 +9321,8 @@
       const keys = Object.keys(m).sort((a, b) => m[a] - m[b]);
       const box2 = $(".s34-blm-muted-box");
       box2.hidden = !keys.length;
-      const row = $(".s34-blm-muted");
-      row.replaceChildren();
+      const row2 = $(".s34-blm-muted");
+      row2.replaceChildren();
       keys.forEach((t) => {
         const left = m[t] - Date.now();
         const chip = document.createElement("span");
@@ -9291,7 +9335,7 @@
           renderMuted();
           if (opts.onChange) opts.onChange();
         });
-        row.appendChild(chip);
+        row2.appendChild(chip);
       });
     }
     renderMuted();
@@ -9445,15 +9489,15 @@
   }
   function postPageTagCounts(doc) {
     const counts = {};
-    (doc || document).querySelectorAll('#tag-sidebar li[class*="tag-type-"]').forEach((row) => {
-      const m = row.className.match(/tag-type-([a-z]+)/);
-      if (m && getTagFromRow(row)) counts[m[1]] = (counts[m[1]] || 0) + 1;
+    (doc || document).querySelectorAll('#tag-sidebar li[class*="tag-type-"]').forEach((row2) => {
+      const m = row2.className.match(/tag-type-([a-z]+)/);
+      if (m && getTagFromRow(row2)) counts[m[1]] = (counts[m[1]] || 0) + 1;
     });
     return counts;
   }
   function tagSumIdRow(id, score, vote) {
-    const row = document.createElement("div");
-    row.className = "s34-tagsum-id";
+    const row2 = document.createElement("div");
+    row2.className = "s34-tagsum-id";
     const num = document.createElement("button");
     num.type = "button";
     num.className = "s34-tagsum-num";
@@ -9468,7 +9512,7 @@
     sc.className = "s34-tagsum-score";
     sc.title = "Score";
     sc.textContent = "★ " + (score != null && score !== "" ? score : "…");
-    row.append(num, sc);
+    row2.append(num, sc);
     if (vote) {
       const btn = document.createElement("button");
       btn.type = "button";
@@ -9491,12 +9535,12 @@
         setBusy(btn, false);
         if (res === null) return;
         setOn(true);
-        if (res) setTagSumScore(row, res);
+        if (res) setTagSumScore(row2, res);
         showToast("Voted ▲");
       });
-      row.appendChild(btn);
+      row2.appendChild(btn);
     }
-    return row;
+    return row2;
   }
   function setTagSumScore(scope, score) {
     if (!scope || score == null || score === "") return;
@@ -9759,12 +9803,12 @@
     box.replaceChildren();
     const id = postIdFrom(state.postUrl);
     setTagSumScore(state.overlay, info.score);
-    const row = document.createElement("div");
-    row.className = "s34-pv-stats";
+    const row2 = document.createElement("div");
+    row2.className = "s34-pv-stats";
     const score = document.createElement("span");
     score.className = "s34-pv-score";
     score.textContent = "★ " + (info.score != null ? info.score : "…");
-    row.appendChild(score);
+    row2.appendChild(score);
     const vote = document.createElement("button");
     vote.type = "button";
     vote.className = "s34-pv-vote";
@@ -9793,14 +9837,14 @@
       }
       showToast("Voted ▲");
     });
-    row.appendChild(vote);
+    row2.appendChild(vote);
     [info.size, info.rating].filter(Boolean).forEach((t) => {
       const s = document.createElement("span");
       s.className = "s34-pv-pill";
       s.textContent = t;
-      row.appendChild(s);
+      row2.appendChild(s);
     });
-    box.appendChild(row);
+    box.appendChild(row2);
     if (info.posted || info.by || info.source || info.sourceText) {
       const chips = document.createElement("div");
       chips.className = "s34-pv-chips2";
@@ -10171,16 +10215,20 @@
       // (Beta 3.9: the Downloads window's pictures)
       notViewed: getUnseen(),
       // (downloaded posts you switched to "not viewed")
-      privateNotes: getAllNotes()
+      privateNotes: getAllNotes(),
       // (3.18) your notes on posts
+      laterDone: GM_getValue(LATER_DONE_KEY, {}) || {}
+      // (extras) Watch later progress
     };
   }
   function exportBackup() {
     const data = collectBackupData();
     const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
     saveBlob(blob, "steamy34_backup_" + (/* @__PURE__ */ new Date()).toISOString().slice(0, 10) + ".json");
+    markBackupSaved();
     showToast("Backup saved to your downloads.");
   }
+  window.addEventListener("s34-backup-now", () => exportBackup());
   var FLASH_KEY = "s34_flash";
   function reloadWithMessage(text) {
     try {
@@ -10272,6 +10320,7 @@
       });
       GM_setValue(DLTHUMBS_KEY, pics);
       GM_setValue(UNSEEN_KEY, Object.assign({}, obj(d.notViewed), getUnseen()));
+      GM_setValue(LATER_DONE_KEY, Object.assign({}, obj(d.laterDone), GM_getValue(LATER_DONE_KEY, {}) || {}));
     } catch (e) {
     }
     try {
@@ -10638,8 +10687,8 @@
     if (document.querySelector(".s34-tipslink")) return;
     const gear = document.querySelector(".s34-gear.s34-inline");
     if (!gear) return;
-    const row = document.createElement("div");
-    row.className = "s34-tipslink";
+    const row2 = document.createElement("div");
+    row2.className = "s34-tipslink";
     const link = document.createElement("button");
     link.type = "button";
     link.innerHTML = '<span class="s34-qmark">?</span> Shortcuts &amp; tips';
@@ -10650,14 +10699,14 @@
     news.innerHTML = SPARKLE_SVG + " What's new";
     news.title = "Changelog – what changed in each version";
     news.addEventListener("click", () => openChangelog(null));
-    row.append(link, news);
-    gear.after(row);
+    row2.append(link, news);
+    gear.after(row2);
     const brand = document.createElement("div");
     brand.className = "s34-brand";
     brand.title = "steamy34 " + CURRENT_VERSION;
     brand.innerHTML = `<img src="${logoData()}" alt=""><span>steamy34</span><small class="s34-brand-ver"></small>`;
     brand.querySelector("small").textContent = CURRENT_VERSION;
-    row.after(brand);
+    row2.after(brand);
   }
 
   // src/features/welcome.js
@@ -10771,12 +10820,12 @@
       const t = l ? ` title="${l.what.join(" · ").replace(/"/g, "&quot;")}"` : "";
       return `<span class="s34-kb-key ${cls}${l ? " s34-kb-lit" : ""}" data-code="${code}"${l ? ` style="--kc:${l.color}"` : ""}${t}><b>${label}</b>${l && l.short ? `<i>${l.short}</i>` : ""}</span>`;
     };
-    const row = (codes, extra = "") => `<div class="s34-kb-row">${extra}${codes.map((c) => key("Key" + c, c)).join("")}</div>`;
+    const row2 = (codes, extra = "") => `<div class="s34-kb-row">${extra}${codes.map((c) => key("Key" + c, c)).join("")}</div>`;
     return `<div class="s34-kb" aria-hidden="true">
         <div class="s34-kb-main">
             <div class="s34-kb-row">${key("Escape", "Esc", "s34-kb-wide")}</div>
-            ${row("QWERTYUIOP".split(""))}
-            ${row("ASDFGHJKL".split(""), '<span class="s34-kb-pad"></span>').replace("</div>", key("Enter", "Enter", "s34-kb-wide") + "</div>")}
+            ${row2("QWERTYUIOP".split(""))}
+            ${row2("ASDFGHJKL".split(""), '<span class="s34-kb-pad"></span>').replace("</div>", key("Enter", "Enter", "s34-kb-wide") + "</div>")}
             <div class="s34-kb-row">${key("ShiftLeft", "Shift", "s34-kb-wider")}${"ZXCVBNM".split("").map((c) => key("Key" + c, c)).join("")}${key("Comma", ",")}${key("Period", ".")}</div>
             <div class="s34-kb-row">${key("ControlLeft", "Ctrl", "s34-kb-wide")}${key("Space", "Space", "s34-kb-space")}</div>
         </div>
@@ -11078,9 +11127,9 @@
                 ${s.note ? `<p class="s34-wel-note">${s.note}</p>` : ""}`;
       stage.querySelector("h3").textContent = s.title;
       stage.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => go(+b.dataset.go)));
-      stage.querySelectorAll(".s34-wel-themes[data-pick]").forEach((row) => {
-        const p = s.picks[+row.dataset.pick];
-        row.querySelectorAll("button").forEach((b) => {
+      stage.querySelectorAll(".s34-wel-themes[data-pick]").forEach((row2) => {
+        const p = s.picks[+row2.dataset.pick];
+        row2.querySelectorAll("button").forEach((b) => {
           const v = p.options[+b.dataset.o][0];
           b.classList.toggle("s34-on", CONFIG[p.key] === v);
           b.addEventListener("click", () => {
@@ -11907,6 +11956,7 @@
         w.body.appendChild(bar);
       }
       addFolderImport(w.body, render);
+      w.body.dispatchEvent(new CustomEvent("s34-downloads-rendered", { bubbles: true, detail: { body: w.body, render } }));
       const q = filterText.trim().toLowerCase().replace(/^#/, "");
       if (q) {
         const words = q.split(/\s+/).map((x) => x.replace(/ /g, "_"));
@@ -12352,8 +12402,8 @@
       keep.title = "Takes the other " + (g.length - 1) + " out of " + scopeName() + " – Undo brings them back";
       keep.addEventListener("click", () => takeOut(g.filter((x) => x !== best).map((x) => x.id)));
       top.append(t, keep);
-      const row = document.createElement("div");
-      row.className = "s34-la-row";
+      const row2 = document.createElement("div");
+      row2.className = "s34-la-row";
       g.slice().sort((a, b) => a === best ? -1 : b === best ? 1 : 0).forEach((p) => {
         const card = document.createElement("div");
         card.className = "s34-la-card" + (p === best ? " s34-la-best" : "");
@@ -12383,9 +12433,9 @@
         out.title = "Take this one out of " + scopeName();
         out.addEventListener("click", () => takeOut([p.id]));
         card.append(link, meta, out);
-        row.appendChild(card);
+        row2.appendChild(card);
       });
-      box.append(top, row);
+      box.append(top, row2);
       return box;
     }
     async function fillScores(groups) {
@@ -12854,8 +12904,8 @@
     return posts.slice().sort((a, b) => ranks.get(String(a.id)) - ranks.get(String(b.id)));
   }
   function buildFindRow({ value, placeholder, onSearch, shuffled, onShuffle }) {
-    const row = document.createElement("div");
-    row.className = "s34-win-tools s34-find";
+    const row2 = document.createElement("div");
+    row2.className = "s34-win-tools s34-find";
     const input = document.createElement("input");
     input.type = "search";
     input.className = "s34-dlw-filter s34-find-in";
@@ -12885,7 +12935,7 @@
         }
       }, 250);
     });
-    row.appendChild(input);
+    row2.appendChild(input);
     if (onShuffle) {
       const b = document.createElement("button");
       b.type = "button";
@@ -12893,9 +12943,9 @@
       b.textContent = shuffled ? "🔀 Shuffle again" : "🔀 Shuffle";
       b.title = shuffled ? "A new mix" : "Show the posts in random order – the popup follows it, your own order stays as it is";
       b.addEventListener("click", onShuffle);
-      row.appendChild(b);
+      row2.appendChild(b);
     }
-    return row;
+    return row2;
   }
   var FIND_PART = 60;
   function buildPostTiles(w, posts, { caption, covered }) {
@@ -13738,6 +13788,10 @@
         const n = document.createElement("div");
         n.className = "s34-coll-n";
         n.textContent = c.posts.length + (c.posts.length === 1 ? " post" : " posts");
+        if (c.id === LATER_ID && CONFIG.extras !== false) {
+          const open = laterOpenCount();
+          if (open !== c.posts.length) n.textContent += " · " + open + " open";
+        }
         card.append(cover, name, n);
         if (c.note) {
           const note = document.createElement("div");
@@ -14982,7 +15036,7 @@
     }
   }
   function fwTagCount(doc, tag) {
-    const li = Array.from(doc.querySelectorAll("#tag-sidebar li")).find((row) => Array.from(row.querySelectorAll('a[href*="tags="]')).some((a) => {
+    const li = Array.from(doc.querySelectorAll("#tag-sidebar li")).find((row2) => Array.from(row2.querySelectorAll('a[href*="tags="]')).some((a) => {
       try {
         return (new URL(a.getAttribute("href"), location.href).searchParams.get("tags") || "").trim().toLowerCase() === tag;
       } catch (e) {
@@ -15339,8 +15393,8 @@
       const have = laHaveSet(), thumbs = laThumbsLoad();
       w.setSub(all.length > 1 ? `${all.length} uploads of the same picture · oldest first` : "No look-alikes left");
       w.body.replaceChildren();
-      const row = document.createElement("div");
-      row.className = "s34-la-row s34-la-of-row";
+      const row2 = document.createElement("div");
+      row2.className = "s34-la-row s34-la-of-row";
       all.forEach((k, i) => {
         const card = document.createElement("div");
         card.className = "s34-la-card" + (k === id ? " s34-la-best" : "");
@@ -15372,9 +15426,9 @@
           });
           card.appendChild(out);
         }
-        row.appendChild(card);
+        row2.appendChild(card);
       });
-      w.body.appendChild(row);
+      w.body.appendChild(row2);
       const note = document.createElement("div");
       note.className = "s34-win-note";
       note.textContent = 'Compared by their thumbnails, only on this device – it can be wrong: ✕ on a picture says "not the same". Click a picture to open the post.';
@@ -15511,9 +15565,9 @@
     refreshSavedUi();
     return i < 0;
   }
-  function askSavedSearchOpen(row) {
+  function askSavedSearchOpen(row2) {
     document.querySelectorAll(".s34-ss-menu").forEach((m) => m.remove());
-    const q = row.dataset.ss;
+    const q = row2.dataset.ss;
     const menu = document.createElement("div");
     menu.className = "s34-cmenu s34-ss-menu";
     menu.innerHTML = '<div class="s34-cmenu-head">Open this search…</div><button type="button" class="s34-cmenu-item" data-o="page"><span class="s34-cmenu-name">Here, as the posts page</span></button><button type="button" class="s34-cmenu-item" data-o="window"><span class="s34-cmenu-name">In the Following window</span></button><label class="s34-ss-remember"><input type="checkbox"> Always do this</label>';
@@ -15526,14 +15580,14 @@
       }
       menu.remove();
       if (b.dataset.o === "window") openFollowPopup(fwKeySearch(q));
-      else location.href = row.getAttribute("href");
+      else location.href = row2.getAttribute("href");
     });
     document.body.appendChild(menu);
-    const r = row.getBoundingClientRect();
+    const r = row2.getBoundingClientRect();
     menu.style.left = Math.max(8, Math.min(r.left, window.innerWidth - menu.offsetWidth - 8)) + "px";
     menu.style.top = Math.min(r.bottom + 4, window.innerHeight - menu.offsetHeight - 8) + "px";
     const off = (e) => {
-      if (!menu.contains(e.target) && !row.contains(e.target)) {
+      if (!menu.contains(e.target) && !row2.contains(e.target)) {
         menu.remove();
         document.removeEventListener("mousedown", off, true);
       }
@@ -15597,13 +15651,13 @@
         toggleSavedSearch(x.dataset.ssX);
         return;
       }
-      const row = e.target.closest("[data-ss]");
-      if (row && e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+      const row2 = e.target.closest("[data-ss]");
+      if (row2 && e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
         const mode = CONFIG.savedSearchOpen;
         if (mode === "page") return;
         e.preventDefault();
-        if (mode === "window") openFollowPopup(fwKeySearch(row.dataset.ss));
-        else askSavedSearchOpen(row);
+        if (mode === "window") openFollowPopup(fwKeySearch(row2.dataset.ss));
+        else askSavedSearchOpen(row2);
         return;
       }
       const t = e.target.closest('[data-fb="manage"]');
@@ -15963,8 +16017,8 @@
     } catch (e) {
     }
     if (!canFollowType(type)) {
-      const row = Array.from(document.querySelectorAll('#tag-sidebar li[class*="tag-type-"]')).find((li) => getTagFromRow(li).toLowerCase() === tag);
-      type = row ? (/tag-type-([a-z]+)/.exec(row.className) || [])[1] || "" : "";
+      const row2 = Array.from(document.querySelectorAll('#tag-sidebar li[class*="tag-type-"]')).find((li) => getTagFromRow(li).toLowerCase() === tag);
+      type = row2 ? (/tag-type-([a-z]+)/.exec(row2.className) || [])[1] || "" : "";
     }
     const list = document.querySelector(".image-list");
     if (!canFollowType(type) || !list) return;
@@ -15980,15 +16034,15 @@
   function addFollowButtonsToRows() {
     if (!CONFIG.followButtons) return;
     const d = getFollowing();
-    document.querySelectorAll('#tag-sidebar li[class*="tag-type-"]').forEach((row) => {
-      const type = (/tag-type-([a-z]+)/.exec(row.className) || [])[1];
-      if (!canFollowType(type) || row.querySelector(".r34-follow-btn")) return;
-      const tag = getTagFromRow(row);
+    document.querySelectorAll('#tag-sidebar li[class*="tag-type-"]').forEach((row2) => {
+      const type = (/tag-type-([a-z]+)/.exec(row2.className) || [])[1];
+      if (!canFollowType(type) || row2.querySelector(".r34-follow-btn")) return;
+      const tag = getTagFromRow(row2);
       if (!tag) return;
       const btn = makeFollowButton(tag, "r34-follow-btn", d, type);
-      const before = row.querySelector(".r34-add-btn, .r34-block-btn");
+      const before = row2.querySelector(".r34-add-btn, .r34-block-btn");
       if (before) before.before(btn);
-      else row.appendChild(btn);
+      else row2.appendChild(btn);
     });
   }
   var followBoxAll = false;
@@ -16023,14 +16077,14 @@
   var fbDragClickBlock = 0;
   function setupFollowBoxDrag(box) {
     let drag = null;
-    const rowsNow = () => Array.from(box.querySelectorAll(".s34-follow-row:not(.s34-follow-allrow)"));
+    const rowsNow = () => Array.from(box.querySelectorAll(".s34-follow-row:not(.s34-follow-allrow):not(.s34-ib-open)"));
     box.addEventListener("dragstart", (e) => {
       if (e.target.closest && e.target.closest(".s34-follow-row")) e.preventDefault();
     });
     box.addEventListener("pointerdown", (e) => {
       if (e.button !== 0 || e.pointerType === "touch") return;
-      const row = e.target.closest(".s34-follow-row:not(.s34-follow-allrow)");
-      if (row && rowsNow().length > 1) drag = { row, y: e.clientY, on: false };
+      const row2 = e.target.closest(".s34-follow-row:not(.s34-follow-allrow):not(.s34-ib-open)");
+      if (row2 && rowsNow().length > 1) drag = { row: row2, y: e.clientY, on: false };
     });
     window.addEventListener("pointermove", (e) => {
       if (!drag) return;
@@ -16141,6 +16195,7 @@
     const head = `<div class="s34-follow-head">${BELL_SVG}<b>Following</b><a href="#" data-fb="manage">Manage</a></div>`;
     if (!d.artists.length) {
       box.innerHTML = head + `<div class="s34-follow-none">Follow an artist${CONFIG.followMore ? ", a character or a series" : ""} with the ${BELL_TEXT} next to their name in a post. Their new posts show up here.</div>`;
+      box.dispatchEvent(new CustomEvent("s34-followbox-rendered", { bubbles: true, detail: { box } }));
       return;
     }
     const items = d.artists.map((a) => ({ a }));
@@ -16149,8 +16204,9 @@
     const shown = followBoxAll ? order : order.slice(0, FOLLOW_BOX_ROWS);
     const tot = followTotals(d);
     const badgeHtml = (badge) => badge ? `<small class="s34-has-new">${badge}</small>` : "";
-    const row = (key, label, badge, cls, href) => `<a href="${escapeHtml(href)}" class="s34-follow-row ${cls}${open === (key === "all" ? FW_ALL : fwKeyArtist(key)) ? " s34-on" : ""}" data-fb="${escapeHtml(key)}"><span>${label}</span>${badgeHtml(badge)}</a>`;
-    box.innerHTML = head + (d.artists.length > 1 ? row("all", followAllLabel(d), tot.text, "s34-follow-allrow", plainSearchUrl(groupQuery(followGroups(d)[0]))) : "") + shown.map((x) => row(x.a.tag, escapeHtml(prettyTag(x.a.tag)), newText(x.a), "s34-follow-t-" + followType(x.a), plainSearchUrl(x.a.tag))).join("") + (order.length > FOLLOW_BOX_ROWS ? `<a href="#" class="s34-follow-more" data-fb="more">${followBoxAll ? "Show less" : "Show all " + order.length}</a>` : "");
+    const row2 = (key, label, badge, cls, href) => `<a href="${escapeHtml(href)}" class="s34-follow-row ${cls}${open === (key === "all" ? FW_ALL : fwKeyArtist(key)) ? " s34-on" : ""}" data-fb="${escapeHtml(key)}"><span>${label}</span>${badgeHtml(badge)}</a>`;
+    box.innerHTML = head + (d.artists.length > 1 ? row2("all", followAllLabel(d), tot.text, "s34-follow-allrow", plainSearchUrl(groupQuery(followGroups(d)[0]))) : "") + shown.map((x) => row2(x.a.tag, escapeHtml(prettyTag(x.a.tag)), newText(x.a), "s34-follow-t-" + followType(x.a), plainSearchUrl(x.a.tag))).join("") + (order.length > FOLLOW_BOX_ROWS ? `<a href="#" class="s34-follow-more" data-fb="more">${followBoxAll ? "Show less" : "Show all " + order.length}</a>` : "");
+    box.dispatchEvent(new CustomEvent("s34-followbox-rendered", { bubbles: true, detail: { box } }));
   }
   var feedSeenBefore = null;
   function thumbArtists(thumb, tags) {
@@ -17150,6 +17206,7 @@
     const i = c.posts.findIndex((p) => String(p.id) === String(id));
     if (i >= 0) {
       c.posts.splice(i, 1);
+      setLaterDone(id, false);
       showToast("Taken off Watch later.");
     } else {
       c.posts.unshift({ id, thumb: thumb || "", time: Date.now(), tags: tags || "" });
@@ -17160,6 +17217,66 @@
   function inWatchLater(id) {
     const c = getCollections().find((x) => x.id === LATER_ID);
     return !!c && c.posts.some((p) => String(p.id) === String(id));
+  }
+  var LATER_DONE_KEY = "steamy34_later_done";
+  function laterDoneMap() {
+    try {
+      const v = GM_getValue(LATER_DONE_KEY, {});
+      return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+    } catch (e) {
+      return {};
+    }
+  }
+  function isLaterDone(id) {
+    return !!laterDoneMap()[String(id)];
+  }
+  function setLaterDone(id, on) {
+    const all = laterDoneMap();
+    if (on) all[String(id)] = Date.now();
+    else delete all[String(id)];
+    try {
+      GM_setValue(LATER_DONE_KEY, all);
+    } catch (e) {
+    }
+  }
+  function laterOpenPosts() {
+    const c = getCollections().find((x) => x.id === LATER_ID);
+    return c ? c.posts.filter((p) => !isLaterDone(p.id)) : [];
+  }
+  function laterOpenCount() {
+    return laterOpenPosts().length;
+  }
+  function nextLaterId(exclude) {
+    const p = laterOpenPosts().find((x) => String(x.id) !== String(exclude || ""));
+    return p ? p.id : "";
+  }
+  function markLaterDone() {
+    const st = popupState;
+    if (!st || CONFIG.extras === false) return;
+    const id = postIdFrom(st.postUrl);
+    if (!id) return;
+    if (!inWatchLater(id)) {
+      showToast("Not on Watch later – put it on the list first.");
+      return;
+    }
+    if (isLaterDone(id)) {
+      setLaterDone(id, false);
+      stylePopupExtras();
+      showToast("Back on your open Watch later list.");
+      return;
+    }
+    setLaterDone(id, true);
+    stylePopupExtras();
+    const next = nextLaterId(id);
+    const n = laterOpenCount();
+    showToast(
+      n ? `Done – ${n} still open in Watch later.` : "Done – that was the last open post in Watch later.",
+      next ? "Next open" : null,
+      next ? () => {
+        location.href = location.origin + "/index.php?page=post&s=view&id=" + encodeURIComponent(next);
+      } : null,
+      12e3
+    );
   }
   function toggleWatchLater() {
     const st = popupState;
@@ -17172,11 +17289,11 @@
     if (!st) return;
     const side = st.overlay.querySelector(".s34-pv-row2");
     if (!side) return;
-    let row = st.overlay.querySelector(".s34-pv-more");
-    if (!row) {
-      row = document.createElement("div");
-      row.className = "s34-pv-more";
-      side.after(row);
+    let row2 = st.overlay.querySelector(".s34-pv-more");
+    if (!row2) {
+      row2 = document.createElement("div");
+      row2.className = "s34-pv-more";
+      side.after(row2);
     }
     const abs = (u) => {
       try {
@@ -17192,7 +17309,7 @@
       ["🔍", "Find source", thumb && "https://saucenao.com/search.php?db=999&url=" + encodeURIComponent(thumb), "Who made it? Reverse image search on SauceNAO (opens in a new tab)"],
       ["⤢", "Upscale", isPic && "https://waifu2x.booru.pics/Home/fromlink?denoise=1&scale=2&url=" + encodeURIComponent(media), "Twice the size with Waifu2x (opens in a new tab)"]
     ];
-    row.replaceChildren();
+    row2.replaceChildren();
     links.forEach(([ic, label, href, title]) => {
       if (!href) return;
       const a = document.createElement("a");
@@ -17202,7 +17319,7 @@
       a.rel = "noopener noreferrer";
       a.title = title;
       a.textContent = ic + " " + label + " ↗";
-      row.appendChild(a);
+      row2.appendChild(a);
     });
     const sim = document.createElement("button");
     sim.type = "button";
@@ -17210,7 +17327,7 @@
     sim.textContent = "◫ Similar";
     sim.title = "Posts with the same artist and character, as a strip along the bottom";
     sim.addEventListener("click", () => openSimilarStrip());
-    row.insertBefore(sim, row.firstChild ? row.children[1] || null : null);
+    row2.insertBefore(sim, row2.firstChild ? row2.children[1] || null : null);
     const note = document.createElement("button");
     note.type = "button";
     note.className = "s34-pv-morebtn s34-pv-notebtn";
@@ -17221,14 +17338,14 @@
       syncPopupNotes();
       if (activeNotes) activeNotes.startDraw();
     });
-    row.appendChild(note);
+    row2.appendChild(note);
     const rep = document.createElement("button");
     rep.type = "button";
     rep.className = "s34-pv-morebtn s34-pv-report";
     rep.textContent = "⚑ Report";
     rep.title = "Report this post to rule34's moderators";
     rep.addEventListener("click", () => reportPost(postIdFrom(st.postUrl)));
-    row.appendChild(rep);
+    row2.appendChild(rep);
   }
   async function openSimilarStrip(refresh) {
     const st = popupState;
@@ -17411,6 +17528,16 @@
       const on = inWatchLater(id);
       later.classList.toggle("s34-on", on);
       later.title = on ? "On your Watch later list – click to take it off" : "Watch later – a list for posts to look at properly later";
+    }
+    const laterDoneBtn = st.overlay.querySelector(".s34-pv-laterdone");
+    if (laterDoneBtn) {
+      const onList = CONFIG.extras !== false && inWatchLater(id);
+      const done = onList && isLaterDone(id);
+      laterDoneBtn.hidden = !onList;
+      laterDoneBtn.style.gridColumn = onList ? "1 / -1" : "";
+      laterDoneBtn.classList.toggle("s34-on", done);
+      laterDoneBtn.style.color = done ? "#8ab4f8" : "";
+      laterDoneBtn.title = !onList ? "Watch later: put the post on the list first" : done ? "Done – click to put it back on the open list" : "Done with this post – it leaves the open list (the post stays in Watch later)";
     }
     styleICame(st.overlay.querySelector(".s34-pv-icame"), id);
     const marks = st.overlay.querySelector(".s34-pv-marks");
@@ -17654,7 +17781,7 @@
       if (b.dataset.fa === "select") setSelectMode(!selectMode);
       else markAllFavourites(b.dataset.fa);
     });
-    const row = bar.querySelector(".s34-favcoll-list");
+    const row2 = bar.querySelector(".s34-favcoll-list");
     cols.forEach((c) => {
       const b = document.createElement("button");
       b.type = "button";
@@ -17662,7 +17789,7 @@
       b.querySelector("span").textContent = c.name;
       b.querySelector("small").textContent = c.posts.length;
       b.addEventListener("click", () => openCollectionsWindow(c.id));
-      row.appendChild(b);
+      row2.appendChild(b);
     });
     list.before(bar);
     showCollectionChips();
@@ -18339,7 +18466,7 @@
       artist: names("artist")
     };
     const filename = buildFilename(url, tags, readPostSize(doc), postIdFrom(a.href));
-    const ok = await saveUrlAs(url, filename, a.href, { artist: (tags.artist || [])[0] });
+    const ok = await saveUrlAs(url, filename, a.href, { artist: (tags.artist || [])[0], postId: postIdFrom(a.href) });
     const img = thumb.querySelector("img");
     if (ok) rememberDownload(thumbPostId(thumb), { thumb: img ? img.getAttribute("src") : "", tags });
     return ok;
@@ -18747,11 +18874,11 @@
     const found = findAiFilterBox();
     if (!found) return;
     const { box, input } = found;
-    const row = document.createElement("label");
-    row.className = "s34-q-switch s34-q-ai";
-    row.title = "The site's own AI filter: hides posts tagged as AI-generated";
-    row.innerHTML = '<input type="checkbox"><span class="s34-q-track"></span>Filter AI posts';
-    const mine = row.querySelector("input");
+    const row2 = document.createElement("label");
+    row2.className = "s34-q-switch s34-q-ai";
+    row2.title = "The site's own AI filter: hides posts tagged as AI-generated";
+    row2.innerHTML = '<input type="checkbox"><span class="s34-q-track"></span>Filter AI posts';
+    const mine = row2.querySelector("input");
     const sync = () => {
       mine.checked = input.checked;
     };
@@ -18765,8 +18892,8 @@
     while (hide.parentElement && hide.parentElement.children.length === 1 && /^(LI|UL|OL)$/.test(hide.parentElement.tagName)) hide = hide.parentElement;
     hide.classList.add("s34-ai-original");
     const head = panel.querySelector(".s34-q-head");
-    if (head) head.after(row);
-    else panel.prepend(row);
+    if (head) head.after(row2);
+    else panel.prepend(row2);
   }
   function mount12() {
     applyHideClasses();
@@ -19423,8 +19550,8 @@
       field.focus();
     });
     function menuItem(label, sub, onClick, onDelete, badge) {
-      const row = document.createElement("div");
-      row.className = "s34-sb-item";
+      const row2 = document.createElement("div");
+      row2.className = "s34-sb-item";
       const main = document.createElement("div");
       main.className = "s34-sb-item-main";
       const l = document.createElement("div");
@@ -19446,7 +19573,7 @@
       }
       main.title = "Search: " + (sub || label);
       main.addEventListener("click", onClick);
-      row.appendChild(main);
+      row2.appendChild(main);
       if (onDelete) {
         const del = document.createElement("button");
         del.type = "button";
@@ -19458,9 +19585,9 @@
           onDelete();
           renderMenu();
         });
-        row.appendChild(del);
+        row2.appendChild(del);
       }
-      return row;
+      return row2;
     }
     function renderMenu() {
       menu.replaceChildren();
@@ -20023,14 +20150,14 @@
     return btn;
   }
   function addSearchButtons() {
-    document.querySelectorAll('#tag-sidebar li[class*="tag-type-"]').forEach((row) => {
-      if (row.querySelector(".r34-add-btn")) return;
-      const tag = getTagFromRow(row);
+    document.querySelectorAll('#tag-sidebar li[class*="tag-type-"]').forEach((row2) => {
+      if (row2.querySelector(".r34-add-btn")) return;
+      const tag = getTagFromRow(row2);
       if (!tag) return;
       const btn = makeAddButton(tag, "r34-add-btn");
-      const block = row.querySelector(".r34-block-btn");
+      const block = row2.querySelector(".r34-block-btn");
       if (block) block.before(btn);
-      else row.appendChild(btn);
+      else row2.appendChild(btn);
     });
     const box = searchBox();
     if (box && !box.value.trim()) {
@@ -20053,9 +20180,9 @@
   var tagTypeSaveTimer = null;
   function learnTagTypes(doc) {
     let learned = 0;
-    doc.querySelectorAll('#tag-sidebar li[class*="tag-type-"]').forEach((row) => {
-      const m = row.className.match(/tag-type-([a-z]+)/);
-      const tag = getTagFromRow(row).toLowerCase();
+    doc.querySelectorAll('#tag-sidebar li[class*="tag-type-"]').forEach((row2) => {
+      const m = row2.className.match(/tag-type-([a-z]+)/);
+      const tag = getTagFromRow(row2).toLowerCase();
       if (!m || !tag) return;
       if (tagTypes.get(tag) !== m[1]) {
         tagTypes.set(tag, m[1]);
@@ -20178,17 +20305,17 @@
     const blockedSet = ctx.blockedSet;
     groups.forEach(([type, list]) => {
       if (!list.length) return;
-      const row = document.createElement("div");
-      row.className = "s34-chiprow";
-      list.slice(0, CONFIG.tagBarMax).forEach((t) => row.appendChild(makeChip(t, type, blockedSet, ctx.words)));
+      const row2 = document.createElement("div");
+      row2.className = "s34-chiprow";
+      list.slice(0, CONFIG.tagBarMax).forEach((t) => row2.appendChild(makeChip(t, type, blockedSet, ctx.words)));
       if (list.length > CONFIG.tagBarMax) {
         const more = document.createElement("span");
         more.className = "s34-chip-more";
         more.textContent = "+" + (list.length - CONFIG.tagBarMax);
         more.title = list.slice(CONFIG.tagBarMax).map(prettyTag).join(", ");
-        row.appendChild(more);
+        row2.appendChild(more);
       }
-      bar.appendChild(row);
+      bar.appendChild(row2);
     });
     if (!bar.childElementCount && thumb.dataset.s34Lookup === "queued") {
       const wait = document.createElement("span");
@@ -21820,7 +21947,7 @@
     const g = readPostTags(doc);
     const names = (k) => (g[k] || []).map((x) => x.tag);
     const tags = { copyright: names("copyright"), character: names("character"), artist: names("artist") };
-    const ok = await saveUrlAs(file, buildFilename(file, tags, readPostSize(doc), id), url, { artist: (tags.artist || [])[0] });
+    const ok = await saveUrlAs(file, buildFilename(file, tags, readPostSize(doc), id), url, { artist: (tags.artist || [])[0], postId: id });
     if (ok) rememberDownload(id, { thumb, tags });
     return ok;
   }
@@ -21938,6 +22065,181 @@
       w.body.querySelectorAll(".s34-stat-top")[i].querySelectorAll(".s34-stat-name").forEach((el, j) => {
         el.textContent = prettyTag(list[j][0]);
       });
+    });
+  }
+
+  // src/features/extras-pure.js
+  function findStoredDuplicate(map, id, hash, size) {
+    if (!hash) return "";
+    const hit = Object.entries(map || {}).find(([k, v]) => k !== String(id) && v && v.hash === hash && (!v.size || v.size === size));
+    return hit ? hit[0] : "";
+  }
+  function formatBytes(n) {
+    const b = Math.max(0, +n || 0);
+    if (b < 1024) return b + " B";
+    if (b < 1024 * 1024) return (b / 1024).toFixed(b < 10240 ? 1 : 0) + " KB";
+    if (b < 1024 * 1024 * 1024) return (b / 1024 / 1024).toFixed(1) + " MB";
+    return (b / 1024 / 1024 / 1024).toFixed(2) + " GB";
+  }
+  function libraryReport(files, markedIds) {
+    const list = Array.isArray(files) ? files : [];
+    const marked = new Set((markedIds || []).map(String));
+    const found = /* @__PURE__ */ new Map();
+    for (const f of list) {
+      if (!f || !f.id) continue;
+      const id = String(f.id);
+      if (!found.has(id)) found.set(id, []);
+      found.get(id).push(f);
+    }
+    return {
+      total: list.length,
+      bytes: list.reduce((s, f) => s + (+(f && f.size) || 0), 0),
+      found,
+      missing: [...marked].filter((id) => !found.has(id)),
+      unknown: list.filter((f) => f && f.id && !marked.has(String(f.id))),
+      noId: list.filter((f) => f && !f.id)
+    };
+  }
+  function sameSizeGroups(files) {
+    const by = /* @__PURE__ */ new Map();
+    for (const f of files || []) {
+      const size = +(f && f.size) || 0;
+      if (!f || size <= 0) continue;
+      if (!by.has(size)) by.set(size, []);
+      by.get(size).push(f);
+    }
+    return [...by.values()].filter((g) => g.length > 1).map((g) => ({ size: g[0].size, files: g }));
+  }
+  function duplicateClusters(entries) {
+    const by = /* @__PURE__ */ new Map();
+    for (const f of entries || []) {
+      if (!f || !f.hash) continue;
+      const key = f.size + ":" + f.hash;
+      if (!by.has(key)) by.set(key, []);
+      by.get(key).push(f);
+    }
+    return [...by.values()].filter((g) => g.length > 1);
+  }
+
+  // src/features/dup-guard.js
+  var postPageUrl2 = (id) => "index.php?page=post&s=view&id=" + encodeURIComponent(id);
+  var HASH_KEY = "steamy34_filehashes";
+  var HASH_LIMIT = 3e3;
+  var HASH_MAX_FILE = 64 * 1024 * 1024;
+  var asking = null;
+  function dupGuardOn() {
+    return CONFIG.extras !== false && CONFIG.dupGuard !== false;
+  }
+  function getHashes() {
+    let v = {};
+    try {
+      v = GM_getValue(HASH_KEY, {});
+    } catch (e) {
+    }
+    if (!v || typeof v !== "object" || Array.isArray(v)) return {};
+    const out = {};
+    Object.entries(v).forEach(([id, h]) => {
+      if (h && typeof h.hash === "string" && h.hash) out[String(id)] = { hash: h.hash, size: +h.size || 0, at: +h.at || 0 };
+    });
+    return out;
+  }
+  function saveHashes(map) {
+    const list = Object.entries(map).sort((a, b) => (b[1].at || 0) - (a[1].at || 0)).slice(0, HASH_LIMIT);
+    try {
+      GM_setValue(HASH_KEY, Object.fromEntries(list));
+    } catch (e) {
+    }
+  }
+  function rememberHashes(entries) {
+    const ids = Object.keys(entries || {});
+    if (!ids.length) return;
+    const map = getHashes();
+    ids.forEach((id) => {
+      const e = entries[id];
+      if (id && e && e.hash) map[String(id)] = { hash: e.hash, size: +e.size || 0, at: Date.now() };
+    });
+    saveHashes(map);
+  }
+  async function hashBlob(blob) {
+    const subtle = typeof window !== "undefined" && window.crypto && window.crypto.subtle;
+    if (!subtle || !blob || !blob.size) return "";
+    const buf = await blob.arrayBuffer();
+    const digest = await window.crypto.subtle.digest("SHA-256", buf);
+    return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  function rememberHash(id, hash, size) {
+    if (!id || !hash) return;
+    const map = getHashes();
+    map[String(id)] = { hash, size: +size || 0, at: Date.now() };
+    saveHashes(map);
+  }
+  async function checkDuplicate(id, blob) {
+    if (!dupGuardOn() || !id || !blob || blob.size > HASH_MAX_FILE) return { hash: "", other: "" };
+    let hash = "";
+    try {
+      hash = await hashBlob(blob);
+    } catch (e) {
+      return { hash: "", other: "" };
+    }
+    if (!hash) return { hash: "", other: "" };
+    return { hash, other: findStoredDuplicate(getHashes(), id, hash, blob.size) };
+  }
+  function confirmDuplicate(otherId) {
+    if (asking) asking(false);
+    return new Promise((resolve) => {
+      const overlay = document.createElement("div");
+      overlay.className = "s34-dup-overlay";
+      overlay.style.cssText = "position:fixed;inset:0;z-index:2147483600;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.6);padding:20px;";
+      const box = document.createElement("div");
+      box.style.cssText = "max-width:420px;width:100%;padding:18px 20px;border-radius:12px;background:#1c1c20;color:#e8e8ee;border:1px solid rgba(255,255,255,.14);font:13px/1.5 system-ui,sans-serif;box-shadow:0 20px 60px rgba(0,0,0,.5);";
+      box.innerHTML = '<div style="font-size:15px;font-weight:700;margin-bottom:6px;">You already have this file</div><div style="margin-bottom:4px;">The same picture is saved as another post.</div><div style="color:#9a9aa6;margin-bottom:14px;">Same content (SHA-256), so it is not a different version.</div>';
+      const link = document.createElement("a");
+      link.href = postPageUrl2(otherId);
+      link.target = "_blank";
+      link.rel = "noopener";
+      link.textContent = "Open post #" + otherId;
+      link.style.cssText = "display:inline-block;margin-bottom:16px;color:#c03cff;font-weight:600;text-decoration:none;";
+      const bar = document.createElement("div");
+      bar.style.cssText = "display:flex;gap:8px;justify-content:flex-end;";
+      const cancel = document.createElement("button");
+      cancel.type = "button";
+      cancel.className = "s34-dup-cancel";
+      cancel.textContent = "Cancel";
+      cancel.style.cssText = "padding:7px 13px;border-radius:8px;cursor:pointer;background:transparent;color:#e8e8ee;border:1px solid rgba(255,255,255,.18);font:600 12.5px system-ui,sans-serif;";
+      const go = document.createElement("button");
+      go.type = "button";
+      go.className = "s34-dup-go";
+      go.textContent = "Download anyway";
+      go.style.cssText = "padding:7px 13px;border-radius:8px;cursor:pointer;background:#c03cff;color:#fff;border:1px solid transparent;font:600 12.5px system-ui,sans-serif;";
+      bar.append(cancel, go);
+      box.append(link, bar);
+      overlay.appendChild(box);
+      document.body.appendChild(overlay);
+      const done = (answer) => {
+        if (asking !== done) return;
+        asking = null;
+        overlay.remove();
+        document.removeEventListener("keydown", onKey, true);
+        resolve(answer);
+      };
+      const onKey = (e) => {
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          done(false);
+        }
+        if (e.key === "Enter") {
+          e.preventDefault();
+          done(true);
+        }
+      };
+      cancel.addEventListener("click", () => done(false));
+      go.addEventListener("click", () => done(true));
+      overlay.addEventListener("click", (e) => {
+        if (e.target === overlay) done(false);
+      });
+      document.addEventListener("keydown", onKey, true);
+      asking = done;
+      go.focus();
     });
   }
 
@@ -22077,6 +22379,7 @@
   }
   var folderAskShown = false;
   async function saveUrlAs(url, filename, referer, opts = {}) {
+    dupSkipped = false;
     const video = /\.(mp4|webm|mkv|mov)(\?|$)/i.test(url);
     const timeout = video ? DL_BIG_TIMEOUT_MS : DL_TIMEOUT_MS;
     if (folderAsk) await folderAsk;
@@ -22085,6 +22388,8 @@
       if (await folderAllowed(folder, true)) {
         const blob = await fetchBlob(url, referer, timeout, opts.onProgress);
         if (!blob) return false;
+        const dup = await duplicateOk(opts.postId, blob);
+        if (!dup) return false;
         try {
           let dir = folder;
           if (CONFIG.dlArtistFolders) {
@@ -22092,6 +22397,7 @@
             dir = await folder.getDirectoryHandle(sub, { create: true });
           }
           const name = await writeToFolder(dir, filename, blob);
+          if (dup.hash) rememberHash(opts.postId, dup.hash, blob.size);
           console.log('[steamy34] Saved into folder "' + folder.name + '":', name);
           return true;
         } catch (e) {
@@ -22112,7 +22418,8 @@
         }, 15e3);
       }
     }
-    return saveViaBlob(url, filename, referer, timeout, opts.onProgress).then((ok) => {
+    return saveViaBlob(url, filename, referer, timeout, opts.onProgress, opts.postId).then((ok) => {
+      if (ok === "skip") return false;
       if (ok || typeof GM_download !== "function") return ok;
       console.log("[steamy34] Trying Tampermonkey's downloader instead…");
       if (opts.onProgress) opts.onProgress(-1);
@@ -22216,11 +22523,28 @@
       });
     });
   }
-  function saveViaBlob(url, filename, referer, timeout, onProgress) {
-    return fetchBlob(url, referer, timeout, onProgress).then((blob) => {
+  var dupSkipped = false;
+  function dupWasSkipped() {
+    return dupSkipped;
+  }
+  async function duplicateOk(postId, blob) {
+    dupSkipped = false;
+    const dup = await checkDuplicate(postId, blob);
+    if (dup.other && !await confirmDuplicate(dup.other)) {
+      dupSkipped = true;
+      showToast("Not saved – you already have this file as post #" + dup.other + ".");
+      return null;
+    }
+    return dup;
+  }
+  function saveViaBlob(url, filename, referer, timeout, onProgress, postId) {
+    return fetchBlob(url, referer, timeout, onProgress).then(async (blob) => {
       if (!blob) return false;
+      const dup = await duplicateOk(postId, blob);
+      if (!dup) return "skip";
       try {
         saveBlob(blob, filename);
+        if (dup.hash) rememberHash(postId, dup.hash, blob.size);
         return true;
       } catch (e) {
         console.error("[steamy34] Saving the file failed:", e);
@@ -22322,7 +22646,7 @@
     };
     let ok = false;
     try {
-      ok = await saveUrlAs(url, filename, location.href, { artist: ((historyInfo.tags || {}).artist || [])[0], onProgress });
+      ok = await saveUrlAs(url, filename, location.href, { artist: ((historyInfo.tags || {}).artist || [])[0], onProgress, postId: id });
     } finally {
       dlBusy.delete(busyKey);
       showDlBusy(busyKey);
@@ -22331,6 +22655,7 @@
       rememberDownload(id, historyInfo);
       if (!CONFIG.trackDownloads) showToast("Downloaded ✓");
       console.log("[steamy34] Download complete:", filename);
+    } else if (dupWasSkipped()) {
     } else {
       showToast(
         "Download failed – the server didn't answer in time or refused it. Try again in a moment.",
@@ -22488,10 +22813,10 @@
     }
     const rowEls = {};
     function makeRow(key, label, extra) {
-      const row = document.createElement("div");
-      row.className = "s34-set-row" + (extra.adv ? " s34-set-adv" : "");
-      row.dataset.key = key;
-      rowEls[key] = row;
+      const row2 = document.createElement("div");
+      row2.className = "s34-set-row" + (extra.adv ? " s34-set-adv" : "");
+      row2.dataset.key = key;
+      rowEls[key] = row2;
       const id = "s34-set-" + key;
       const text = document.createElement("label");
       text.className = "s34-set-label";
@@ -22509,8 +22834,8 @@
       if (extra.folder) {
         ctl.classList.add("s34-folder-ctl");
         buildFolderControl(ctl, id);
-        row.append(text, ctl);
-        return row;
+        row2.append(text, ctl);
+        return row2;
       }
       if (extra.instant && key === "censoredMode") {
         const cb = document.createElement("input");
@@ -22524,8 +22849,8 @@
         sw.htmlFor = id;
         sw.append(cb, Object.assign(document.createElement("span"), { className: "s34-sw-track" }));
         ctl.appendChild(sw);
-        row.append(text, ctl);
-        return row;
+        row2.append(text, ctl);
+        return row2;
       }
       const el = makeControl(key, extra, CONFIG[key], id);
       if (el.type === "checkbox") {
@@ -22590,8 +22915,8 @@
         }
       }
       fields[key] = el;
-      row.append(text, ctl);
-      return row;
+      row2.append(text, ctl);
+      return row2;
     }
     function syncFileNameRows() {
       const style = fields.fileNameStyle && fields.fileNameStyle.value;
@@ -22759,13 +23084,13 @@
           searchBox2.value = "";
           showSection(it.sec);
           if (it.adv && openAdvanced[it.sec]) openAdvanced[it.sec]();
-          const row = it.key && pages[it.sec].querySelector('.s34-set-row[data-key="' + it.key + '"]');
-          if (row) {
-            row.scrollIntoView({ block: "center" });
-            row.classList.remove("s34-set-flash");
-            void row.offsetWidth;
-            row.classList.add("s34-set-flash");
-            const ctl = row.querySelector("input, select, button");
+          const row2 = it.key && pages[it.sec].querySelector('.s34-set-row[data-key="' + it.key + '"]');
+          if (row2) {
+            row2.scrollIntoView({ block: "center" });
+            row2.classList.remove("s34-set-flash");
+            void row2.offsetWidth;
+            row2.classList.add("s34-set-flash");
+            const ctl = row2.querySelector("input, select, button");
             if (ctl) ctl.focus({ preventScroll: true });
           }
         });
@@ -23859,11 +24184,11 @@
   };
   function readPostTags(doc) {
     const groups = {};
-    doc.querySelectorAll('#tag-sidebar li[class*="tag-type-"]').forEach((row) => {
-      const m = row.className.match(/tag-type-([a-z]+)/);
-      const tag = getTagFromRow(row).toLowerCase();
+    doc.querySelectorAll('#tag-sidebar li[class*="tag-type-"]').forEach((row2) => {
+      const m = row2.className.match(/tag-type-([a-z]+)/);
+      const tag = getTagFromRow(row2).toLowerCase();
       if (!m || !tag) return;
-      const countEl = Array.from(row.querySelectorAll("span")).find((s) => /^\s*\d+\s*$/.test(s.textContent));
+      const countEl = Array.from(row2.querySelectorAll("span")).find((s) => /^\s*\d+\s*$/.test(s.textContent));
       (groups[m[1]] = groups[m[1]] || []).push({ tag, count: countEl ? countEl.textContent.trim() : "" });
     });
     return groups;
@@ -23938,6 +24263,7 @@
                     <button type="button" class="s34-pv-icame" data-act="icame" title="iCame – rule34's own counter (once every 24 hours)">${SPLASH_SVG}<span>iCame</span></button>
                 </div>
                 <div class="s34-pv-marks">
+                    <button type="button" class="s34-pv-laterdone" data-act="laterdone" title="Done with this post – it leaves the open Watch later list" hidden>✓<span>Done</span></button>
                     <button type="button" data-act="markseen" title="Viewed – click to mark as not viewed (${keyLabel(CONFIG.markViewedKey)})">${TB_EYE_SVG}<span>Viewed</span></button>
                     <button type="button" data-act="markdl" title="Mark as downloaded without downloading – or take the mark off (${keyLabel(CONFIG.markDlKey)})">${TB_DL_SVG}<span>Downloaded</span></button>
                 </div>
@@ -23980,6 +24306,7 @@
       else if (act === "tips") openQuickTips();
       else if (act === "theater") setTheater(!overlay.classList.contains("s34-pv-theater"));
       else if (act === "later") toggleWatchLater();
+      else if (act === "laterdone") markLaterDone();
       else if (act === "icame") sendICame(actEl);
       else if (act === "markseen" || act === "markdl") popupToggleMark(act);
       else if (act === "collect") {
@@ -24508,9 +24835,9 @@
   }
 
   // src/core/helpers.js
-  function getTagFromRow(row) {
+  function getTagFromRow(row2) {
     let tag = "";
-    const wikiLink = row.querySelector('a[href*="page=wiki"][href*="search="]');
+    const wikiLink = row2.querySelector('a[href*="page=wiki"][href*="search="]');
     if (wikiLink) {
       try {
         tag = new URL(wikiLink.href).searchParams.get("search") || "";
@@ -24518,7 +24845,7 @@
       }
     }
     if (!tag) {
-      const tagLink = row.querySelector('a[href*="tags="]');
+      const tagLink = row2.querySelector('a[href*="tags="]');
       if (tagLink) {
         try {
           tag = (new URL(tagLink.href).searchParams.get("tags") || "").trim().split(/\s+/)[0];
@@ -24527,7 +24854,7 @@
       }
     }
     if (!tag) {
-      const link = Array.from(row.querySelectorAll("a")).find((a) => {
+      const link = Array.from(row2.querySelectorAll("a")).find((a) => {
         const t = a.textContent.trim();
         return t && !["?", "+", "-"].includes(t);
       });
@@ -24537,8 +24864,8 @@
   }
   function getTags(type) {
     const result = [];
-    document.querySelectorAll(`#tag-sidebar li.tag-type-${type}`).forEach((row) => {
-      const tag = getTagFromRow(row);
+    document.querySelectorAll(`#tag-sidebar li.tag-type-${type}`).forEach((row2) => {
+      const tag = getTagFromRow(row2);
       if (tag && !result.includes(tag)) result.push(tag);
     });
     return result;
@@ -24888,13 +25215,13 @@
     btn.textContent = blocked ? "↺" : "⊘";
     btn.title = blocked ? "Blacklisted - click to remove from the blacklist" : "Add to blacklist";
     btn.classList.toggle("blocked", blocked);
-    const row = btn.closest("li");
-    if (row) row.classList.toggle("s34-li-blocked", blocked);
+    const row2 = btn.closest("li");
+    if (row2) row2.classList.toggle("s34-li-blocked", blocked);
   }
   function addBlocklistButtons() {
-    document.querySelectorAll('#tag-sidebar li[class*="tag-type-"]').forEach((row) => {
-      if (row.querySelector(".r34-block-btn")) return;
-      const tag = getTagFromRow(row);
+    document.querySelectorAll('#tag-sidebar li[class*="tag-type-"]').forEach((row2) => {
+      if (row2.querySelector(".r34-block-btn")) return;
+      const tag = getTagFromRow(row2);
       if (!tag) return;
       const btn = document.createElement("a");
       btn.href = "#";
@@ -24907,7 +25234,7 @@
         styleButton(btn, nowBlocked);
         if (CONFIG.reloadAfterBlock) location.reload();
       });
-      row.appendChild(btn);
+      row2.appendChild(btn);
       styleButton(btn, isBlocked(tag));
     });
   }
@@ -25245,9 +25572,9 @@
     }
     const link = el.closest('#tag-sidebar li[class*="tag-type-"] a[href*="tags="]');
     if (link && !link.matches(".r34-block-btn, .r34-add-btn, .r34-follow-btn")) {
-      const row = link.closest("li");
-      const tag = getTagFromRow(row);
-      const type = (/tag-type-([a-z]+)/.exec(row.className) || [])[1];
+      const row2 = link.closest("li");
+      const tag = getTagFromRow(row2);
+      const type = (/tag-type-([a-z]+)/.exec(row2.className) || [])[1];
       return tag ? { tag, type: type || "general", anchor: link } : null;
     }
     return null;
@@ -25310,8 +25637,8 @@
     }
     const set = new Set(readBlocklist().map((t) => t.toLowerCase()));
     document.querySelectorAll("#tag-sidebar .r34-block-btn").forEach((btn) => {
-      const row = btn.closest("li");
-      if (row) styleButton(btn, set.has(getTagFromRow(row).toLowerCase()));
+      const row2 = btn.closest("li");
+      if (row2) styleButton(btn, set.has(getTagFromRow(row2).toLowerCase()));
     });
     document.querySelectorAll(".s34-chip").forEach((chip) => {
       const t = tagMenuTarget(chip.querySelector(".s34-chip-name"));
@@ -25335,11 +25662,11 @@
     document.querySelectorAll(".s34-cmenu").forEach((m) => m.remove());
     const { tag, type, anchor } = target;
     const lower = tag.toLowerCase();
-    const pretty = prettyTag(tag);
+    const pretty2 = prettyTag(tag);
     const menu = document.createElement("div");
     menu.className = "s34-cmenu s34-tmenu";
     menu.setAttribute("role", "menu");
-    const TYPE_NAMES = { artist: "Artist", character: "Character", copyright: "Series", general: "Tag", metadata: "Meta", meta: "Meta" };
+    const TYPE_NAMES2 = { artist: "Artist", character: "Character", copyright: "Series", general: "Tag", metadata: "Meta", meta: "Meta" };
     function item(icon, label, act, opts = {}) {
       const el = document.createElement(opts.href ? "a" : "button");
       if (opts.href) {
@@ -25376,8 +25703,8 @@
     const head = document.createElement("div");
     head.className = "s34-tm-head";
     head.innerHTML = '<span class="s34-tm-type"></span><span class="s34-tm-tag"></span>';
-    head.querySelector(".s34-tm-type").textContent = TYPE_NAMES[type] || "Tag";
-    head.querySelector(".s34-tm-tag").textContent = pretty;
+    head.querySelector(".s34-tm-type").textContent = TYPE_NAMES2[type] || "Tag";
+    head.querySelector(".s34-tm-tag").textContent = pretty2;
     head.querySelector(".s34-tm-tag").title = tag;
     menu.appendChild(head);
     item("search", "Search just this", null, { id: "search", href: tagListUrl(tag) });
@@ -25401,7 +25728,7 @@
       if (!isFav2) list.push(tag);
       GM_setValue(FAVTAGS_KEY, list);
       window.dispatchEvent(new CustomEvent("s34-favtags-changed"));
-      showToast(isFav2 ? `Removed "${pretty}" from your favourite tags.` : `"${pretty}" is in your favourite tags – ★ Tags next to the search.`);
+      showToast(isFav2 ? `Removed "${pretty2}" from your favourite tags.` : `"${pretty2}" is in your favourite tags – ★ Tags next to the search.`);
     }, { id: "fav", on: isFav2 });
     line();
     const blocked = isBlocked(tag);
@@ -25415,7 +25742,7 @@
       item("blur", soft ? "Blurred, not hidden – hide again" : "Blur instead of hiding", () => {
         setSoftTag(tag, !soft);
         refreshTagMarks();
-        showToast(soft ? `Posts with "${pretty}" are hidden again.` : `Posts with "${pretty}" show blurred now, with a Show button.`);
+        showToast(soft ? `Posts with "${pretty2}" are hidden again.` : `Posts with "${pretty2}" show blurred now, with a Show button.`);
       }, { id: "soft", on: soft });
     } else {
       item("block", "Blacklist", () => {
@@ -25428,13 +25755,13 @@
         item("clock", "Muted – show again", () => {
           unmuteTag(tag);
           refreshTagMarks();
-          showToast(`"${pretty}" shows again.`);
+          showToast(`"${pretty2}" shows again.`);
         }, { id: "mute", on: true, note });
       } else {
         const mute = (ms, label) => () => {
           muteTags([tag], ms);
           refreshTagMarks();
-          showToast(`"${pretty}" is hidden for ${label}.`, "Undo", () => {
+          showToast(`"${pretty2}" is hidden for ${label}.`, "Undo", () => {
             unmuteTag(tag);
             refreshTagMarks();
           });
@@ -25458,6 +25785,7 @@
     foot.className = "s34-tm-foot";
     foot.textContent = "↑ ↓ and Enter · Esc closes";
     menu.appendChild(foot);
+    menu.addEventListener("s34-close-menu", () => close());
     function close() {
       menu.remove();
       if (tagMenuKey === onKey) tagMenuKey = null;
@@ -25503,6 +25831,7 @@
       if (!menu.contains(e.target)) close();
     }
     document.body.appendChild(menu);
+    menu.dispatchEvent(new CustomEvent("s34-tag-menu", { bubbles: true, detail: { tag, type, menu } }));
     menu.style.overflowY = menu.scrollHeight > menu.clientHeight + 4 ? "auto" : "hidden";
     const mw = menu.offsetWidth, mh = menu.offsetHeight;
     let left, top;
@@ -26142,7 +26471,7 @@
       main.appendChild(c);
       return c;
     };
-    const row = (into, title, hint, ctl, wide) => {
+    const row2 = (into, title, hint, ctl, wide) => {
       const r = document.createElement("div");
       r.className = "s34-opt-row" + (wide ? " s34-opt-wide" : "");
       r.innerHTML = '<div class="s34-opt-txt"><b></b><small></small></div><div class="s34-opt-ctl"></div>';
@@ -26198,7 +26527,7 @@
       const input = tr.querySelector(sel);
       input.classList.add("s34-opt-num");
       input.inputMode = "numeric";
-      row(filter, title, hint, input);
+      row2(filter, title, hint, input);
     };
     scoreRow('input[name="pthreshold"]', "Hide posts below a score", "Posts with a lower score are left out of every list");
     scoreRow('input[name="cthreshold"]', "Hide comments below a score", "Comments with a lower score are left out");
@@ -26209,7 +26538,7 @@
         used.add(tr);
         const seg = radioSegment(Array.from(tr.querySelectorAll('input[name="theme"]')), { radThemeLight: "Light", radThemeDark: "Dark" });
         const hint = CONFIG.matchSiteTheme ? "steamy34 keeps this in step with its colour mode, so pages don't flash white while loading (steamy34 Settings → Look & feel → advanced)" : "rule34's own colours, under steamy34's";
-        const r = row(display, "rule34's theme", hint, seg);
+        const r = row2(display, "rule34's theme", hint, seg);
         if (CONFIG.matchSiteTheme) {
           r.classList.add("s34-opt-auto");
           seg.s34Draw(readSiteCookie("theme") === "dark" ? "radThemeDark" : "radThemeLight");
@@ -26230,7 +26559,7 @@
           sel.value = v;
           sel.dispatchEvent(new Event("change", { bubbles: true }));
         });
-        row(display, "rule34's phone layout", "When the site uses its own phone pages", seg);
+        row2(display, "rule34's phone layout", "When the site uses its own phone pages", seg);
       }
     }
     {
@@ -26238,7 +26567,7 @@
       if (tr) {
         used.add(tr);
         const seg = radioSegment(Array.from(tr.querySelectorAll('input[name="origimage"]')), { radResizeDefault: "Ask", radResizeAlwaysOriginal: "Always original", radResizeDisable: "No note" });
-        row(display, "Original pictures", 'On single post pages: the note "this image has been resized" – or always the full-size picture', seg);
+        row2(display, "Original pictures", 'On single post pages: the note "this image has been resized" – or always the full-size picture', seg);
       }
     }
     {
@@ -26258,7 +26587,7 @@
         const sw = document.createElement("label");
         sw.className = "s34-sw";
         sw.append(box, Object.assign(document.createElement("span"), { className: "s34-sw-track" }));
-        row(display, "rule34's own tag suggestions", "The site's list under tag boxes, e.g. when you edit a post. steamy34's search box has its own", sw);
+        row2(display, "rule34's own tag suggestions", "The site's list under tag boxes, e.g. when you edit a post. steamy34's search box has its own", sw);
       }
     }
     {
@@ -26281,12 +26610,12 @@
           writeVideoServer(k);
           saveSettingsNow({ videoServer: k });
         });
-        row(vs, "Where videos load from", "Videos stall or won't start? Try another server – it applies right away, no need to save. Also in steamy34 Settings → Viewing posts", seg, true);
+        row2(vs, "Where videos load from", "Videos stall or won't start? Try another server – it applies right away, no need to save. Also in steamy34 Settings → Viewing posts", seg, true);
         if (known.length < radios.length) {
           const extra = document.createElement("div");
           extra.className = "s34-opt-site";
           extra.append(...Array.from(tr.cells[1].childNodes));
-          row(vs, "All servers", "", extra, true);
+          row2(vs, "All servers", "", extra, true);
         }
       }
     }
@@ -26298,7 +26627,7 @@
         const ta = tr.querySelector('textarea[name="my_tags"]');
         const holder = ta.closest(".awesomplete") || ta;
         ta.classList.add("s34-opt-text");
-        row(account, "My Tags", "Offered when you add or edit a post", holder, true);
+        row2(account, "My Tags", "Offered when you add or edit a post", holder, true);
       }
     }
     {
@@ -26309,7 +26638,7 @@
         fold.hidden = true;
         trs.forEach((tr) => {
           used.add(tr);
-          row(fold, labelOf(tr), hintOf(tr), Array.from(tr.cells[1].childNodes), true);
+          row2(fold, labelOf(tr), hintOf(tr), Array.from(tr.cells[1].childNodes), true);
         });
         const btn = document.createElement("button");
         btn.type = "button";
@@ -26319,7 +26648,7 @@
           fold.hidden = !fold.hidden;
           btn.textContent = fold.hidden ? "Show" : "Hide";
         });
-        row(account, "Supporter e-mail · Disable ads", "rule34's supporter options, as the site has them", btn);
+        row2(account, "Supporter e-mail · Disable ads", "rule34's supporter options, as the site has them", btn);
         account.appendChild(fold);
       }
     }
@@ -26339,7 +26668,7 @@
           fold.hidden = !fold.hidden;
           btn.textContent = fold.hidden ? "Unfold" : "Fold";
         });
-        const r = row(account, "API access", "For your own scripts and apps. Folded away – steamy34 never reads this field. (If you like, you can give steamy34 your key yourself, for fewer Cloudflare checks: steamy34 Settings → API key.)", btn);
+        const r = row2(account, "API access", "For your own scripts and apps. Folded away – steamy34 never reads this field. (If you like, you can give steamy34 your key yourself, for fewer Cloudflare checks: steamy34 Settings → API key.)", btn);
         const why = document.createElement("button");
         why.type = "button";
         why.className = "s34-opt-btn";
@@ -26361,7 +26690,7 @@
     const rest = rows.filter((tr) => !used.has(tr));
     if (rest.length) {
       const more = card("more", "More");
-      rest.forEach((tr) => row(more, labelOf(tr), hintOf(tr), Array.from(tr.cells[1].childNodes), true));
+      rest.forEach((tr) => row2(more, labelOf(tr), hintOf(tr), Array.from(tr.cells[1].childNodes), true));
     }
     const submit = form.querySelector('input[type="submit"], button[type="submit"]');
     const bar = document.createElement("div");
@@ -27347,6 +27676,951 @@
     }
   }
 
+  // src/features/extras-ui.js
+  function extrasOn() {
+    return CONFIG.extras !== false;
+  }
+  function fmtN2(n) {
+    return Number(n || 0).toLocaleString("en-US");
+  }
+  function ensureCss() {
+    if (document.getElementById("s34-extras")) return;
+    const st = document.createElement("style");
+    st.id = "s34-extras";
+    st.textContent = EXTRAS_CSS;
+    (document.head || document.documentElement).appendChild(st);
+  }
+  var EXTRAS_CSS = `
+        .s34-lc { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 12px; padding: 10px 12px; border-radius: 10px;
+            background-color: var(--s34-panel-2, #26262c) !important; border: 1px solid var(--s34-border, rgba(255,255,255,.1)); }
+        .s34-lc-btn { display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px; border-radius: 8px; cursor: pointer; font: 600 12.5px/1.2 system-ui, sans-serif;
+            background-color: var(--s34-panel, #1c1c20) !important; color: var(--s34-fg, #e8e8ee) !important; border: 1px solid var(--s34-border, rgba(255,255,255,.14)) !important; }
+        .s34-lc-btn:hover { border-color: var(--s34-accent, #c03cff) !important; }
+        .s34-lc-btn[disabled] { opacity: .6; cursor: progress; }
+        .s34-lc-hint { flex: 1 1 280px; font-size: 11.5px; line-height: 1.4; color: var(--s34-muted, #9a9aa6); }
+        .s34-lc-hint b { font-weight: 600; color: var(--s34-fg, #e8e8ee); }
+        .s34-lc-result { flex-basis: 100%; display: flex; flex-direction: column; gap: 10px; padding-top: 9px; border-top: 1px solid var(--s34-border, rgba(255,255,255,.1)); }
+        .s34-lc-sum { font-size: 12.5px; line-height: 1.45; }
+        .s34-lc-block { display: flex; flex-direction: column; gap: 4px; font-size: 12px; line-height: 1.45; }
+        .s34-lc-block > b { font-size: 12.5px; }
+        .s34-lc-ok { color: #4cbf6a; }
+        .s34-lc-warn { color: #e6b23c; }
+        .s34-lc-list { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 4px 10px; max-height: 150px; overflow: auto; }
+        .s34-lc-list a { color: var(--s34-accent, #c03cff); text-decoration: none; }
+        .s34-lc-list a:hover { text-decoration: underline; }
+        .s34-lc-muted { color: var(--s34-muted, #9a9aa6); }
+        .s34-lc-mark { align-self: flex-start; padding: 6px 12px; border-radius: 8px; cursor: pointer; font: 600 12px/1.2 system-ui, sans-serif;
+            background-color: #2e9e4f !important; color: #fff !important; border: 1px solid transparent !important; }
+        .s34-noteswin .s34-nw-row { display: flex; flex-direction: row; align-items: flex-start; gap: 10px; padding: 9px 0; border-top: 1px solid var(--s34-border, rgba(255,255,255,.1)); }
+        .s34-nw-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+        .s34-nw-thumb { width: 46px; height: 46px; flex: 0 0 46px; border-radius: 6px; overflow: hidden; background-color: var(--s34-panel-2, #26262c); }
+        .s34-nw-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+        .s34-noteswin .s34-nw-row:first-of-type { border-top: none; }
+        .s34-nw-top { display: flex; align-items: center; gap: 10px; font-size: 11.5px; }
+        .s34-nw-top a { color: var(--s34-accent, #c03cff); text-decoration: none; font-weight: 600; }
+        .s34-nw-top a:hover { text-decoration: underline; }
+        .s34-nw-del { margin-left: auto; padding: 3px 9px; border-radius: 6px; cursor: pointer; font: 500 11px/1.3 system-ui, sans-serif;
+            background: transparent !important; color: var(--s34-muted, #9a9aa6) !important; border: 1px solid var(--s34-border, rgba(255,255,255,.14)) !important; }
+        .s34-nw-del:hover { color: #ff6b81 !important; border-color: #ff6b81 !important; }
+        .s34-nw-text { font-size: 12.5px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
+        .s34-nw-empty { padding: 14px 0; color: var(--s34-muted, #9a9aa6); font-size: 12.5px; }
+        .s34-privacy-backup { margin: 8px 0 0; font-size: 11.5px; color: var(--s34-muted, #9a9aa6); }
+        .s34-privacy-backup b { color: var(--s34-fg, #e8e8ee); }
+
+        /* New for you */
+        .s34-ib-sec { margin: 14px 0 4px; font: 800 10.5px system-ui, sans-serif; letter-spacing: .8px; text-transform: uppercase; color: var(--s34-muted, #9a9aa6); }
+        .s34-ib-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--s34-border, rgba(255,255,255,.08)); }
+        .s34-ib-row:first-of-type { border-top: none; }
+        .s34-ib-name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+        .s34-ib-name b { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .s34-ib-name small { font-size: 11px; color: var(--s34-muted, #9a9aa6); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .s34-ib-n { flex: none; font: 700 12px system-ui, sans-serif; color: #ffb347; }
+        .s34-ib-btn { flex: none; padding: 5px 10px; border-radius: 7px; cursor: pointer; font: 600 11.5px/1.2 system-ui, sans-serif;
+            background: transparent !important; color: var(--s34-fg, #e8e8ee) !important; border: 1px solid var(--s34-border, rgba(255,255,255,.16)) !important; }
+        .s34-ib-btn:hover { border-color: var(--s34-accent, #c03cff) !important; }
+        .s34-ib-empty { padding: 12px 0; color: var(--s34-muted, #9a9aa6); font-size: 12.5px; line-height: 1.5; }
+
+        /* Artist dossier */
+        .s34-dos-head { display: flex; align-items: center; gap: 12px; padding-bottom: 10px; }
+        .s34-dos-name { flex: 1; min-width: 0; }
+        .s34-dos-name b { display: block; font-size: 18px; font-weight: 700; }
+        .s34-dos-name small { font-size: 11.5px; color: var(--s34-muted, #9a9aa6); }
+        .s34-dos-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; margin: 6px 0 12px; }
+        .s34-dos-stat { padding: 9px 10px; border-radius: 9px; background-color: var(--s34-panel-2, #26262c); border: 1px solid var(--s34-border, rgba(255,255,255,.08)); }
+        .s34-dos-stat b { display: block; font-size: 16px; }
+        .s34-dos-stat small { font-size: 10.5px; text-transform: uppercase; letter-spacing: .6px; color: var(--s34-muted, #9a9aa6); }
+        .s34-dos-tiles { display: flex; flex-wrap: wrap; gap: 6px; }
+        .s34-dos-tiles .s34-tile-img { width: 72px; height: 72px; border-radius: 7px; overflow: hidden; background-color: var(--s34-panel-2, #26262c); }
+        .s34-dos-tiles img { width: 100%; height: 100%; object-fit: cover; }
+
+        /* Library search */
+        .s34-lib-row { display: flex; align-items: flex-start; gap: 10px; padding: 9px 0; border-top: 1px solid var(--s34-border, rgba(255,255,255,.08)); }
+        .s34-lib-row:first-of-type { border-top: none; }
+        .s34-lib-thumb { width: 52px; height: 52px; flex: 0 0 52px; border-radius: 7px; overflow: hidden; background-color: var(--s34-panel-2, #26262c); }
+        .s34-lib-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+        .s34-lib-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+        .s34-lib-top { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+        .s34-lib-top a { color: var(--s34-accent, #c03cff); font-weight: 700; text-decoration: none; }
+        .s34-lib-top a:hover { text-decoration: underline; }
+        .s34-lib-chip { font-size: 10px; padding: 1px 6px; border-radius: 999px; background-color: var(--s34-panel-2, #26262c); color: var(--s34-muted, #9a9aa6); border: 1px solid var(--s34-border, rgba(255,255,255,.08)); }
+        .s34-lib-tags { font-size: 11.5px; color: var(--s34-muted, #9a9aa6); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .s34-lib-note { font-size: 11.5px; color: var(--s34-fg, #e8e8ee); opacity: .85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .s34-lib-more { padding: 10px 0; color: var(--s34-muted, #9a9aa6); font-size: 11.5px; }
+    `;
+
+  // src/features/library-search.js
+  var LIB_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>';
+  var SHOW_LIMIT = 80;
+  function norm(text) {
+    return String(text || "").toLowerCase().replace(/_/g, " ");
+  }
+  function buildIndex() {
+    const rows = /* @__PURE__ */ new Map();
+    const add = (id, place, tags, note, thumb) => {
+      id = String(id || "");
+      if (!id) return;
+      let row2 = rows.get(id);
+      if (!row2) {
+        row2 = { id, places: /* @__PURE__ */ new Set(), tags: /* @__PURE__ */ new Set(), notes: [], thumbs: [] };
+        rows.set(id, row2);
+      }
+      if (place) row2.places.add(place);
+      String(tags || "").split(/\s+/).filter(Boolean).forEach((t) => row2.tags.add(t));
+      if (note) row2.notes.push(note);
+      if (thumb) row2.thumbs.push(thumb);
+    };
+    getDlHistory().forEach((h) => {
+      if (!h || !h.id) return;
+      add(h.id, "Downloads", [...h.artist || [], ...h.character || [], ...h.copyright || []].join(" "), "", "");
+    });
+    Object.entries(favIndexTags()).forEach(([id, tags]) => add(id, "Favourites", tags, "", ""));
+    getCollections().forEach((c) => (c.posts || []).forEach((p) => add(p.id, c.name || "Collection", p.tags || "", "", p.thumb || "")));
+    Object.entries(getAllNotes()).forEach(([id, list]) => {
+      const texts = (Array.isArray(list) ? list : []).map((n) => n && n.text ? String(n.text).trim() : "").filter(Boolean);
+      if (texts.length) add(id, "Notes", "", texts.join(" · "), "");
+    });
+    const thumbs = getDlThumbs();
+    return [...rows.values()].map((r) => Object.assign(r, { thumb: r.thumbs[0] || thumbs[r.id] || "" })).sort((a, b) => (+b.id || 0) - (+a.id || 0));
+  }
+  function openLibrarySearch() {
+    if (!extrasOn() || document.querySelector(".s34-lib-win")) return;
+    ensureCss();
+    const index = buildIndex();
+    const w = openWindow({ cls: "s34-lib-win", icon: LIB_ICON, title: "Search your library", width: 780 });
+    const tools = document.createElement("div");
+    tools.className = "s34-win-tools";
+    const input = document.createElement("input");
+    input.type = "search";
+    input.className = "s34-dlw-filter";
+    input.placeholder = "Post number, tag, collection name or a word from your notes";
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    tools.appendChild(input);
+    w.body.appendChild(tools);
+    const sum = document.createElement("div");
+    sum.className = "s34-lib-more";
+    w.body.appendChild(sum);
+    const list = document.createElement("div");
+    w.body.appendChild(list);
+    w.setSub(`${fmtN2(index.length)} post${index.length === 1 ? "" : "s"} in your library · downloads, favourites, collections and notes`);
+    const render = () => {
+      const q = norm(input.value).trim().replace(/^#/, "");
+      const words = q.split(/\s+/).filter(Boolean);
+      const hits = !words.length ? index : index.filter((r) => {
+        const hay = norm([r.id, [...r.tags].join(" "), [...r.places].join(" "), r.notes.join(" ")].join(" "));
+        return words.every((t) => hay.includes(t));
+      });
+      list.replaceChildren();
+      sum.textContent = words.length ? `${fmtN2(hits.length)} match${hits.length === 1 ? "" : "es"} for “${input.value.trim()}”` : `${fmtN2(index.length)} post${index.length === 1 ? "" : "s"} – type to search`;
+      if (!hits.length) {
+        const e = document.createElement("div");
+        e.className = "s34-lib-more";
+        e.textContent = index.length ? "Nothing matches. Try a shorter word, a tag with spaces instead of underscores, or a post number." : "Your library is empty. Downloads, favourites, collections and notes show up here.";
+        list.appendChild(e);
+        return;
+      }
+      hits.slice(0, SHOW_LIMIT).forEach((r) => {
+        const row2 = document.createElement("div");
+        row2.className = "s34-lib-row";
+        const thumb = thumbOrPlaceholder(r.thumb, r.id);
+        thumb.classList.add("s34-lib-thumb");
+        const main = document.createElement("div");
+        main.className = "s34-lib-main";
+        const top = document.createElement("div");
+        top.className = "s34-lib-top";
+        const a = document.createElement("a");
+        a.href = postPageUrl(r.id);
+        a.textContent = "#" + r.id;
+        a.title = "Open this post";
+        top.appendChild(a);
+        [...r.places].sort().forEach((p) => {
+          const chip = document.createElement("span");
+          chip.className = "s34-lib-chip";
+          chip.textContent = p;
+          top.appendChild(chip);
+        });
+        main.appendChild(top);
+        if (r.tags.size) {
+          const tags = document.createElement("div");
+          tags.className = "s34-lib-tags";
+          tags.textContent = [...r.tags].map((t) => t.replace(/_/g, " ")).join(" · ");
+          main.appendChild(tags);
+        }
+        if (r.notes.length) {
+          const note = document.createElement("div");
+          note.className = "s34-lib-note";
+          note.textContent = "✎ " + r.notes.join(" · ");
+          main.appendChild(note);
+        }
+        row2.append(thumb, main);
+        list.appendChild(row2);
+      });
+      if (hits.length > SHOW_LIMIT) {
+        const more = document.createElement("div");
+        more.className = "s34-lib-more";
+        more.textContent = `… and ${fmtN2(hits.length - SHOW_LIMIT)} more – narrow the search.`;
+        list.appendChild(more);
+      }
+    };
+    input.addEventListener("input", render);
+    input.addEventListener("keydown", (e) => e.stopPropagation());
+    render();
+    setTimeout(() => input.focus(), 30);
+    return w;
+  }
+
+  // src/features/dossier.js
+  var DOSSIER_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M9 7h7M9 11h5"/></svg>';
+  var TYPE_NAMES = { artist: "Artist", character: "Character", copyright: "Series", general: "Tag", metadata: "Meta", meta: "Meta" };
+  function tokens(text) {
+    return String(text || "").toLowerCase().replace(/_/g, " ").split(/\s+/).filter(Boolean);
+  }
+  function hasTag(tags, tag) {
+    const t = tag.toLowerCase().replace(/_/g, " ");
+    return tokens(tags).includes(t);
+  }
+  function pretty(tag) {
+    return String(tag || "").replace(/_/g, " ");
+  }
+  function openArtistDossier(tag, type) {
+    if (!extrasOn() || !tag) return;
+    const existing = document.querySelector(".s34-dos-win");
+    if (existing) {
+      existing.remove();
+    }
+    ensureCss();
+    const w = openWindow({ cls: "s34-dos-win", icon: DOSSIER_ICON, title: "Dossier", width: 760 });
+    const ownType = type || "artist";
+    const render = () => {
+      w.body.replaceChildren();
+      const following = getFollowing();
+      const entry = following.artists.find((a) => String(a.tag).toLowerCase() === String(tag).toLowerCase());
+      const dl = getDlHistory().filter((h) => h && ((h.artist || []).some((t) => String(t).toLowerCase() === tag.toLowerCase()) || (h.character || []).some((t) => String(t).toLowerCase() === tag.toLowerCase()) || (h.copyright || []).some((t) => String(t).toLowerCase() === tag.toLowerCase())));
+      const favs = Object.entries(favIndexTags()).filter(([, tags]) => hasTag(tags, tag));
+      const colls = getCollections();
+      const collPosts = [];
+      const collNames = /* @__PURE__ */ new Set();
+      colls.forEach((c) => (c.posts || []).forEach((p) => {
+        if (hasTag(p.tags, tag)) {
+          collPosts.push(p);
+          collNames.add(c.name || "Collection");
+        }
+      }));
+      const later = (colls.find((c) => String(c.id) === String(LATER_ID)) || {}).posts || [];
+      const laterPosts = later.filter((p) => hasTag(p.tags, tag));
+      const ids = /* @__PURE__ */ new Set([...dl.map((x) => String(x.id)), ...favs.map(([id]) => String(id)), ...collPosts.map((p) => String(p.id))]);
+      const notes = getAllNotes();
+      const noteCount = [...ids].reduce((s, id) => s + (Array.isArray(notes[id]) ? notes[id].length : 0), 0);
+      const collIds = new Set(collPosts.map((p) => String(p.id)));
+      const head = document.createElement("div");
+      head.className = "s34-dos-head";
+      const name = document.createElement("div");
+      name.className = "s34-dos-name";
+      const b = document.createElement("b");
+      b.textContent = pretty(tag);
+      const small = document.createElement("small");
+      small.textContent = `${TYPE_NAMES[ownType] || TYPE_NAMES[entry && entry.type] || "Tag"} · ${entry ? "followed" : "not followed"}`;
+      name.append(b, small);
+      head.appendChild(name);
+      const posts = document.createElement("a");
+      posts.className = "s34-ib-btn";
+      posts.href = plainSearchUrl(tag);
+      posts.textContent = "Posts";
+      head.appendChild(posts);
+      if (canFollowType(ownType)) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "s34-ib-btn";
+        btn.textContent = entry ? "Unfollow" : "Follow";
+        btn.addEventListener("click", () => {
+          toggleFollow(tag, ownType);
+          render();
+        });
+        head.appendChild(btn);
+      }
+      const fw = document.createElement("button");
+      fw.type = "button";
+      fw.className = "s34-ib-btn";
+      fw.textContent = "Following";
+      fw.addEventListener("click", () => openFollowingWindow());
+      head.appendChild(fw);
+      w.body.appendChild(head);
+      const stats = document.createElement("div");
+      stats.className = "s34-dos-stats";
+      [
+        ["New", entry && entry.count ? entry.count + (entry.more ? "+" : "") : "0"],
+        ["Downloads", fmtN2(dl.length)],
+        ["Favourites", fmtN2(favs.length)],
+        ["Collections", fmtN2(collIds.size)],
+        ["Watch later", fmtN2(laterPosts.length)],
+        ["Notes", fmtN2(noteCount)]
+      ].forEach(([label, value]) => {
+        const s = document.createElement("div");
+        s.className = "s34-dos-stat";
+        const v = document.createElement("b");
+        v.textContent = value;
+        const l = document.createElement("small");
+        l.textContent = label;
+        s.append(v, l);
+        stats.appendChild(s);
+      });
+      w.body.appendChild(stats);
+      w.setSub(entry ? `${entry.count || 0}${entry.more ? "+" : ""} new since your last visit · ${fmtN2(ids.size)} post${ids.size === 1 ? "" : "s"} known locally` : `${fmtN2(ids.size)} post${ids.size === 1 ? "" : "s"} known locally`);
+      const sec = (title) => {
+        const h = document.createElement("div");
+        h.className = "s34-ib-sec";
+        h.textContent = title;
+        w.body.appendChild(h);
+      };
+      if (collNames.size) {
+        sec("In your collections");
+        const p = document.createElement("div");
+        p.className = "s34-lc-muted";
+        p.textContent = [...collNames].join(" · ");
+        w.body.appendChild(p);
+      }
+      const thumbs = getDlThumbs();
+      const tiles = [
+        ...dl.map((x) => ({ id: x.id, thumb: thumbs[x.id] || "" })),
+        ...collPosts.map((p) => ({ id: p.id, thumb: p.thumb || "" }))
+      ];
+      const seen = /* @__PURE__ */ new Set();
+      const uniq = tiles.filter((x) => x.id && !seen.has(String(x.id)) && seen.add(String(x.id))).slice(0, 18);
+      if (uniq.length) {
+        sec("Pictures you kept");
+        const box = document.createElement("div");
+        box.className = "s34-dos-tiles";
+        uniq.forEach((x) => {
+          const a = document.createElement("a");
+          a.className = "s34-tile-img";
+          a.href = postPageUrl(x.id);
+          a.title = "Post #" + x.id;
+          const t = thumbOrPlaceholder(x.thumb, x.id);
+          a.appendChild(t);
+          box.appendChild(a);
+        });
+        w.body.appendChild(box);
+      }
+      if (!entry && !dl.length && !favs.length && !collIds.size && !noteCount) {
+        const e = document.createElement("div");
+        e.className = "s34-ib-empty";
+        e.textContent = "Nothing saved for this tag yet. Follow it, download a post, or put one in a collection, and this page fills itself.";
+        w.body.appendChild(e);
+      }
+    };
+    render();
+    return w;
+  }
+  function setupDossier() {
+    document.addEventListener("s34-tag-menu", (e) => {
+      const d = e && e.detail;
+      if (!d || !d.menu || !d.tag || !extrasOn()) return;
+      const menu = d.menu;
+      if (menu.querySelector('[data-tm="dossier"]')) return;
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "s34-cmenu-item s34-tm-item";
+      b.dataset.tm = "dossier";
+      b.setAttribute("role", "menuitem");
+      b.innerHTML = '<span class="s34-tm-ic">' + DOSSIER_ICON + '</span><span class="s34-cmenu-name">Open the dossier</span>';
+      b.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        menu.dispatchEvent(new CustomEvent("s34-close-menu"));
+        openArtistDossier(d.tag, d.type);
+      });
+      const foot = menu.querySelector(".s34-tm-foot");
+      menu.insertBefore(b, foot || null);
+    });
+  }
+
+  // src/features/inbox.js
+  var BELL_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>';
+  function inboxTotals() {
+    const d = getFollowing();
+    const saved = getSavedSearches();
+    return {
+      d,
+      newCount: followTotals(d).n + savedTotals(saved).n,
+      later: laterOpenCount()
+    };
+  }
+  function addInboxRow(box) {
+    if (!box || box.querySelector(".s34-ib-open")) return;
+    const head = box.querySelector(".s34-follow-head");
+    if (!head) return;
+    const { newCount, later } = inboxTotals();
+    const a = document.createElement("a");
+    a.href = "#";
+    a.className = "s34-follow-row s34-ib-open";
+    a.dataset.fb = "extras-inbox";
+    const label = document.createElement("span");
+    label.textContent = "✨ New for you";
+    const badge = document.createElement("small");
+    badge.className = "s34-has-new";
+    badge.textContent = newCount ? String(newCount) : later ? "open" : "";
+    a.append(label, badge);
+    a.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openInbox();
+    });
+    head.after(a);
+  }
+  function row(name, sub, actions) {
+    const r = document.createElement("div");
+    r.className = "s34-ib-row";
+    const left = document.createElement("div");
+    left.className = "s34-ib-name";
+    const b = document.createElement("b");
+    b.textContent = name;
+    const small = document.createElement("small");
+    small.textContent = sub;
+    left.append(b, small);
+    r.appendChild(left);
+    (actions || []).forEach(([label, fn, href]) => {
+      const el = document.createElement(href ? "a" : "button");
+      el.className = "s34-ib-btn";
+      el.textContent = label;
+      if (href) {
+        el.href = href;
+        el.title = "Open in this tab";
+      } else {
+        el.type = "button";
+        el.addEventListener("click", fn);
+      }
+      r.appendChild(el);
+    });
+    return r;
+  }
+  function openInbox() {
+    if (!extrasOn() || document.querySelector(".s34-ib-win")) return;
+    ensureCss();
+    const d = getFollowing();
+    const saved = getSavedSearches();
+    const later = laterOpenCount();
+    const following = d.artists.filter((a) => (a.count || 0) > 0).sort((a, b) => (b.count || 0) - (a.count || 0));
+    const searches = saved.filter((s) => (s.count || 0) > 0).sort((a, b) => (b.count || 0) - (a.count || 0));
+    const w = openWindow({ cls: "s34-ib-win", icon: BELL_ICON, title: "New for you", width: 720 });
+    const total = followTotals(d).n + savedTotals(saved).n + later;
+    w.setSub(total ? `${fmtN2(total)} waiting · checked ${d.checkedAt ? new Date(d.checkedAt).toLocaleString() : "never"}` : `Nothing new · checked ${d.checkedAt ? new Date(d.checkedAt).toLocaleString() : "never"}`);
+    const tools = document.createElement("div");
+    tools.className = "s34-win-tools";
+    const refresh = document.createElement("button");
+    refresh.type = "button";
+    refresh.className = "s34-ib-btn";
+    refresh.textContent = "Refresh counts";
+    refresh.title = "Ask rule34 for the newest post of every followed artist and saved search";
+    refresh.addEventListener("click", () => {
+      refresh.disabled = true;
+      refresh.textContent = "Checking…";
+      Promise.resolve(checkFollowing(true)).catch(() => {
+      }).then(() => {
+        refresh.disabled = false;
+        refresh.textContent = "Refresh counts";
+        showToast("Counts checked. Close and open this window to see the new numbers.");
+      });
+    });
+    const follow = document.createElement("button");
+    follow.type = "button";
+    follow.className = "s34-ib-btn";
+    follow.textContent = "Following window";
+    follow.addEventListener("click", () => openFollowingWindow());
+    tools.append(refresh, follow);
+    w.body.appendChild(tools);
+    const section = (title) => {
+      const h = document.createElement("div");
+      h.className = "s34-ib-sec";
+      h.textContent = title;
+      w.body.appendChild(h);
+    };
+    if (!following.length && !searches.length && !later) {
+      const e = document.createElement("div");
+      e.className = "s34-ib-empty";
+      e.textContent = "Nothing new right now. Follow an artist with the bell next to their name, or save a search, and their new posts show up here.";
+      w.body.appendChild(e);
+    }
+    if (following.length) {
+      section(`Following · ${following.length} with new posts`);
+      following.slice(0, 25).forEach((a) => {
+        w.body.appendChild(row(
+          prettyTag(a.tag),
+          `${a.count}${a.more ? "+" : ""} new · ${a.type || "artist"}`,
+          [
+            ["Posts", null, plainSearchUrl(a.tag)],
+            ["Dossier", () => openArtistDossier(a.tag, a.type || "artist")]
+          ]
+        ));
+      });
+      if (following.length > 25) {
+        const m = document.createElement("div");
+        m.className = "s34-ib-empty";
+        m.textContent = `… and ${following.length - 25} more – open the Following window for the whole list.`;
+        w.body.appendChild(m);
+      }
+    }
+    if (searches.length) {
+      section(`Saved searches · ${searches.length} with new posts`);
+      searches.slice(0, 15).forEach((s) => {
+        w.body.appendChild(row(
+          s.name || s.query,
+          `${s.count}${s.more ? "+" : ""} new · ${s.query}`,
+          [["Posts", null, plainSearchUrl(s.query)]]
+        ));
+      });
+    }
+    if (later) {
+      section("Watch later");
+      w.body.appendChild(row("Open queue", `${later} post${later === 1 ? "" : "s"} not done yet`, [
+        ["Open", () => openCollectionsWindow(LATER_ID)]
+      ]));
+    }
+    return w;
+  }
+  function setupInbox() {
+    document.addEventListener("s34-followbox-rendered", (e) => {
+      const box = e && e.detail && e.detail.box;
+      if (!box || !extrasOn()) return;
+      try {
+        addInboxRow(box);
+      } catch (err) {
+        console.warn("[steamy34] Inbox row failed:", err);
+      }
+    });
+  }
+
+  // src/features/extras.js
+  var NAG_KEY = "steamy34_backup_nag";
+  var MAX_FILES = 2e4;
+  var MAX_HASH_BYTES = 512 * 1024 * 1024;
+  var SEARCH_ICON = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/><circle cx="11" cy="13.5" r="2.6"/><path d="M13 15.5l2 2"/></svg>';
+  function addLibraryCheck(body, onDone) {
+    if (!extrasOn()) return;
+    ensureCss();
+    const row2 = document.createElement("div");
+    row2.className = "s34-lc";
+    row2.innerHTML = `<button type="button" class="s34-lc-btn s34-lc-check">${SEARCH_ICON}<span>Check the folder</span></button>
+        <button type="button" class="s34-lc-btn s34-lc-search">${SEARCH_ICON}<span>Search your library</span></button>
+        <span class="s34-lc-hint">Compare the files in your own download folder with the list here: files that are gone, files steamy34 doesn't know, and the same file twice. <b>Only reads – nothing is deleted.</b></span>`;
+    const btn = row2.querySelector(".s34-lc-check");
+    btn.addEventListener("click", () => runLibraryCheck(row2, btn, onDone));
+    row2.querySelector(".s34-lc-search").addEventListener("click", () => openLibrarySearch());
+    body.insertBefore(row2, body.firstChild);
+  }
+  async function readAllowed(h) {
+    const opts = { mode: "read" };
+    let state = "denied";
+    try {
+      state = await h.queryPermission(opts);
+    } catch (e) {
+    }
+    if (state === "prompt") {
+      try {
+        state = await h.requestPermission(opts);
+      } catch (e) {
+      }
+    }
+    return state === "granted";
+  }
+  async function walkFolder(root, onCount) {
+    const files = [];
+    let stopped = false;
+    const walk = async (dir, prefix) => {
+      for await (const entry of dir.values()) {
+        if (files.length >= MAX_FILES) {
+          stopped = true;
+          return;
+        }
+        if (String(entry.name).startsWith(".")) continue;
+        if (entry.kind === "directory") {
+          await walk(entry, prefix + entry.name + "/");
+          if (stopped) return;
+          continue;
+        }
+        let f = null;
+        try {
+          f = await entry.getFile();
+        } catch (e) {
+          continue;
+        }
+        files.push({ rel: prefix + entry.name, size: f.size, lastModified: f.lastModified, file: f });
+        if (onCount && files.length % 200 === 0) onCount(files.length);
+      }
+    };
+    await walk(root, "");
+    return { files, stopped };
+  }
+  async function findExactDuplicates(files) {
+    const clusters = [];
+    let skipped = 0;
+    let hashedBytes = 0;
+    const subtle = typeof window !== "undefined" && window.crypto && window.crypto.subtle;
+    const known = getHashes();
+    const fresh = {};
+    for (const group of sameSizeGroups(files)) {
+      if (!subtle || group.size > HASH_MAX_FILE || hashedBytes + group.size * group.files.length > MAX_HASH_BYTES) {
+        skipped += group.files.length;
+        continue;
+      }
+      const entries = [];
+      for (const f of group.files) {
+        const id = postIdFromFileName(f.rel);
+        const k = id ? known[id] : null;
+        const saved = k && k.hash && (!k.size || k.size === f.size) ? k.hash : "";
+        if (saved) {
+          entries.push({ name: f.rel, size: f.size, hash: saved });
+          continue;
+        }
+        try {
+          const buf = await f.file.arrayBuffer();
+          hashedBytes += buf.byteLength;
+          const digest = await window.crypto.subtle.digest("SHA-256", buf);
+          const hash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+          if (id) fresh[id] = { hash, size: f.size };
+          entries.push({ name: f.rel, size: f.size, hash });
+        } catch (e) {
+          skipped++;
+        }
+      }
+      clusters.push(...duplicateClusters(entries));
+    }
+    rememberHashes(fresh);
+    return { clusters, skipped };
+  }
+  async function runLibraryCheck(row2, btn, onDone) {
+    const out = row2.querySelector(".s34-lc-result") || (() => {
+      const d = document.createElement("div");
+      d.className = "s34-lc-result";
+      row2.appendChild(d);
+      return d;
+    })();
+    const say = (text) => {
+      out.replaceChildren();
+      const p = document.createElement("div");
+      p.className = "s34-lc-muted";
+      p.textContent = text;
+      out.appendChild(p);
+    };
+    btn.disabled = true;
+    say("Reading the folder…");
+    try {
+      const h = await getFolderHandle();
+      if (!h) {
+        say('No own download folder yet. Pick one in Settings → Downloads → "Choose folder…", then check again. (Chrome, Edge or Brave on a computer.)');
+        return;
+      }
+      if (!await readAllowed(h)) {
+        say('steamy34 may not read "' + h.name + '". Allow it when the browser asks, then try again.');
+        return;
+      }
+      const { files, stopped } = await walkFolder(h, (n) => say(`Reading the folder… ${n.toLocaleString("en-US")} files`));
+      if (!files.length) {
+        say('The folder "' + h.name + '" is empty – or only has subfolders steamy34 cannot read.');
+        return;
+      }
+      const marked = new Set(Object.keys(loadDownloaded()));
+      getDlHistory().forEach((x) => {
+        if (x && x.id) marked.add(String(x.id));
+      });
+      const report = libraryReport(files.map((f) => ({ name: f.rel, size: f.size, id: postIdFromFileName(f.rel) })), [...marked]);
+      say("Checking for the same file twice… (only files with equal size)");
+      const dup = await findExactDuplicates(files);
+      renderLibraryResult(out, report, dup, { stopped }, files, onDone);
+    } catch (e) {
+      say("The check stopped: " + (e && e.message || e));
+    } finally {
+      btn.disabled = false;
+    }
+  }
+  function renderLibraryResult(out, report, dup, meta, files, onDone) {
+    out.replaceChildren();
+    const sum = document.createElement("div");
+    sum.className = "s34-lc-sum";
+    const bits = [`<b>${report.total.toLocaleString("en-US")} file${report.total === 1 ? "" : "s"}</b>`, formatBytes(report.bytes)];
+    if (!report.missing.length && !report.unknown.length) bits.push('<span class="s34-lc-ok">everything matches</span>');
+    sum.innerHTML = bits.join(" · ");
+    out.appendChild(sum);
+    if (meta.stopped) {
+      const p = document.createElement("div");
+      p.className = "s34-lc-muted";
+      p.textContent = `Stopped after ${report.total.toLocaleString("en-US")} files – the folder is very large.`;
+      out.appendChild(p);
+    }
+    if (report.noId.length) {
+      const p = document.createElement("div");
+      p.className = "s34-lc-muted";
+      p.textContent = `${report.noId.length.toLocaleString("en-US")} file${report.noId.length === 1 ? "" : "s"} have no rule34 post number in the name – they can't be matched to a post.`;
+      out.appendChild(p);
+    }
+    const block = (title, cls) => {
+      const b = document.createElement("div");
+      b.className = "s34-lc-block";
+      const h = document.createElement("b");
+      h.className = cls || "";
+      h.textContent = title;
+      b.appendChild(h);
+      out.appendChild(b);
+      return b;
+    };
+    if (report.missing.length) {
+      const b = block(`${report.missing.length.toLocaleString("en-US")} marked post${report.missing.length === 1 ? "" : "s"} not found in this folder`, "s34-lc-warn");
+      const ul = document.createElement("ul");
+      ul.className = "s34-lc-list";
+      report.missing.slice(0, 40).forEach((id) => {
+        const li = document.createElement("li");
+        const a = document.createElement("a");
+        a.href = postPageUrl(id);
+        a.textContent = "#" + id;
+        li.appendChild(a);
+        ul.appendChild(li);
+      });
+      if (report.missing.length > 40) {
+        const li = document.createElement("li");
+        li.className = "s34-lc-muted";
+        li.textContent = `… and ${report.missing.length - 40} more`;
+        ul.appendChild(li);
+      }
+      b.appendChild(ul);
+    }
+    if (report.unknown.length) {
+      const ids = new Set(report.unknown.map((f) => String(f.id)));
+      const b = block(`${report.unknown.length.toLocaleString("en-US")} file${report.unknown.length === 1 ? "" : "s"} steamy34 doesn't know (${ids.size} post${ids.size === 1 ? "" : "s"})`, "s34-lc-warn");
+      const ul = document.createElement("ul");
+      ul.className = "s34-lc-list";
+      report.unknown.slice(0, 40).forEach((f) => {
+        const li = document.createElement("li");
+        li.className = "s34-lc-muted";
+        li.textContent = f.name;
+        ul.appendChild(li);
+      });
+      if (report.unknown.length > 40) {
+        const li = document.createElement("li");
+        li.className = "s34-lc-muted";
+        li.textContent = `… and ${report.unknown.length - 40} more`;
+        ul.appendChild(li);
+      }
+      b.appendChild(ul);
+      if (CONFIG.trackDownloads !== false) {
+        const go = document.createElement("button");
+        go.type = "button";
+        go.className = "s34-lc-mark";
+        go.textContent = `Mark ${ids.size} post${ids.size === 1 ? "" : "s"} as downloaded`;
+        go.addEventListener("click", () => {
+          const scan = scanFileNames(files.map((f) => ({ name: f.rel, lastModified: f.lastModified })));
+          const done = importDownloadedIds(scan.found, scan.fresh);
+          if (!done.length) {
+            showToast("Nothing new to mark.");
+            return;
+          }
+          showToast(`✓ ${done.length} post${done.length === 1 ? "" : "s"} marked as downloaded`, "Undo", () => {
+            unmarkDownloaded(done);
+            showDownloadedState();
+            if (onDone) onDone();
+          }, 12e3);
+          if (onDone) onDone();
+        });
+        b.appendChild(go);
+      } else {
+        const hint = document.createElement("div");
+        hint.className = "s34-lc-muted";
+        hint.textContent = '"Remember downloaded posts" is off – turn it on in Settings → Downloads to mark them.';
+        b.appendChild(hint);
+      }
+    }
+    if (dup.clusters.length) {
+      const b = block(`${dup.clusters.length} time${dup.clusters.length === 1 ? "" : "s"} the same file twice`, "s34-lc-warn");
+      dup.clusters.slice(0, 20).forEach((g) => {
+        const p = document.createElement("div");
+        const names = g.map((e) => e.name);
+        p.textContent = `${g.length} copies · ${formatBytes(g[0].size)} each — ${names.slice(0, 6).join(" · ")}${names.length > 6 ? " …" : ""}`;
+        b.appendChild(p);
+      });
+      if (dup.clusters.length > 20) {
+        const p = document.createElement("div");
+        p.className = "s34-lc-muted";
+        p.textContent = `… and ${dup.clusters.length - 20} more`;
+        b.appendChild(p);
+      }
+    } else {
+      block("No exact duplicates found", "s34-lc-ok").appendChild(Object.assign(document.createElement("div"), {
+        className: "s34-lc-muted",
+        textContent: dup.skipped ? `${dup.skipped} file${dup.skipped === 1 ? "" : "s"} were too big or not hashable and were skipped.` : "Nothing is stored twice – not even under another name."
+      }));
+    }
+  }
+  var NOTE_ICON = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>';
+  function noteItems() {
+    const all = getAllNotes();
+    const items = [];
+    Object.entries(all).forEach(([id, list]) => {
+      (Array.isArray(list) ? list : []).forEach((n, i) => {
+        if (n && typeof n.text === "string" && n.text.trim()) items.push({ id: String(id), i, text: n.text.trim(), at: +n.at || 0 });
+      });
+    });
+    items.sort((a, b) => b.at - a.at);
+    return items;
+  }
+  function openNotesList() {
+    if (!extrasOn() || document.querySelector(".s34-noteswin")) return;
+    ensureCss();
+    let items = noteItems();
+    const w = openWindow({ cls: "s34-noteswin", icon: NOTE_ICON, title: "Your notes", width: 720 });
+    const setSubtitle = () => {
+      const posts = new Set(items.map((x) => x.id)).size;
+      w.setSub(items.length ? `${items.length} note${items.length === 1 ? "" : "s"} on ${posts} post${posts === 1 ? "" : "s"} – only on this device, and in your backup` : "Private notes on pictures");
+    };
+    setSubtitle();
+    const bar = document.createElement("div");
+    bar.className = "s34-win-tools";
+    const input = document.createElement("input");
+    input.type = "search";
+    input.className = "s34-dlw-filter";
+    input.placeholder = "Search your notes: words or a post number";
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    bar.appendChild(input);
+    w.body.appendChild(bar);
+    const list = document.createElement("div");
+    w.body.appendChild(list);
+    const render = () => {
+      items = noteItems();
+      setSubtitle();
+      const q = input.value.trim().toLowerCase();
+      const shown = q ? items.filter((n) => n.id.includes(q.replace(/^#/, "")) || n.text.toLowerCase().includes(q)) : items;
+      const thumbs = getDlThumbs();
+      let colls = null;
+      const thumbOf = (id) => {
+        if (thumbs[id]) return thumbs[id];
+        colls = colls || getCollections();
+        for (const c of colls) {
+          const p = (c.posts || []).find((x) => String(x.id) === String(id));
+          if (p && p.thumb) return p.thumb;
+        }
+        return "";
+      };
+      list.replaceChildren();
+      if (!shown.length) {
+        const e = document.createElement("div");
+        e.className = "s34-nw-empty";
+        e.textContent = items.length ? 'Nothing matches "' + input.value.trim() + '".' : 'No notes yet. Open a post, click "✎ Add a private note", then click a spot of the picture.';
+        list.appendChild(e);
+        return;
+      }
+      shown.forEach((n) => {
+        const row2 = document.createElement("div");
+        row2.className = "s34-nw-row";
+        const thumb = thumbOrPlaceholder(thumbOf(n.id), n.id);
+        thumb.classList.add("s34-nw-thumb");
+        const col = document.createElement("div");
+        col.className = "s34-nw-col";
+        const top = document.createElement("div");
+        top.className = "s34-nw-top";
+        const a = document.createElement("a");
+        a.href = postPageUrl(n.id);
+        a.textContent = "Post #" + n.id;
+        a.title = "Open this post";
+        const when = document.createElement("span");
+        when.className = "s34-lc-muted";
+        when.textContent = n.at ? new Date(n.at).toLocaleDateString() : "";
+        const del = document.createElement("button");
+        del.type = "button";
+        del.className = "s34-nw-del";
+        del.textContent = "Delete";
+        del.title = "Delete this note (Undo is offered)";
+        del.addEventListener("click", () => deleteNote(n, render));
+        top.append(a, when, del);
+        const text = document.createElement("div");
+        text.className = "s34-nw-text";
+        text.textContent = n.text;
+        col.append(top, text);
+        row2.append(thumb, col);
+        list.appendChild(row2);
+      });
+    };
+    input.addEventListener("input", render);
+    input.addEventListener("keydown", (e) => e.stopPropagation());
+    render();
+    w.body.querySelector("input").focus();
+    return w;
+  }
+  function deleteNote(note, render) {
+    const list = (getAllNotes()[note.id] || []).slice();
+    const gone = list[note.i];
+    if (!gone || gone.text !== note.text) return;
+    list.splice(note.i, 1);
+    setNotes(note.id, list);
+    showToast("Note deleted.", "Undo", () => {
+      const back = (getAllNotes()[note.id] || []).slice();
+      back.splice(note.i, 0, gone);
+      setNotes(note.id, back);
+      render();
+    });
+    render();
+  }
+  function setupBackupGuard() {
+    if (!extrasOn() || !CONFIG.backupReminder) return;
+    const last = lastBackupAt();
+    const age = Date.now() - last;
+    if (last && age < 30 * 864e5) return;
+    const hasNotes = Object.keys(getAllNotes()).length > 0;
+    const hasColls = getCollections().some((c) => c.posts && c.posts.length);
+    const hasDl = Object.keys(loadDownloaded()).length >= 25;
+    if (!hasNotes && !hasColls && !hasDl) return;
+    let nag = 0;
+    try {
+      nag = +GM_getValue(NAG_KEY, 0) || 0;
+    } catch (e) {
+    }
+    if (nag && Date.now() - nag < 7 * 864e5) return;
+    try {
+      GM_setValue(NAG_KEY, Date.now());
+    } catch (e) {
+    }
+    const days = last ? Math.floor(age / 864e5) : 0;
+    const text = last ? `Your last backup is ${days} days old – it is the only copy of your notes, collections and marks.` : "You have no backup yet – your notes, collections and marks live only on this device.";
+    setTimeout(() => {
+      if (!extrasOn()) return;
+      showToast(text, "Back up now", () => window.dispatchEvent(new CustomEvent("s34-backup-now")), 14e3);
+    }, 9e3);
+  }
+  function mount31() {
+    onReady(() => {
+      if (!extrasOn()) return;
+      document.addEventListener("s34-downloads-rendered", (e) => {
+        const d = e && e.detail;
+        if (d && d.body) addLibraryCheck(d.body, d.render);
+      });
+      document.addEventListener("s34-open-notes", () => openNotesList());
+      setupInbox();
+      setupDossier();
+      try {
+        setupBackupGuard();
+      } catch (e) {
+        console.warn("[steamy34] Backup reminder failed:", e);
+      }
+    });
+  }
+
   // src/init.js
   mount23();
   mount22();
@@ -27378,6 +28652,7 @@
   mount6();
   mount20();
   mount21();
+  mount31();
   onReady(() => {
     if (isPostView && CONFIG.showDownloadButton) addDownloadButton();
     if (isPostView) setupPageNotes();
@@ -27451,5 +28726,3 @@
   });
   console.log("[steamy34] " + CURRENT_VERSION + " loaded (steamycorner - https://linktr.ee/steamycorner)." + (isPostView ? ` Press ${keyLabel(CONFIG.downloadKey)} to download.` : ""));
 })();
-
-

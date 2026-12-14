@@ -52,6 +52,12 @@ function saveNotes(postId, list) {
     try { markNoteThumbs(); } catch (e) {}
 }
 
+// Write one post's notes (the extras' notes list uses this, so the format
+// stays in this module - one owner for the storage key)
+export function setNotes(postId, list) {
+    saveNotes(postId, Array.isArray(list) ? list : []);
+}
+
 
 // A small pin on thumbnails of posts you have notes on (bottom left; it makes
 // way for the tag bar while you hover)

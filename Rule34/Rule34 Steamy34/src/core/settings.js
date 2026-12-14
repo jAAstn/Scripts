@@ -62,6 +62,11 @@ export const DEFAULTS = {
     popupPreload: true,      // popup: load the next post in advance (once you stay on a post for a moment)
     popupBesideCloses: true, // popup: a click on the empty bands beside the picture closes it, like Esc (3.19)
 
+    // Extras of this fork (not in the original 3.27.3)
+    extras: true,            // library check (Downloads), your notes list, Watch later progress
+    backupReminder: true,    // a calm note when the last backup is more than a month old
+    dupGuard: true,          // before saving: ask when the same file is already saved as another post
+
     // Fit to viewport
     padding: 10,             // px gap kept to the window edges
     fitToScreen: true,       // single post pages: fit the picture to the window (click it for its real size)
@@ -316,6 +321,11 @@ export const SETTINGS_UI = [
         ['tagClick', 'Clicking a tag', { options: { search: 'Searches for it', menu: 'Opens the tag menu' }, hint: 'Right click on a tag (on phones: hold it) always opens the menu – search, add / exclude, follow, favourite, blacklist, hide for a while, blur, copy, wiki. Shift + right click: the browser\'s own menu' }],
         ['postTagChips', 'Tags as bubbles on single posts'],
         ['reloadAfterBlock', 'Reload the page after blocking', { adv: true }]
+    ] },
+    { id: 'extras', title: 'Extras', icon: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M3 12h18"/><circle cx="12" cy="12" r="8.5"/></svg>', rows: [
+        ['extras', 'steamy34 extras', { hint: 'Additions to this modular version, not in the original 3.27.3: New for you, check your download folder (Downloads window), search your library, a list of all your notes, artist dossiers, progress for Watch later and the backup reminder. Off: exactly the original behaviour' }],
+        ['backupReminder', 'Remind me to back up', { hint: 'A calm note when your last backup is more than a month old – everything steamy34 knows lives only on this device. At most once a week' }],
+        ['dupGuard', 'Duplicate check before saving', { hint: 'Before a file is saved, steamy34 compares its SHA-256 with files from other posts. Same content: one calm question, not a silent second copy. Big files (over 64 MB) are not hashed' }]
     ] },
     // (Beta 3.16.1, #21) tools for screenshots - Censored mode moved here from the sidebar
     { id: 'dev', title: 'Developer tools', icon: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14"/></svg>', rows: [

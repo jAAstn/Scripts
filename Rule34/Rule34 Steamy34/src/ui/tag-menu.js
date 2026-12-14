@@ -249,6 +249,9 @@ function openTagMenu(target, at) {
     foot.className = 's34-tm-foot';
     foot.textContent = '↑ ↓ and Enter · Esc closes';
     menu.appendChild(foot);
+    // Einstieg für die Extras (Dossier): Ereignis statt Import, damit der Port
+    // ohne CONFIG.extras unverändert bleibt.
+    menu.addEventListener('s34-close-menu', () => close());
 
     function close() {
         menu.remove();
@@ -276,6 +279,8 @@ function openTagMenu(target, at) {
     function onScroll(e) { if (!menu.contains(e.target)) close(); }
 
     document.body.appendChild(menu);
+    // Extras-Einstieg erst jetzt: das Ereignis steigt nur im DOM zum Dokument auf.
+    menu.dispatchEvent(new CustomEvent('s34-tag-menu', { bubbles: true, detail: { tag, type, menu } }));
     // (a Discord report: a scrollbar on a menu that fits - a pixel of rounding at some
     // zoom levels. It only scrolls when the window is really too short for it)
     menu.style.overflowY = menu.scrollHeight > menu.clientHeight + 4 ? 'auto' : 'hidden';

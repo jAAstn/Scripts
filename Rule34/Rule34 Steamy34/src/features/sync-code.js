@@ -5,6 +5,7 @@
 // Erzeugt von tools/generate-modules.mjs: Handänderungen hier sind möglich,
 // überschreiben aber beim nächsten Erzeugen die Zuordnung in tools/module-map.mjs.
 
+import { CONFIG } from '../core/settings.js';
 import { showToast } from '../ui/toast.js';
 import { LOCK_SVG } from '../ui/settings-menu.js';
 import { resetDownloaded, resetViewed, showDownloadedState } from './download-tracking.js';
@@ -13,6 +14,7 @@ import { escapeHtml } from './blocklist.js';
 import { tagTypes } from './thumb-tags.js';
 import { copyText } from './support.js';
 import { askImportMode, collectBackupData, exportBackup, mergeBackupData, reloadWithMessage } from './backup.js';
+import { lastBackupAt } from './backup-state.js';
 
 // =====================================================================
 //  SYNC CODE (3.19.x, a Discord wish: "a string of data I swap between
@@ -198,12 +200,14 @@ const STORED_DATA = [
     ['steamy34_pinned', 'Pinned filters', 'Search filters kept for every new search', {}],
     ['steamy34_downloaded', 'Downloaded posts', 'Post numbers you downloaded (for the ⬇ mark)', {}],
     ['steamy34_dlhistory', 'Download tags', 'Artist / character / series of each download (for Stats)', []],
+    ['steamy34_filehashes', 'File checksums', 'SHA-256 and size of files you saved, so steamy34 can ask before saving the same file twice (extras) – safe to delete', {}],
     ['steamy34_collections', 'Collections', 'Your own folders of saved posts', []],
     ['steamy34_viewed', 'Viewed posts', 'Post numbers you opened (for the eye mark)', {}],
     ['steamy34_favs', 'Favourite marks', 'Posts you added to favourites (the ♥ stays filled)', {}],
     ['steamy34_favindex', 'Your favourites list', 'Post numbers, tags and thumbnail addresses of your favourites, so you can search and shuffle them – read again from rule34 when needed, never in a backup', {}],
     ['steamy34_votes', 'Votes', 'Posts you voted for (the ▲ stays green)', {}],
     ['steamy34_notes', 'Private notes', 'Your own notes on posts (the ✎ boxes on the picture) – only kept here and in your backup', {}],
+    ['steamy34_later_done', 'Watch later progress', 'Which Watch later posts you marked as done (extras)', {}],
     ['steamy34_bl_full', 'Full blacklist', 'Your whole blacklist – also the tags that don\'t fit into rule34\'s own list (its cookie holds about 4,000 characters)', []],
     ['steamy34_bl_account', 'Your account\'s blacklist', 'What your account\'s blacklist held the last time Options was open – for the "not on your account yet" marks', {}],
     ['steamy34_bltimes', 'Blacklist dates', 'When you blacklisted each tag', {}],
@@ -267,6 +271,7 @@ export function buildPrivacySection() {
                     storage – nothing is uploaded or shared.
                 </div>
             </div>
+            <div class="s34-privacy-backup"></div>
             <div class="s34-privacy-note">
                 The script only talks to rule34.xxx itself (loading pages, pictures and tag
                 suggestions – just like browsing), and only sends something to your account when you
@@ -281,6 +286,7 @@ export function buildPrivacySection() {
             </div>
             <div class="s34-privacy-list"></div>
             <div class="s34-privacy-actions">
+                <button type="button" class="s34-btn" data-pv="notes">✎ Your notes</button>
                 <button type="button" class="s34-btn" data-pv="export">⬇ Export a backup first</button>
                 <button type="button" class="s34-btn s34-danger" data-pv="all">Delete all steamy34 data</button>
             </div>
@@ -289,6 +295,20 @@ export function buildPrivacySection() {
                 or open the Tampermonkey dashboard → steamy34 → <i>Storage</i> tab.
                 Downloaded files are normal files in your downloads folder – steamy34 never touches them.
             </div>`;
+
+    // Extras: how old is the last backup? (one line, no extra import cycle)
+    const backupEl = wrap.querySelector('.s34-privacy-backup');
+    if (backupEl) {
+        const t = lastBackupAt();
+        const days = t ? Math.floor((Date.now() - t) / 86400000) : 0;
+        backupEl.innerHTML = t
+            ? `Last backup: <b>${new Date(t).toLocaleDateString()}</b>${days ? ` (${days} day${days === 1 ? '' : 's'} ago)` : ' (today)'} – it is the only copy of your notes, collections and marks.`
+            : 'No backup yet – your notes, collections and marks live only on this device. The button below writes one file.';
+    }
+
+    // The notes list is an extra (features/extras.js) – no dead button when off
+    const notesBtn = wrap.querySelector('[data-pv="notes"]');
+    if (notesBtn && CONFIG.extras === false) notesBtn.hidden = true;
 
     const list = wrap.querySelector('.s34-privacy-list');
 
@@ -352,6 +372,7 @@ export function buildPrivacySection() {
         const act = e.target.closest('[data-pv]');
         if (!act) return;
         if (act.dataset.pv === 'export') exportBackup();
+        else if (act.dataset.pv === 'notes') document.dispatchEvent(new CustomEvent('s34-open-notes'));
         else if (act.dataset.pv === 'all') {
             if (!confirm('Delete ALL steamy34 data from this computer?\n\nSettings, saved & recent searches, favourite tags, ' +
                          'downloaded / viewed marks and everything else listed here will be gone. This can\'t be undone.\n\n' +

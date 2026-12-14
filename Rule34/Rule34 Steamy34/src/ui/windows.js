@@ -132,7 +132,7 @@ export async function downloadPostById(id, thumb) {
     const g = readPostTags(doc);
     const names = k => (g[k] || []).map(x => x.tag);
     const tags = { copyright: names('copyright'), character: names('character'), artist: names('artist') };
-    const ok = await saveUrlAs(file, buildFilename(file, tags, readPostSize(doc), id), url, { artist: (tags.artist || [])[0] });
+    const ok = await saveUrlAs(file, buildFilename(file, tags, readPostSize(doc), id), url, { artist: (tags.artist || [])[0], postId: id });
     if (ok) rememberDownload(id, { thumb, tags });
     return ok;
 }

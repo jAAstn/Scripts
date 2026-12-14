@@ -75,6 +75,7 @@ import { mount as mountDocs } from './pages/docs.js';
 import { mount as mountTagCounts } from './features/tag-counts.js';
 import { mount as mountTagSort } from './features/tag-sort.js';
 import { mount as mountPopup } from './ui/popup.js';
+import { mount as mountExtras } from './features/extras.js';
 
 // ---------------------------------------------------------------------------
 //  Startcode der Module (Original: fester Code im IIFE-Rumpf)
@@ -109,6 +110,7 @@ mountDocs();
 mountTagCounts();
 mountTagSort();
 mountPopup();
+mountExtras();   // Bibliothek-Check, Notizen-Fenster, Backup-Wächter (CONFIG.extras)
 
 
 onReady(() => {

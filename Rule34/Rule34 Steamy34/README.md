@@ -94,6 +94,13 @@ welchem Modul liegt. Handänderungen in `src/` bleiben gültig, solange
 `node tools/generate-modules.mjs` nicht erneut läuft – sonst gilt wieder die
 Zuordnung.
 
+## Dokumente
+
+- `docs/smoke-test.md` – Rauchtest im Browser (Tampermonkey): die Seiten und
+  Aktionen, die der Sandkasten nicht prüfen kann.
+- `docs/update-upstream.md` – neue Originalversion einspielen: Analyse,
+  Erzeugung nach `.tmp/src`, Diff, Übernahme.
+
 ## Prüfung
 
 ```bash
@@ -102,27 +109,59 @@ npm run build     # erzeugt Steamy34.js (v3.27.3-beta)
 npm test          # check-bundle + Parity-Test
 ```
 
-`tools/check-bundle.mjs` prüft, dass alle 1.134 Top-Level-Deklarationen des
-Originals im Bundle stehen und der Userscript-Kopf (20 `@`-Zeilen) unverändert
-ist.
+`npm test` läuft in drei Schritten: Bundle-Vollständigkeit und Frische,
+Verhaltensvergleich und die reinen Extras-Helfer.
+
+`tools/check-bundle.mjs` prüft dreierlei: alle 1.134 Top-Level-Deklarationen
+des Originals stehen im Bundle, der Userscript-Kopf ist unverändert
+(`@version` gegen `src/version.js`, die übrigen 19 Zeilen gegen das Original),
+und das Bundle ist **frisch** – `src/` wird im Speicher gebaut und byteweise
+mit `Steamy34.js` verglichen. Ein vergessener Build fällt damit auf.
 
 ```bash
 node tools/parity-test.mjs
 ```
 
-`tools/parity-test.mjs` startet **Original und Bundle** im gleichen Sandkasten
-(linkedom mit einer rule34-Posts-Seite, GM_*-Attrappen, deterministischer
-Zufall, Timer als Attrappe, Cookie-Speicher) und führt beide bis zum Ende der
-Initialisierung aus: Startcode plus `onReady`-Block, aus 46 Fixture-Knoten
-werden dabei 400. Verglichen werden Ausnahmen, Konsolenausgaben, `s34-*`-Klassen
-am `<html>`, alle eingefügten `<style>`-Elemente (IDs, Länge, Inhalts-Hash),
-DOM-Knotenzahl, Storage-Schlüssel und Seitentitel – alles identisch, inklusive
-der 336 KB eingefügten CSS.
+`tools/parity-test.mjs` spielt **fünf Seitenarten** durch – Posts-Liste,
+einzelne Post-Ansicht (`page=post&s=view`), Tags-Übersicht, Pool-Übersicht und
+eine eigene Favoriten-Seite – und lässt auf jeder **Original und Bundle**
+laufen (linkedom, GM_*-Attrappen, deterministischer Zufall, feste Uhr, Timer
+als Attrappe, Cookie-Speicher). Beide Läufe gehen bis zum Ende der
+Initialisierung (Startcode plus `onReady`-Block); Knoten und Styles je Seite:
+430/6, 208/6, 126/7, 79/7, 478/7.
 
-Wirft einer der beiden Läufe eine Ausnahme, schlägt der Test fehl, statt die
-gleiche Ausnahme als „gleich“ zu werten. Damit ist das Verhalten für **diesen**
-Seitenaufbau belegt, nicht für jede rule34-Seite: Netzwerk, Downloads, Video
-und die API hat der Sandkasten nicht.
+Die eingebauten Auszüge sind aus den Selektoren des Skripts nachgebaut, nicht
+von der Live-Seite kopiert. Liegt eine echte Seite als
+`tools/fixtures/<name>.html` (z. B. `fixtures/post-view.html`), nutzt der Test
+diese Datei statt des Auszugs.
+
+Tags und Pools bauen ihre Tabellen um (`s34-tgp-*`, `s34-plp-*`): Typ-Chips,
+Post-Zahlen mit Balken, Aktionen je Zeile und die Filterleiste. Dafür ergänzt
+der Sandkasten den Tabellenzeilen `cells` – linkedom liefert sie nicht, der
+Browser schon.
+
+Die Post-Ansicht prüft den `isPostView`-Zweig: Bild mit `Original image`-Link,
+Stats-Liste, Tag-Sidebar und Tag-Formular. Daran hängen Download-Button,
+Notizen-Button am Bild, Sammlungs-Knopf, Look-alike-Knopf, das Merken der
+Ansicht und die gemerkten Media-Hosts (`steamy34_mediahosts`) – das sind die
+Daten, die das Popup-Fenster später liest. Die Favoriten-Seite hat
+echte `Remove`-Links (daran erkennt der Code die eigene Liste) und nimmt den
+Account-Zweig mit, weil eigene Favoriten rule34-seitig als Account-Seite
+gelten.
+
+Verglichen werden Ausnahmen, Konsolenausgaben, `s34-*`-Klassen im DOM, alle
+`<style>`-Elemente (IDs, Inhalts-Hash), DOM-Knotenzahl, ein Hash über das
+Body-HTML, der komplette Storage-Inhalt und der Seitentitel – auf beiden
+Seiten identisch, inklusive der 336 KB eingefügten CSS. Jede Seite hat
+zusätzlich eine Erwartung (Pflicht-Styles, Pflicht-Klassen, Pflicht-Storage):
+bleibt eine Seite stumm, schlägt der Test fehl, statt zwei leere Läufe als
+„gleich“ zu melden.
+
+Wirft einer der Läufe eine Ausnahme, schlägt der Test fehl, statt die gleiche
+Ausnahme als „gleich“ zu werten. Damit ist das Verhalten für **diese fünf**
+Seitenarten belegt, nicht für jede rule34-Seite: Netzwerk, Downloads, Video,
+das Popup-Fenster im Betrieb und die API hat der Sandkasten nicht. Auch
+Comments-, Forum-, Doku-, Account- und Options-Seite sind nicht abgedeckt.
 
 ## Werkzeuge (nur für den Umbau)
 
@@ -130,11 +169,61 @@ und die API hat der Sandkasten nicht.
 | --- | --- |
 | `tools/analyze-source.mjs` | Original → `tools/analysis.json` (Aussagen, Reads/Writes) |
 | `tools/module-map.mjs` | Modulliste, Startnamen, Setter, Patches |
-| `tools/generate-modules.mjs` | schreibt `src/` neu (Importe, Exporte, `mount()`, `init.js`) |
+| `tools/generate-modules.mjs` | schreibt `src/` neu (Importe, Exporte, `mount()`, `init.js`); `--out <dir>` schreibt woanders hin |
 | `tools/template-lines.mjs` | erkennt offene Template-Literale, damit Einrücken CSS/HTML nicht verändert |
-| `tools/eval-time-deps.mjs` | findet Deklarationen, die beim Laden auf andere Top-Level-Namen zugreifen |
-| `tools/check-bundle.mjs` | Vollständigkeit (Deklarationen, Userscript-Kopf) |
-| `tools/parity-test.mjs` | Verhaltensvergleich Original ↔ Bundle |
+| `tools/check-bundle.mjs` | Vollständigkeit, Userscript-Kopf und Bundle-Frische |
+| `tools/parity-test.mjs` | Verhaltensvergleich Original ↔ Bundle auf fünf Seitenarten |
 
 `tools/analysis.json` ist abgeleitet und wird nicht versioniert; vor dem
 Neu-Erzeugen der Module einmal `node tools/analyze-source.mjs` laufen lassen.
+
+## Extras dieser Fassung (nicht im Original)
+
+Diese Zusätze stehen hinter **Settings → Extras** (Standard an, ein Schalter für
+alles):
+
+- **Bibliothek-Check** im Downloads-Fenster: liest den eigenen Download-Ordner
+  (File System Access), vergleicht ihn mit den gemerkten Downloads und zeigt
+  fehlende Dateien, Dateien ohne Marke (ein Klick markiert sie, mit Undo) und
+  exakte Doppel (gleiche Größe, dann SHA-256). Nur Lesen, nichts wird gelöscht;
+  das Hashen ist begrenzt (512 MB gesamt, 64 MB je Datei).
+- **Notizen-Fenster** (Settings → Privacy & data → „✎ Your notes“): alle
+  privaten Notizen mit Suche, Post-Link und Löschen samt Undo.
+- **Watch later als Warteschlange**: im Popup „✓ Done“, die Sammlungs-Karte
+  zeigt „N open“, der Toast bietet „Next open“.
+- **Backup-Wächter**: „Last backup“ in Privacy & data und ein ruhiger Hinweis
+  (höchstens einmal pro Woche), wenn das Backup älter als 30 Tage ist.
+- **New for you**: eine Zeile „✨ New for you“ in der Following-Leiste und ein
+  Fenster mit allen neuen Posts (Following, gespeicherte Suchen, offene
+  Watch-later-Queue). Von jeder Zeile geht es zu den Posts oder ins Dossier.
+- **Künstler-Dossier**: alles, was lokal zu einem Tag bekannt ist – neue Posts,
+  Downloads, Favoriten, Sammlungen, Notizen, Watch later und die neuesten
+  Bilder. Einstieg über „New for you“ und über das Rechtsklick-Menü eines Tags.
+- **Bibliothek-Suche** im Downloads-Fenster: ein Feld über Downloads,
+  Favoriten, Sammlungen (Name und Tags) und Notizen. Passt ein Post an mehreren
+  Stellen, steht er einmal da – mit allen Fundstellen.
+- **Doppel-Schutz beim Speichern**: vor dem Schreiben wird der Inhalt gehasht
+  (SHA-256). Ist dasselbe Bild schon unter einer anderen Post-Nummer da, fragt
+  steamy34 einmal nach („Download anyway“). Dateien über 64 MB werden nicht
+  gehasht; gespeicherte Hashes nutzt auch der Bibliothek-Check. Sie liegen
+  lokal unter `steamy34_filehashes` (höchstens 3.000) und stehen im
+  Datenschutz-Bereich zum Löschen.
+
+Die Haken in den portierten Modulen sind Events und kleine Parameter, damit kein
+portiertes Modul die Extras importiert (kein Zyklus): `s34-downloads-rendered`,
+`s34-open-notes`, `s34-followbox-rendered`, `s34-tag-menu` (mit
+`s34-close-menu`) und `postId` an `saveUrlAs`. Dazu die Einstellungen `extras`,
+`backupReminder` und `dupGuard`. Alle 33 Haken – auch Import und `mountExtras()`
+in `init.js` – stehen als PATCHES in `tools/module-map.mjs`; der Generator setzt
+sie beim Erzeugen ein. `node tools/extras-hooks.mjs` prüft 30 Stichproben davon,
+`npm test` führt den Check aus.
+
+Die Extras sind **nicht portiert**. Der Parity-Test startet deshalb mit
+`extras: false` und prüft weiter den Port; `npm test` prüft zusätzlich die
+reinen Helfer in `tools/extras-test.mjs` und die Haken. `node
+tools/parity-test.mjs --extras` startet das Bundle mit Extras und öffnet
+Bibliothek-Check, Notizen, New for you, Bibliothek-Suche und Dossier. Beim
+Erzeugen aus einer neuen Originalversion bleiben die acht Module (`extras.js`,
+`extras-pure.js`, `extras-ui.js`, `backup-state.js`, `inbox.js`, `dossier.js`,
+`library-search.js`, `dup-guard.js`) beim Kopieren stehen; die Haken setzt der
+Generator aus den PATCHES neu. Prüfung und Ablauf: `docs/update-upstream.md`.

@@ -391,11 +391,11 @@ let fbDragClickBlock = 0;
 
 function setupFollowBoxDrag(box) {
     let drag = null;
-    const rowsNow = () => Array.from(box.querySelectorAll('.s34-follow-row:not(.s34-follow-allrow)'));
+    const rowsNow = () => Array.from(box.querySelectorAll('.s34-follow-row:not(.s34-follow-allrow):not(.s34-ib-open)'));
     box.addEventListener('dragstart', e => { if (e.target.closest && e.target.closest('.s34-follow-row')) e.preventDefault(); }); // (no dragging the link away)
     box.addEventListener('pointerdown', e => {
         if (e.button !== 0 || e.pointerType === 'touch') return; // (phones scroll with that finger)
-        const row = e.target.closest('.s34-follow-row:not(.s34-follow-allrow)');
+        const row = e.target.closest('.s34-follow-row:not(.s34-follow-allrow):not(.s34-ib-open)');
         if (row && rowsNow().length > 1) drag = { row, y: e.clientY, on: false };
     });
     window.addEventListener('pointermove', e => {
@@ -495,6 +495,7 @@ export function renderFollowBox(d) {
     const head = `<div class="s34-follow-head">${BELL_SVG}<b>Following</b><a href="#" data-fb="manage">Manage</a></div>`;
     if (!d.artists.length) {
         box.innerHTML = head + `<div class="s34-follow-none">Follow an artist${CONFIG.followMore ? ', a character or a series' : ''} with the ${BELL_TEXT} next to their name in a post. Their new posts show up here.</div>`;
+        box.dispatchEvent(new CustomEvent('s34-followbox-rendered', { bubbles: true, detail: { box } }));
         return;
     }
     // Artists with something new first, then the rest in the order you followed them
@@ -512,6 +513,8 @@ export function renderFollowBox(d) {
         (d.artists.length > 1 ? row('all', followAllLabel(d), tot.text, 's34-follow-allrow', plainSearchUrl(groupQuery(followGroups(d)[0]))) : '') +
         shown.map(x => row(x.a.tag, escapeHtml(prettyTag(x.a.tag)), newText(x.a), 's34-follow-t-' + followType(x.a), plainSearchUrl(x.a.tag))).join('') +
         (order.length > FOLLOW_BOX_ROWS ? `<a href="#" class="s34-follow-more" data-fb="more">${followBoxAll ? 'Show less' : 'Show all ' + order.length}</a>` : '');
+    // Zusätze hängen ihren Einstieg an (extras.js), ohne Import in den Port
+    box.dispatchEvent(new CustomEvent('s34-followbox-rendered', { bubbles: true, detail: { box } }));
 }
 
 

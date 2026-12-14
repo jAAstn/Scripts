@@ -49,26 +49,8 @@ export default [
         },
     },
     {
-        files: ['build.js', 'eslint.config.mjs'],
-        languageOptions: {
-            ecmaVersion: 'latest',
-            sourceType: 'module',
-            globals: { ...globals.node },
-        },
-    },
-    {
-        // Umbau-Werkzeuge: Node-Skripte, bewusst werkzeugnah geschrieben
-        // (Textmuster mit Escapes, Absichtsvariablen in Debug-Ausgaben).
-        files: ['tools/**/*.mjs'],
-        languageOptions: {
-            ecmaVersion: 'latest',
-            sourceType: 'module',
-            globals: { ...globals.node },
-        },
-        rules: {
-            'no-unused-vars': ['warn', { args: 'none', caughtErrors: 'none' }],
-            'no-empty': ['warn', { allowEmptyCatch: true }],
-            'no-useless-escape': 'off',
-        },
+        // Node-Seite: Build und Umbau-Werkzeuge.
+        files: ['build.js', 'eslint.config.mjs', 'tools/**/*.mjs'],
+        languageOptions: { globals: { ...globals.node } },
     },
 ];

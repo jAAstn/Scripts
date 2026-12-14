@@ -124,6 +124,10 @@ export function openDownloadsWindow() {
             w.body.appendChild(bar);
         }
         addFolderImport(w.body, render); // (3.23) mark a folder of saved posts as downloaded
+        // Extras (features/extras.js) hängen hier ihren Bibliothek-Check an.
+        // Über ein Event, damit downloads-window nicht extras importiert
+        // (das wäre ein Zyklus über download → look-alikes → hierher).
+        w.body.dispatchEvent(new CustomEvent('s34-downloads-rendered', { bubbles: true, detail: { body: w.body, render } }));
         // the filter: words in the known tags, or a post number
         const q = filterText.trim().toLowerCase().replace(/^#/, '');
         if (q) {

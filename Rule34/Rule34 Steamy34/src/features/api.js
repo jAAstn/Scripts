@@ -459,7 +459,7 @@ export async function downloadThumb(thumb, kind = 'batch') {
         artist: names('artist')
     };
     const filename = buildFilename(url, tags, readPostSize(doc), postIdFrom(a.href));
-    const ok = await saveUrlAs(url, filename, a.href, { artist: (tags.artist || [])[0] });
+    const ok = await saveUrlAs(url, filename, a.href, { artist: (tags.artist || [])[0], postId: postIdFrom(a.href) });
     const img = thumb.querySelector('img');
     if (ok) rememberDownload(thumbPostId(thumb), { thumb: img ? img.getAttribute('src') : '', tags });
     return ok;

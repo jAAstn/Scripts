@@ -21,8 +21,10 @@ import { VIDEO_KEY, getVideoPrefs } from './api.js';
 import { syncPartsText } from './sync-code.js';
 import { VOTES_KEY } from './popup-info.js';
 import { AUTO_KEY } from './auto-next.js';
+import { LATER_DONE_KEY } from './collections-sync.js';
 import { DLTHUMBS_KEY, getDlThumbs } from './downloads-window.js';
 import { COLL_KEY, getCollections } from './collections.js';
+import { markBackupSaved } from './backup-state.js';
 
 // ---- Backup: everything steamy34 remembers, in one file ----
 export function collectBackupData() {
@@ -50,7 +52,8 @@ export function collectBackupData() {
         savedSearches: getSavedSearches(),
         downloadPictures: getDlThumbs(), // (Beta 3.9: the Downloads window's pictures)
         notViewed: getUnseen(),          // (downloaded posts you switched to "not viewed")
-        privateNotes: getAllNotes()      // (3.18) your notes on posts
+        privateNotes: getAllNotes(),     // (3.18) your notes on posts
+        laterDone: GM_getValue(LATER_DONE_KEY, {}) || {} // (extras) Watch later progress
     };
 }
 
@@ -58,8 +61,12 @@ export function exportBackup() {
     const data = collectBackupData();
     const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
     saveBlob(blob, 'steamy34_backup_' + new Date().toISOString().slice(0, 10) + '.json');
+    markBackupSaved();
     showToast('Backup saved to your downloads.');
 }
+
+// Extras: the backup reminder's "Back up now" button (features/extras.js)
+window.addEventListener('s34-backup-now', () => exportBackup());
 
 
 // Reload the page and show a message once it's back (instead of a
@@ -149,6 +156,7 @@ export function mergeBackupData(d, choice, what = 'Backup') {
         Object.entries(obj(d.downloadPictures)).forEach(([id, src]) => { if (!pics[id] && typeof src === 'string') pics[id] = src; });
         GM_setValue(DLTHUMBS_KEY, pics);
         GM_setValue(UNSEEN_KEY, Object.assign({}, obj(d.notViewed), getUnseen()));
+        GM_setValue(LATER_DONE_KEY, Object.assign({}, obj(d.laterDone), GM_getValue(LATER_DONE_KEY, {}) || {}));
     } catch (e) {}
     // (3.18) private notes: the file's notes are added, the same note isn't doubled
     try {

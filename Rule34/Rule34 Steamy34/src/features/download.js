@@ -13,6 +13,7 @@ import { popupDownload, popupState } from '../ui/popup.js';
 import { buildFilename, readPostSize, saveBlob } from './download-filename.js';
 import { dlBusy, isDownloaded, rememberDownload, showDlBusy } from './download-tracking.js';
 import { lookAlikeOk } from './look-alikes.js';
+import { checkDuplicate, confirmDuplicate, rememberHash } from './dup-guard.js';
 
 // Save a file under the given name. Resolves true/false.
 // First the proven way: load the file, then save it under the tag name
@@ -182,6 +183,7 @@ let folderAskShown = false;
 
 // (Beta 3.9.2) opts.artist: with "A subfolder per artist", files go into folder / artist /
 export async function saveUrlAs(url, filename, referer, opts = {}) {
+    dupSkipped = false;
     const video = /\.(mp4|webm|mkv|mov)(\?|$)/i.test(url);
     const timeout = video ? DL_BIG_TIMEOUT_MS : DL_TIMEOUT_MS;
     if (folderAsk) await folderAsk;   // (the question asked at the click)
@@ -191,6 +193,8 @@ export async function saveUrlAs(url, filename, referer, opts = {}) {
         if (await folderAllowed(folder, true)) {
             const blob = await fetchBlob(url, referer, timeout, opts.onProgress);
             if (!blob) return false;
+            const dup = await duplicateOk(opts.postId, blob);
+            if (!dup) return false;
             try {
                 let dir = folder;
                 if (CONFIG.dlArtistFolders) {
@@ -198,6 +202,7 @@ export async function saveUrlAs(url, filename, referer, opts = {}) {
                     dir = await folder.getDirectoryHandle(sub, { create: true });
                 }
                 const name = await writeToFolder(dir, filename, blob);
+                if (dup.hash) rememberHash(opts.postId, dup.hash, blob.size);
                 console.log('[steamy34] Saved into folder "' + folder.name + '":', name);
                 return true;
             } catch (e) {
@@ -213,7 +218,9 @@ export async function saveUrlAs(url, filename, referer, opts = {}) {
             }, 15000);
         }
     }
-    return saveViaBlob(url, filename, referer, timeout, opts.onProgress).then(ok => {
+    return saveViaBlob(url, filename, referer, timeout, opts.onProgress, opts.postId).then(ok => {
+        // 'skip' = im Doppel-Dialog abgebrochen: kein zweiter Weg darf speichern.
+        if (ok === 'skip') return false;
         if (ok || typeof GM_download !== 'function') return ok;
         console.log('[steamy34] Trying Tampermonkey\'s downloader instead…');
         if (opts.onProgress) opts.onProgress(-1);
@@ -317,12 +324,32 @@ function fetchBlob(url, referer, timeout, onProgress) {
 }
 
 
+// Doppel-Schutz: gleicher Inhalt schon unter einer anderen Nummer?
+// Gibt {hash, other} zurück – null, wenn der Nutzer abbricht.
+let dupSkipped = false;
+export function dupWasSkipped() { return dupSkipped; }
+
+async function duplicateOk(postId, blob) {
+    dupSkipped = false;
+    const dup = await checkDuplicate(postId, blob);
+    if (dup.other && !(await confirmDuplicate(dup.other))) {
+        dupSkipped = true;
+        showToast('Not saved – you already have this file as post #' + dup.other + '.');
+        return null;
+    }
+    return dup;
+}
+
+
 // Load the whole file, then save it under our name (into Downloads)
-function saveViaBlob(url, filename, referer, timeout, onProgress) {
-    return fetchBlob(url, referer, timeout, onProgress).then(blob => {
+function saveViaBlob(url, filename, referer, timeout, onProgress, postId) {
+    return fetchBlob(url, referer, timeout, onProgress).then(async blob => {
         if (!blob) return false;
+        const dup = await duplicateOk(postId, blob);
+        if (!dup) return 'skip';
         try {
             saveBlob(blob, filename);
+            if (dup.hash) rememberHash(postId, dup.hash, blob.size);
             return true;
         } catch (e) {
             console.error('[steamy34] Saving the file failed:', e);
@@ -427,12 +454,14 @@ export async function downloadOriginal(givenUrl, tagsByType, postId, confirmed, 
         showDlBusy(busyKey);
     };
     let ok = false;
-    try { ok = await saveUrlAs(url, filename, location.href, { artist: ((historyInfo.tags || {}).artist || [])[0], onProgress }); }
+    try { ok = await saveUrlAs(url, filename, location.href, { artist: ((historyInfo.tags || {}).artist || [])[0], onProgress, postId: id }); }
     finally { dlBusy.delete(busyKey); showDlBusy(busyKey); }
     if (ok) {
         rememberDownload(id, historyInfo);
         if (!CONFIG.trackDownloads) showToast('Downloaded ✓');
         console.log('[steamy34] Download complete:', filename);
+    } else if (dupWasSkipped()) {
+        // duplicateOk already said why – no second, wrong error
     } else {
         showToast('Download failed – the server didn\'t answer in time or refused it. Try again in a moment.',
                   'Retry', () => downloadOriginal(url, historyInfo.tags, id, true, size, historyInfo.thumb), 12000);
