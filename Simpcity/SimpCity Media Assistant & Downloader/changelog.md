@@ -7,6 +7,21 @@ Konvention: neueste Version oben. Je Version die Abschnitte **Entfernt**, **Hinz
 
 ---
 
+## 19.2.84.10 – Blob-Downloads für die Ordner-Extension (2026-12-03)
+
+### Geändert
+
+- Blob-Downloads tragen den echten Bild-Host jetzt als `@@host@@`-Marker im Dateinamen. Die Ordner-Extension (Intelligenter Download Manager) erkennt daran den Host, sortiert die Datei wie bei einem normalen Download und entfernt den Marker wieder.
+- `saveMediaBlob` bekommt dafür die Quell-URL; beide Call-Sites übergeben `details.originalUrl`.
+- Version: `@version` und `SCRIPT_VERSION` auf **19.2.84.10**.
+
+### Warum
+
+- Chrome erlaubt beim Download über `GM_download` / `chrome.downloads` keinen `Referer`-Header (`Referer` gehört zu den Header-Namen, die XMLHttpRequest verbietet). Das CDN `simp6.cuckcapital.cr` beantwortet Downloads ohne Referer mit `403` und `application/json` – daher die `.json`-Dateien.
+- Der XHR-Weg mit Referer funktioniert, liefert aber eine Blob-URL. Blob-URLs haben keinen Hostnamen (`new URL(blobUrl).hostname` ist leer), deshalb greift die Domain-Regel der Extension ohne den Marker nicht, und Chrome vergibt ohne expliziten Namen einen zufälligen Dateinamen.
+
+---
+
 ## 19.2.84.2 – Aufräum-Runde (2026-11-20)
 
 Vier Entfernungs-Runden in einem Release: nicht genutzte Panels, Buttons, Layouts und die dazugehörige Logik sind raus.

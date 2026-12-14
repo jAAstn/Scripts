@@ -2,7 +2,7 @@
 // @name         SimpCity Media Assistant & Downloader
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      19.2.84.4
+// @version      19.2.84.10
 // @description  Enhances SimpCity threads with media preloading, a fullscreen gallery, zoom, video controls, and batch downloads
 // @match        https://simpcity.cr/*
 // @exclude      https://turbo.cr/*
@@ -65,7 +65,7 @@
 	}
 
 	const A='SimpCity Media Assistant';
-	const SCRIPT_VERSION='19.2.84.9';
+	const SCRIPT_VERSION='19.2.84.10';
 	const PW=360, PT=120, PL=14, IW=285, IT=14, IL=14, TW=12000;
 	const PRELOAD_WORKERS=6;
 	const DOWNLOAD_WORKERS=4;
@@ -4419,6 +4419,34 @@
 
 		};
 
+		// Ordner-Extension: Blob-Downloads haben keinen Host in der URL. Der
+		// "@@host@@"-Marker im Dateinamen nennt den echten Bild-Host; die
+		// Extension entfernt ihn beim Einsortieren wieder.
+		// Auf false setzen, wenn die Ordner-Extension den Marker noch nicht kennt
+		// (dann bliebe "@@host@@" im Dateinamen stehen).
+		const HOST_MARKER=true;
+		const withDownloadHostMarker=(sourceUrl,name)=>{
+			if(!HOST_MARKER)return name;
+			try{
+				const host=new URL(sourceUrl).hostname.toLowerCase();
+				return host?('@@'+host+'@@'+name):name;
+			}catch{
+				return name;
+			}
+		};
+
+		// CDNs, die Downloads ohne Referer mit 403 beantworten. Dort ist ein
+		// blanker GM_download sinnlos (er kann keinen Referer setzen); der
+		// XHR-Weg holt die Bytes mit Referer und speichert sie als Blob.
+		const REFERER_ONLY_HOSTS=[/(^|\.)cuckcapital\.cr$/i];
+		const needsRefererDownload=url=>{
+			try{
+				return REFERER_ONLY_HOSTS.some(re=>re.test(new URL(url).hostname));
+			}catch{
+				return false;
+			}
+		};
+
 		const extensionFromMime=mime=>({
 
 			'image/jpeg':'jpg',
@@ -4588,11 +4616,12 @@
 			}
 		};
 
-		const saveMediaBlob=(blob,name,{timeoutMs=0}={})=>new Promise((resolve,reject)=>{
+		const saveMediaBlob=(blob,name,{timeoutMs=0,sourceUrl=''}={})=>new Promise((resolve,reject)=>{
 
 			let finished=false;
 			let objectUrl='';
 			let managerTimer=0;
+			const downloadName=withDownloadHostMarker(sourceUrl,name);
 
 			const cleanup=()=>{
 
@@ -4649,7 +4678,7 @@
 					const link=document.createElement('a');
 
 					link.href=objectUrl;
-					link.download=name;
+					link.download=downloadName;
 					link.style.display='none';
 
 					document.documentElement.appendChild(link);
@@ -4680,14 +4709,14 @@
 			if(timeoutMs>0)managerTimer=setTimeout(saveWithLink,timeoutMs);
 			let payload=blob;
 			try{
-				if(!(blob instanceof File))payload=new File([blob],name,{type:blob.type||'application/octet-stream'});
+				if(!(blob instanceof File))payload=new File([blob],downloadName,{type:blob.type||'application/octet-stream'});
 			}catch{}
 			try{
 
 				GM_download({
 
 					url:payload,
-					name,
+					name:downloadName,
 					saveAs:false,
 
 					onload:done,
@@ -5016,6 +5045,9 @@
 				let lastError=null;
 				let lastName='';
 				const attemptDirect=async(url,headers=directHeaders)=>{
+					// Hotlink-CDN: direkt den XHR-Weg nehmen, damit kein
+					// fehlgeschlagener Download in der Liste landet.
+					if(needsRefererDownload(url))return '';
 					let name;
 					try{
 						name=await directImageDownloadName(details,url,headers);
@@ -5076,8 +5108,10 @@
 						lastName||details.filename||filenameFromUrl(details.originalUrl),
 						fallback.contentType
 					);
-					await saveMediaBlob(fallback.blob,fallbackName,{timeoutMs:15000});
-					if(!directFallbackNoticeShown){
+					await saveMediaBlob(fallback.blob,fallbackName,{timeoutMs:15000,sourceUrl:details.originalUrl});
+					// Nur melden, wenn wirklich ein direkter Versuch gescheitert ist.
+					// Bei Hotlink-CDN wird er bewusst übersprungen (kein Fehler).
+					if((firstError||lastError)&&!directFallbackNoticeShown){
 						directFallbackNoticeShown=true;
 						setTimeout(()=>alert('Direct image download failed, so a fallback copy was saved.\n\n'+fallbackDownloadAdvice()),0);
 					}
@@ -5152,7 +5186,7 @@
 				const ext=extensionFromMime(result.contentType);
 				name+='.'+ext;
 			}
-			await saveMediaBlob(result.blob,name);
+			await saveMediaBlob(result.blob,name,{sourceUrl:details.originalUrl});
 			return name;
 		};
 
@@ -5170,6 +5204,9 @@
 			const rawUrl=item._galleryOriginalUrl||(displayed&&displayed!==threadSource?displayed:'');
 			const url=normalizeThreadImageUrl(legacyFullSizeUrl(rawUrl));
 			if(!url)return '';
+			// Hotlink-CDN: kein blanker GM_download, sondern die Fallback-Kette
+			// des Aufrufers (XHR mit Referer + Blob) nutzen.
+			if(needsRefererDownload(url))return '';
 			const name=downloadImageName(filenameFromUrl(url)||'SimpCity-Media','');
 			// This is the actual QOL++ call: bare GM_download, real URL, no
 			// headers, no HEAD probe and no Blob. A synchronous refusal falls back

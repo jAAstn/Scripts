@@ -2,7 +2,7 @@
 // @name         Simpcity - QOL++
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      9.9
+// @version      10.1
 // @description  FastView mit Carousel-Navigation, Downloads, Link-Umbruch, Header-Collapse, leere Posts (ohne Bild/Link) ausblenden. Goonbox-API nur on-demand beim Klick (kein Seitenladen-Overhead).
 // @match        https://simpcity.cr/*
 // @connect      *
@@ -43,18 +43,12 @@
 		goonboxApiKey: '',
 		// goonboxApiKey: 'gbx_dZia9GDXMebjO1jwbxeF48SbQZWwanEzDATuPJcm',
 		goonboxApiTimeout: 8000,
-		// Download-Variante umschalten:
-		//   true  = Download-Funktion aus v8.7 (nur GM_download, echte URL, kein Blob, kein Marker).
-		//           Gedacht fuer Chrome 142 und Download Manager v2.5.
-		//   false = Download-Funktion aus v9.3 (Browser-API mit XHR/Blob-Fallback und "@@host@@"-Marker).
-		//           Gedacht fuer Chrome 155+ und Download Manager v2.6.
-		ch142: true,
 		// true = <br> zwischen aufeinanderfolgenden Bildern entfernen, damit sie nebeneinander stehen.
 		// Ein <br> vor normalem Text (oder anderem Inhalt) bleibt erhalten.
 		removeBrBetweenImages: true,
-		// Nur relevant bei ch142: false. Quell-Host als "@@host@@" vor den Dateinamen setzen, damit die
-		// Ordner-Extension (Intelligenter Download Manager >= 2.6) den Host bei Blob-Downloads erkennt.
-		hostMarker: false,
+		// false = Marker weglassen (nur noetig, wenn die Ordner-Extension den
+		// "@@host@@"-Marker noch nicht kennt).
+		hostMarker: true,
 		// true = Posts ohne Bild, ohne Link (und ohne Video/Embed/Anhang) komplett ausblenden.
 		removeEmptyPosts: true
 	};
@@ -110,29 +104,32 @@
 				return;
 			}
 		}
-		if (CONFIG.ch142) {
-			// Variante v8.7: direkter GM_download-Aufruf, unveraendert uebernommen.
-			try {
-				await GM_download({ url: fullUrl, name: fileName, saveAs: false });
-			} catch (e) {
-			}
-		} else {
-			// Variante v9.3: Browser-API mit Fehlerbehandlung und XHR/Blob-Fallback.
-			await saveFile(fullUrl, fileName);
-		}
+		// Browser-API mit Fehlerbehandlung und XHR/Blob-Fallback. Die Bild-CDN
+		// (simp6.cuckcapital.cr) verlangt einen Referer, den GM_download nicht
+		// setzen kann (Chrome verbietet den Header dort); saveFile nimmt dafuer
+		// den XHR-Weg und speichert mit stabiler URL-Dateiname.
+		await saveFile(fullUrl, fileName);
 	}
 
 	// ========== DOWNLOAD (Browser-API mit Fehlerbehandlung + Fallback) ==========
 	// GM_download gibt KEIN Promise zurueck -> Fehler (z.B. 403 "Forbidden") kommen nur
 	// ueber onerror. Das alte try/catch hat deshalb nie etwas gefangen.
+	// Vorhandene Datei mit gleichem Namen ersetzen statt "(1)", "(2)", ... anzulegen:
+	// Der Dateiname kommt aus der URL und ist bei erneutem Download identisch.
+	// (Tampermonkey wendet conflictAction nur im Browser-API-Modus an; fuer die
+	// Blob-Downloads erzwingt zusaetzlich die Ordner-Extension das Ueberschreiben.)
+	const DOWNLOAD_CONFLICT_ACTION = 'overwrite';
+
 	function gmDownloadBrowser(url, name, headers) {
 		return new Promise((resolve, reject) => {
 			try {
 				const opts = {
-					url, name, saveAs: false,
+					url, name, saveAs: false, conflictAction: DOWNLOAD_CONFLICT_ACTION,
 					onload: () => resolve(),
 					onerror: (err) => reject(err || new Error('GM_download error')),
-					ontimeout: () => reject(new Error('GM_download timeout'))
+					ontimeout: () => reject(new Error('GM_download timeout')),
+					// Abbruch darf nicht in den XHR/Blob-Fallback laufen.
+					onabort: () => { const e = new Error('GM_download abgebrochen'); e.cancelled = true; reject(e); }
 				};
 				if (headers) opts.headers = headers;
 				GM_download(opts);
@@ -141,10 +138,12 @@
 	}
 
 	// Fallback: per GM_xmlhttpRequest holen (Referer + Cookies der Seite moeglich),
-	// dann ueber kurzlebigen Blob speichern. Wird NUR bei Fehler der Browser-API genutzt.
+	// dann per <a download> speichern. Der Marker "@@host@@" laesst die Extension
+	// den Zielordner bestimmen UND eine vorhandene Datei gleichen Namens ersetzen.
+	// Wird NUR bei Fehler der Browser-API genutzt.
 	function withHostMarker(url, name) {
-		if (CONFIG.ch142 || !CONFIG.hostMarker) return name; // Marker nur in der v9.3-Variante
-		try { return `@@${new URL(url).hostname.toLowerCase()}@@${name}`; }
+		if (!CONFIG.hostMarker) return name; // standardmaessig an, siehe CONFIG.hostMarker
+		try { const host = new URL(url).hostname.toLowerCase(); return host ? `@@${host}@@${name}` : name; }
 		catch { return name; }
 	}
 
@@ -154,10 +153,15 @@
 				method: 'GET',
 				url,
 				responseType: 'blob',
-				headers: { 'Accept': 'image/*,*/*;q=0.8' },
+				headers: { 'Accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8', 'Referer': location.href },
 				onload: (res) => {
 					if (res.status < 200 || res.status >= 300 || !res.response) {
 						return reject(new Error('HTTP ' + res.status));
+					}
+					// Keine Fehlerseite/JSON-Antwort als Bild speichern.
+					const type = String(res.response.type || '').toLowerCase();
+					if (/^(?:text\/html|application\/json|text\/xml)/.test(type)) {
+						return reject(new Error('Server lieferte ' + type));
 					}
 					const objUrl = URL.createObjectURL(res.response);
 					const a = document.createElement('a');
@@ -177,7 +181,8 @@
 		});
 	}
 
-	// Pro Host gelernte Strategie: 'xhr' | 'browserHeaders'. cuckcapital.cr: Server antwortet auf Browser-API-Downloads (Sec-Fetch-Mode: navigate) mit 403 -> direkt XHR.
+	// Pro Host gelernte Strategie: 'xhr' | 'browserHeaders'. cuckcapital.cr: das CDN verlangt einen Referer,
+	// den GM_download nicht setzen kann (Chrome verbietet den Header dort) -> direkt XHR, der setzt ihn.
 	const downloadStrategy = new Map([['cuckcapital.cr', 'xhr']]);
 	function strategyFor(url) {
 		let host = '';
@@ -188,35 +193,66 @@
 		return { host, mode: null };
 	}
 
+	// Kurze sichtbare Meldung, damit ein fehlgeschlagener Download nicht wie ein
+	// toter Klick aussieht (z. B. wenn der Referer nicht ankommt).
+	function notifyDownloadError(message) {
+		try {
+			const el = document.createElement('div');
+			el.textContent = 'Download: ' + message;
+			Object.assign(el.style, {
+				position: 'fixed', right: '20px', bottom: '60px', zIndex: '10002',
+				background: 'rgba(160,0,0,0.92)', color: '#fff', padding: '8px 12px',
+				borderRadius: '6px', font: '12px/1.4 monospace', maxWidth: '460px'
+			});
+			document.body.appendChild(el);
+			setTimeout(() => el.remove(), 8000);
+		} catch { /* Anzeige ist optional */ }
+	}
+
 	async function saveFile(url, name) {
 		const { host, mode } = strategyFor(url);
 		// Accept ohne image/jxl und signed-exchange (neuere Chrome-Versionen senden beides; Verdacht: Server lehnt das ab)
-		const referer = { 'Accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8' };
+		const browserAccept = { 'Accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8' };
 
 		if (mode === 'xhr') {
 			try { await gmDownloadViaXhr(url, name); }
-			catch (e) { console.error('[Download] XHR fehlgeschlagen:', e, url); }
+			catch (e) {
+				console.error('[Download] XHR fehlgeschlagen:', e, url);
+				notifyDownloadError(e?.message || 'unbekannter Fehler');
+			}
 			return;
 		}
 		if (mode === 'browserHeaders') {
-			try { await gmDownloadBrowser(url, name, referer); return; }
-			catch (e) { console.warn('[Download] browserReferer fehlgeschlagen, wechsle auf XHR:', e?.error || e); }
+			try { await gmDownloadBrowser(url, name, browserAccept); return; }
+			catch (e) {
+				if (e?.cancelled) return;
+				console.warn('[Download] browserReferer fehlgeschlagen, wechsle auf XHR:', e?.error || e);
+			}
 			try { await gmDownloadViaXhr(url, name); downloadStrategy.set(host, 'xhr'); }
-			catch (e) { console.error('[Download] XHR fehlgeschlagen:', e, url); }
+			catch (e) {
+				console.error('[Download] XHR fehlgeschlagen:', e, url);
+				notifyDownloadError(e?.message || 'unbekannter Fehler');
+			}
 			return;
 		}
 
 		// Unbekannter Host: 1) Browser-API plain
 		try { await gmDownloadBrowser(url, name); return; }
-		catch (err) { console.warn('[Download] Browser-API (plain) fehlgeschlagen:', err?.error || '', err?.details || err, url); }
+		catch (err) {
+			if (err?.cancelled) return;
+			console.warn('[Download] Browser-API (plain) fehlgeschlagen:', err?.error || '', err?.details || err, url);
+		}
 
 		// 2) Browser-API mit angepasstem Accept-Header (ohne Blob)
 		try {
-			await gmDownloadBrowser(url, name, referer);
+			await gmDownloadBrowser(url, name, browserAccept);
 			downloadStrategy.set(host, 'browserHeaders');
 			console.log('[Download] Browser-API MIT Accept-Header funktioniert fuer', host);
 			return;
-		} catch (err) { console.warn('[Download] Browser-API (Accept-Header) fehlgeschlagen:', err?.error || '', err?.details || err); }
+		} catch (err) {
+			if (err?.cancelled) return;
+			console.warn('[Download] Browser-API (Accept-Header) fehlgeschlagen:', err?.error || '', err?.details || err);
+		}
 
 		// 3) Fallback: XHR + kurzlebiger Blob
 		try {
@@ -225,6 +261,7 @@
 			console.log('[Download] Fallback via XHR erfolgreich, merke Host:', host);
 		} catch (err2) {
 			console.error('[Download] Fallback ebenfalls fehlgeschlagen:', err2, url);
+			notifyDownloadError(err2?.message || 'unbekannter Fehler');
 		}
 	}
 

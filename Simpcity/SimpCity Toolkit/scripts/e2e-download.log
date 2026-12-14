@@ -1,0 +1,21 @@
+PASS fixture server on https://simpcity.cr (127.0.0.1:443)
+BROWSER C:/Users/jAstn/AppData/Local/Temp/sct-browsers/chromium/win64-1761568/chrome-win/chrome.exe
+CHROME PID 17208
+CDP PORT 15542
+BROWSER VERSION Chrome/161.0.8200.0
+BROWSER UA Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/161.0.0.0 Safari/537.36
+EXTENSION gkhbhmikcgodlfcgfhgegnkjpndcpdmm
+PASS preset imported: 17 sites, 1 header rules, mode=page
+PASS goonbox API 3840x5120, 2457619 bytes, e05f6a09-128e-4bbc-89b8-d765d2439382.jpg
+ORIGINAL without referer 403, with SimpCity referer 200 (2457619 bytes)
+FIXTURE GET /preflight.txt
+PASS temp download preflight sct-preflight-1796334576889.txt
+FIXTURE GET /threads/e2e-test.1/
+FIXTURE GET /favicon.ico
+PASS page https://simpcity.cr/threads/e2e-test.1/ (SimpCity E2E thread)
+PASS click point 64,151.671875 on #sct-e2e-img
+DOWNLOAD complete https://simp6.cuckcapital.cr/panda/e05f6a09-128e-4bbc-89b8-d765d2439382.jpg?s=sda1L0oWPe-zogI8k_EPGUDkwFiA9vwQ8joT0vHSbQg
+DOWNLOAD referrer=https://simpcity.cr/threads/e2e-test.1/ filename=C:\Users\jAstn\AppData\Local\Temp\sct-e2e-downloads-1796334576889\SimpCity\Bilder\e05f6a09-128e-4bbc-89b8-d765d2439382.jpg bytes=2457619
+PASS page stayed open at https://simpcity.cr/threads/e2e-test.1/
+FILE e05f6a09-128e-4bbc-89b8-d765d2439382.jpg 2457619 bytes 3840x5120 sha256=91806a3835be8b918dfb032d142c3258bdd5409a913cd9224243e548b25694aa
+PASS E2E: echter Original-Download, richtiger Referer, API-Name, API-Größe, Thread offen.

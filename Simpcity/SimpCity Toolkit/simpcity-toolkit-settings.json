@@ -1,0 +1,579 @@
+{
+  "version": 2,
+  "enabled": true,
+  "info": {
+    "maxWidth": 520,
+    "maxHeight": 240,
+    "font": 12,
+    "opacity": 0.85,
+    "showSize": true,
+    "showType": true,
+    "anchor": "element"
+  },
+  "download": {
+    "mode": "auto",
+    "conflict": "overwrite",
+    "skipExisting": false,
+    "maxBlobMB": 32,
+    "bestQuality": true,
+    "resolveSource": false,
+    "fileExtensions": [
+      "jpg",
+      "jpeg",
+      "png",
+      "gif",
+      "webp",
+      "avif",
+      "bmp",
+      "svg",
+      "jfif",
+      "mp4",
+      "webm",
+      "mkv",
+      "mov",
+      "m4v",
+      "wmv",
+      "zip",
+      "rar",
+      "7z",
+      "tar",
+      "gz",
+      "pdf",
+      "txt",
+      "nfo"
+    ]
+  },
+  "sites": [
+    {
+      "id": "vulc34",
+      "pattern": "*rule34*",
+      "match": "glob",
+      "hover": true,
+      "download": true,
+      "ignoreThumbs": true,
+      "minWidth": 400,
+      "minHeight": 400,
+      "minDownloadHeight": 1000,
+      "selectors": [],
+      "excludeSelectors": [
+        "span.thumb",
+        ".preview"
+      ],
+      "fileLinks": true
+    },
+    {
+      "id": "bunkr",
+      "pattern": "*bunkr*",
+      "match": "glob",
+      "hover": true,
+      "download": false,
+      "ignoreThumbs": true,
+      "minWidth": 400,
+      "minHeight": 799,
+      "minDownloadHeight": 1000,
+      "selectors": [],
+      "excludeSelectors": [
+        "span.thumb",
+        ".preview"
+      ],
+      "fileLinks": true
+    },
+    {
+      "id": "instagram",
+      "pattern": "*instagram*",
+      "match": "glob",
+      "hover": true,
+      "download": false,
+      "ignoreThumbs": true,
+      "minWidth": 400,
+      "minHeight": 1000,
+      "minDownloadHeight": 1000,
+      "selectors": [],
+      "excludeSelectors": [
+        "span.thumb",
+        ".preview"
+      ],
+      "fileLinks": true
+    },
+    {
+      "id": "filestar",
+      "pattern": "*filestar*",
+      "match": "glob",
+      "hover": true,
+      "download": true,
+      "ignoreThumbs": true,
+      "minWidth": 400,
+      "minHeight": 801,
+      "minDownloadHeight": 1000,
+      "selectors": [],
+      "excludeSelectors": [
+        "span.thumb",
+        ".preview"
+      ],
+      "fileLinks": true
+    },
+    {
+      "id": "simpcity",
+      "pattern": "*simpcity*",
+      "match": "glob",
+      "hover": true,
+      "download": true,
+      "ignoreThumbs": true,
+      "minWidth": 501,
+      "minHeight": 999,
+      "minDownloadHeight": 1000,
+      "selectors": [],
+      "excludeSelectors": [
+        "span.thumb",
+        ".preview",
+        "a.sc-gallery-thumb-wrap"
+      ],
+      "fileLinks": true
+    },
+    {
+      "id": "reddit",
+      "pattern": "*reddit*",
+      "match": "glob",
+      "hover": true,
+      "download": false,
+      "ignoreThumbs": true,
+      "minWidth": 400,
+      "minHeight": 800,
+      "minDownloadHeight": 850,
+      "selectors": [],
+      "excludeSelectors": [
+        "span.thumb",
+        ".preview"
+      ],
+      "fileLinks": false
+    },
+    {
+      "id": "default",
+      "pattern": "-*",
+      "match": "glob",
+      "hover": false,
+      "download": false,
+      "ignoreThumbs": true,
+      "minWidth": 400,
+      "minHeight": 800,
+      "minDownloadHeight": 1000,
+      "selectors": [],
+      "excludeSelectors": [
+        "span.thumb",
+        ".preview"
+      ],
+      "fileLinks": true
+    },
+    {
+      "id": "mallhaven",
+      "pattern": "*wallhaven*",
+      "match": "glob",
+      "hover": false,
+      "download": true,
+      "ignoreThumbs": true,
+      "minWidth": 500,
+      "minHeight": 801,
+      "minDownloadHeight": 1000,
+      "selectors": [],
+      "excludeSelectors": [
+        "span.thumb",
+        ".preview"
+      ],
+      "fileLinks": true
+    },
+    {
+      "id": "bunkr-cz-album",
+      "pattern": "https://bunkr.cr/a/*",
+      "match": "glob",
+      "hover": true,
+      "download": false,
+      "ignoreThumbs": true,
+      "minWidth": 400,
+      "minHeight": 799,
+      "minDownloadHeight": 1000,
+      "selectors": [],
+      "excludeSelectors": [
+        "span.thumb",
+        ".preview"
+      ],
+      "fileLinks": true
+    },
+    {
+      "id": "panchive",
+      "pattern": "https://pawchive.pw/*/user/*/post/*",
+      "match": "glob",
+      "hover": true,
+      "download": false,
+      "ignoreThumbs": true,
+      "minWidth": 400,
+      "minHeight": 800,
+      "minDownloadHeight": 1000,
+      "selectors": [],
+      "excludeSelectors": [
+        "span.thumb",
+        ".preview"
+      ],
+      "fileLinks": true
+    },
+    {
+      "id": "pbs-twimg",
+      "pattern": "https://pbs.twimg.com/media/*",
+      "match": "glob",
+      "hover": true,
+      "download": false,
+      "ignoreThumbs": true,
+      "minWidth": 400,
+      "minHeight": 800,
+      "minDownloadHeight": 1000,
+      "selectors": [],
+      "excludeSelectors": [
+        "span.thumb",
+        ".preview"
+      ],
+      "fileLinks": true
+    },
+    {
+      "id": "reddit-explorer",
+      "pattern": "file://*RedditExplorer*Selber.html*",
+      "match": "glob",
+      "hover": true,
+      "download": false,
+      "ignoreThumbs": true,
+      "minWidth": 400,
+      "minHeight": 800,
+      "minDownloadHeight": 1000,
+      "selectors": [],
+      "excludeSelectors": [
+        "span.thumb",
+        ".preview"
+      ],
+      "fileLinks": true
+    },
+    {
+      "id": "cumst",
+      "pattern": "https://cum.st/creators/*/post/*",
+      "match": "glob",
+      "hover": true,
+      "download": false,
+      "ignoreThumbs": true,
+      "minWidth": 400,
+      "minHeight": 800,
+      "minDownloadHeight": 1000,
+      "selectors": [],
+      "excludeSelectors": [
+        "span.thumb",
+        ".preview"
+      ],
+      "fileLinks": true
+    },
+    {
+      "id": "instagram-regex",
+      "pattern": "^https?://(?:[^/]+\\.)?instagram\\.com/(?:p|reel|reels|tv)/",
+      "match": "regex",
+      "hover": false,
+      "download": true,
+      "ignoreThumbs": false,
+      "minWidth": 400,
+      "minHeight": 800,
+      "minDownloadHeight": 1000,
+      "selectors": [],
+      "excludeSelectors": [
+        "span.thumb",
+        ".preview"
+      ],
+      "fileLinks": true
+    },
+    {
+      "id": "thirstythics",
+      "pattern": "^https?://(?:[^/]+\\.)?thirstythics\\.cc/p/",
+      "match": "regex",
+      "hover": true,
+      "download": false,
+      "ignoreThumbs": true,
+      "minWidth": 400,
+      "minHeight": 800,
+      "minDownloadHeight": 1000,
+      "selectors": [],
+      "excludeSelectors": [
+        "span.thumb",
+        ".preview"
+      ],
+      "fileLinks": true
+    },
+    {
+      "id": "steamusercontent",
+      "pattern": "https://images.steamusercontent.com/*",
+      "match": "glob",
+      "hover": true,
+      "download": true,
+      "ignoreThumbs": true,
+      "minWidth": 400,
+      "minHeight": 800,
+      "minDownloadHeight": 1000,
+      "selectors": [],
+      "excludeSelectors": [
+        "span.thumb",
+        ".preview"
+      ],
+      "fileLinks": true
+    },
+    {
+      "id": "site-e38a7257",
+      "pattern": "https://www.instagram.com/*",
+      "match": "glob",
+      "hover": true,
+      "download": true,
+      "ignoreThumbs": true,
+      "minWidth": 400,
+      "minHeight": 800,
+      "minDownloadHeight": 1000,
+      "selectors": [],
+      "excludeSelectors": [
+        "span.thumb",
+        ".preview"
+      ],
+      "fileLinks": true
+    }
+  ],
+  "folders": [
+    {
+      "id": "simpcity-media",
+      "enabled": true,
+      "pattern": "*.cuckcapital.cr",
+      "folder": "nn",
+      "byType": false,
+      "typeMap": {},
+      "conflict": "overwrite",
+      "skipIfExists": false
+    },
+    {
+      "id": "simpcity-page",
+      "enabled": true,
+      "pattern": "simpcity",
+      "folder": "nn",
+      "byType": false,
+      "typeMap": {},
+      "conflict": "overwrite",
+      "skipIfExists": false
+    },
+    {
+      "id": "folder-66422ea6",
+      "enabled": true,
+      "pattern": "bunkr",
+      "folder": "nn",
+      "byType": false,
+      "typeMap": {},
+      "conflict": "overwrite",
+      "skipIfExists": false
+    },
+    {
+      "id": "folder-1a4a2534",
+      "enabled": true,
+      "pattern": "jpg[1-9]",
+      "folder": "nn",
+      "byType": false,
+      "typeMap": {},
+      "conflict": "overwrite",
+      "skipIfExists": false
+    },
+    {
+      "id": "folder-4cf96bf0",
+      "enabled": true,
+      "pattern": "images[1-9]",
+      "folder": "nn",
+      "byType": false,
+      "typeMap": {},
+      "conflict": "overwrite",
+      "skipIfExists": false
+    },
+    {
+      "id": "folder-061cdc3a",
+      "enabled": true,
+      "pattern": "jpg[1-9]",
+      "folder": "nn",
+      "byType": false,
+      "typeMap": {},
+      "conflict": "overwrite",
+      "skipIfExists": false
+    },
+    {
+      "id": "folder-36675755",
+      "enabled": true,
+      "pattern": "imagebam",
+      "folder": "nn",
+      "byType": false,
+      "typeMap": {},
+      "conflict": "overwrite",
+      "skipIfExists": false
+    },
+    {
+      "id": "folder-dd0bb32e",
+      "enabled": true,
+      "pattern": "instagram",
+      "folder": "nn",
+      "byType": false,
+      "typeMap": {},
+      "conflict": "overwrite",
+      "skipIfExists": false
+    },
+    {
+      "id": "folder-29e6d197",
+      "enabled": true,
+      "pattern": "reddit",
+      "folder": "nn",
+      "byType": false,
+      "typeMap": {},
+      "conflict": "overwrite",
+      "skipIfExists": false
+    },
+    {
+      "id": "folder-050e43c1",
+      "enabled": true,
+      "pattern": "*.redd.it",
+      "folder": "nn",
+      "byType": false,
+      "typeMap": {},
+      "conflict": "overwrite",
+      "skipIfExists": false
+    },
+    {
+      "id": "folder-75913cf7",
+      "enabled": true,
+      "pattern": "imgbox",
+      "folder": "nn",
+      "byType": false,
+      "typeMap": {},
+      "conflict": "overwrite",
+      "skipIfExists": false
+    },
+    {
+      "id": "folder-d072e22e",
+      "enabled": true,
+      "pattern": "gifyu",
+      "folder": "nn",
+      "byType": false,
+      "typeMap": {},
+      "conflict": "overwrite",
+      "skipIfExists": false
+    },
+    {
+      "id": "folder-4d11d728",
+      "enabled": true,
+      "pattern": "*.ibb.co",
+      "folder": "nn",
+      "byType": false,
+      "typeMap": {},
+      "conflict": "overwrite",
+      "skipIfExists": false
+    },
+    {
+      "id": "folder-2d08e614",
+      "enabled": true,
+      "pattern": "*.scdn.st",
+      "folder": "nn",
+      "byType": false,
+      "typeMap": {},
+      "conflict": "overwrite",
+      "skipIfExists": false
+    },
+    {
+      "id": "folder-46567fa2",
+      "enabled": true,
+      "pattern": ".camwhores.tv",
+      "folder": "nn",
+      "byType": false,
+      "typeMap": {},
+      "conflict": "overwrite",
+      "skipIfExists": false
+    },
+    {
+      "id": "folder-f9d45a41",
+      "enabled": true,
+      "pattern": "*.pixhost.to",
+      "folder": "nn",
+      "byType": false,
+      "typeMap": {},
+      "conflict": "overwrite",
+      "skipIfExists": false
+    },
+    {
+      "id": "folder-89f8448e",
+      "enabled": true,
+      "pattern": "*.cdn.cr",
+      "folder": "nn",
+      "byType": false,
+      "typeMap": {},
+      "conflict": "overwrite",
+      "skipIfExists": false
+    },
+    {
+      "id": "folder-66ee1246",
+      "enabled": true,
+      "pattern": "*.filester.*",
+      "folder": "nn",
+      "byType": false,
+      "typeMap": {},
+      "conflict": "overwrite",
+      "skipIfExists": false
+    },
+    {
+      "id": "folder-a8c24e66",
+      "enabled": true,
+      "pattern": "cuckcapital.*",
+      "folder": "nn",
+      "byType": false,
+      "typeMap": {},
+      "conflict": "overwrite",
+      "skipIfExists": false
+    },
+    {
+      "id": "folder-a7b5b6d3",
+      "enabled": true,
+      "pattern": "*.cdninstagram.com",
+      "folder": "nn",
+      "byType": false,
+      "typeMap": {},
+      "conflict": "overwrite",
+      "skipIfExists": false
+    },
+    {
+      "id": "folder-9a87da3a",
+      "enabled": true,
+      "pattern": "*.twimg.com",
+      "folder": "nn",
+      "byType": false,
+      "typeMap": {},
+      "conflict": "overwrite",
+      "skipIfExists": false
+    },
+    {
+      "id": "folder-128054f4",
+      "enabled": true,
+      "pattern": "thirstpics.cc",
+      "folder": "nn",
+      "byType": false,
+      "typeMap": {},
+      "conflict": "overwrite",
+      "skipIfExists": false
+    }
+  ],
+  "headers": [
+    {
+      "id": "simpcity-referer",
+      "enabled": true,
+      "pattern": "*.cuckcapital.cr",
+      "referer": {
+        "mode": "page",
+        "value": ""
+      },
+      "set": [],
+      "resourceTypes": [
+        "sub_frame",
+        "image",
+        "media",
+        "xmlhttprequest",
+        "other"
+      ]
+    }
+  ]
+}
