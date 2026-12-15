@@ -1,0 +1,11 @@
+{
+  "name": "simpcity-toolkit",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Chrome MV3: Hover-Infos, 1-Klick-Downloads, Ordner- und Header-Regeln.",
+  "scripts": {
+    "test": "node --test tests/",
+    "e2e": "node scripts/e2e-download.mjs"
+  }
+}

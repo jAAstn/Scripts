@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <title>SimpCity Toolkit</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <span class="brand">SimpCity Toolkit</span>
+      <label class="switch" title="Erweiterung aktiv">
+        <input type="checkbox" id="enabled" />
+        <span class="slider"></span>
+      </label>
+    </header>
+
+    <section class="site">
+      <div class="host" id="host">–</div>
+      <label class="row">
+        <span>Hover-Info</span>
+        <input type="checkbox" id="hover" />
+      </label>
+      <label class="row">
+        <span>1-Klick-Download</span>
+        <input type="checkbox" id="download" />
+      </label>
+      <div class="note" id="note"></div>
+    </section>
+
+    <footer>
+      <button type="button" id="options">Einstellungen öffnen</button>
+    </footer>
+
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

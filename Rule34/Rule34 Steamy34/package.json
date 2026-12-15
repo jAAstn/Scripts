@@ -1,0 +1,25 @@
+{
+  "name": "steamy34-modular",
+  "version": "3.27.3",
+  "description": "Steamy34 3.27.3-beta – Userscript für rule34.xxx, aufgeteilt in src/-Module (esbuild + eslint)",
+  "main": "Steamy34.js",
+  "type": "module",
+  "scripts": {
+    "build": "node build.js",
+    "lint": "eslint .",
+    "test": "node tools/check-bundle.mjs && node tools/extras-hooks.mjs && node tools/parity-test.mjs && node tools/parity-test.mjs --extras && node tools/extras-test.mjs",
+    "test:bundle": "node tools/check-bundle.mjs",
+    "test:parity": "node tools/parity-test.mjs",
+    "test:extras": "node tools/extras-test.mjs && node tools/parity-test.mjs --extras"
+  },
+  "keywords": [],
+  "license": "CC-BY-NC-SA-4.0",
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "acorn": "^8.15.0",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.8.1",
+    "globals": "^17.11.0",
+    "linkedom": "^0.18.13"
+  }
+}

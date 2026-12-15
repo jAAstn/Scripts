@@ -1,0 +1,107 @@
+{
+  "startedAt": "2026-12-03T21:49:36.890Z",
+  "pageUrl": "https://simpcity.cr/threads/e2e-test.1/",
+  "forcedDownloadMode": "page",
+  "fixtureNote": "Thread-Seite lokal unter echter https://simpcity.cr-Origin; echte goonbox-API und echtes CDN-Original.",
+  "browser": "Chrome/161.0.8200.0",
+  "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/161.0.0.0 Safari/537.36",
+  "extensionId": "gkhbhmikcgodlfcgfhgegnkjpndcpdmm",
+  "imported": {
+    "ok": true,
+    "error": "",
+    "sites": 17,
+    "headers": 1,
+    "mode": "page",
+    "simpcity": {
+      "id": "simpcity",
+      "pattern": "*simpcity*",
+      "match": "glob",
+      "hover": true,
+      "download": true,
+      "ignoreThumbs": true,
+      "minWidth": 501,
+      "minHeight": 999,
+      "minDownloadHeight": 1000,
+      "selectors": [],
+      "excludeSelectors": [
+        "span.thumb",
+        ".preview"
+      ],
+      "fileLinks": true
+    }
+  },
+  "api": {
+    "status": "200",
+    "mime": "image/jpeg",
+    "size_bytes": 2457619,
+    "width": 3840,
+    "height": 5120,
+    "original_filename": "e05f6a09-128e-4bbc-89b8-d765d2439382.jpg",
+    "original_url": "https://simp6.cuckcapital.cr/panda/e05f6a09-128e-4bbc-89b8-d765d2439382.jpg?s=sda1L0oWPe-zogI8k_EPGUDkwFiA9vwQ8joT0vHSbQg"
+  },
+  "withoutReferer": {
+    "status": 403,
+    "type": "application/json",
+    "bytes": 50
+  },
+  "withReferer": {
+    "status": 200,
+    "type": "image/jpeg",
+    "bytes": 2457619
+  },
+  "preflight": {
+    "filename": "sct-preflight-1796334576889.txt",
+    "inTemp": true
+  },
+  "pageBefore": {
+    "url": "https://simpcity.cr/threads/e2e-test.1/",
+    "title": "SimpCity E2E thread",
+    "ready": "complete"
+  },
+  "click": {
+    "x": 64,
+    "y": 151.671875,
+    "hit": "sct-e2e-img",
+    "rect": {
+      "x": 24,
+      "y": 111.671875,
+      "width": 120,
+      "height": 160
+    },
+    "viewport": [
+      1184,
+      805
+    ]
+  },
+  "download": {
+    "id": 2,
+    "url": "https://simp6.cuckcapital.cr/panda/e05f6a09-128e-4bbc-89b8-d765d2439382.jpg?s=sda1L0oWPe-zogI8k_EPGUDkwFiA9vwQ8joT0vHSbQg",
+    "finalUrl": "https://simp6.cuckcapital.cr/panda/e05f6a09-128e-4bbc-89b8-d765d2439382.jpg?s=sda1L0oWPe-zogI8k_EPGUDkwFiA9vwQ8joT0vHSbQg",
+    "state": "complete",
+    "referrer": "https://simpcity.cr/threads/e2e-test.1/",
+    "filename": "C:\\Users\\jAstn\\AppData\\Local\\Temp\\sct-e2e-downloads-1796334576889\\SimpCity\\Bilder\\e05f6a09-128e-4bbc-89b8-d765d2439382.jpg",
+    "mime": "image/jpeg",
+    "bytesReceived": 2457619,
+    "fileSize": 2457619,
+    "startTime": "2026-12-03T21:49:59.812Z"
+  },
+  "pageAfter": {
+    "url": "https://simpcity.cr/threads/e2e-test.1/",
+    "title": "SimpCity E2E thread",
+    "toast": "Download: e05f6a09-128e-4bbc-89b8-d765d2439382.jpg (3840×5120)",
+    "frames": [
+      "https://simp6.cuckcapital.cr/panda/e05f6a09-128e-4bbc-89b8-d765d2439382.jpg?s=sda1L0oWPe-zogI8k_EPGUDkwFiA9vwQ8joT0vHSbQg"
+    ]
+  },
+  "fileInsideTemp": true,
+  "file": {
+    "filename": "C:\\Users\\jAstn\\AppData\\Local\\Temp\\sct-e2e-downloads-1796334576889\\SimpCity\\Bilder\\e05f6a09-128e-4bbc-89b8-d765d2439382.jpg",
+    "basename": "e05f6a09-128e-4bbc-89b8-d765d2439382.jpg",
+    "size": 2457619,
+    "sha256": "91806a3835be8b918dfb032d142c3258bdd5409a913cd9224243e548b25694aa",
+    "width": 3840,
+    "height": 5120
+  },
+  "passed": true,
+  "finishedAt": "2026-12-03T21:50:00.615Z"
+}

@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SimpCity Toolkit – Einstellungen</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">SimpCity Toolkit <span class="version">v1.1</span></div>
+      <nav class="tabs" id="tabs">
+        <button type="button" data-tab="general" class="active">Allgemein</button>
+        <button type="button" data-tab="sites">Websites</button>
+        <button type="button" data-tab="folders">Ordner</button>
+        <button type="button" data-tab="headers">Header</button>
+        <button type="button" data-tab="data">Daten</button>
+      </nav>
+    </header>
+
+    <main>
+      <section class="tab" id="tab-general">
+        <div class="grid">
+          <label class="field checkbox">
+            <input type="checkbox" id="enabled" />
+            <span>Erweiterung aktiv</span>
+          </label>
+
+          <label class="field">
+            <span>Download-Weg</span>
+            <select id="mode">
+              <option value="auto">Automatisch (empfohlen)</option>
+              <option value="api">Nur API – echte URL, ohne Sonder-Header</option>
+              <option value="page">Nur Seite – echte URL + DNR-Header</option>
+              <option value="blob">Blob-Notfall (nur wenn nötig)</option>
+            </select>
+          </label>
+
+          <label class="field checkbox">
+            <input type="checkbox" id="bestQuality" />
+            <span>Höchste Auflösung versuchen (Original statt Thumbnail)</span>
+          </label>
+
+          <label class="field checkbox">
+            <input type="checkbox" id="resolveSource" />
+            <span>goonbox-API nach Original fragen</span>
+          </label>
+
+          <label class="field">
+            <span>Konflikt</span>
+            <select id="conflict">
+              <option value="overwrite">Vorhandene ersetzen</option>
+              <option value="uniquify">Nummeriert speichern</option>
+            </select>
+          </label>
+
+          <label class="field checkbox">
+            <input type="checkbox" id="skipExisting" />
+            <span>Vorhandene Dateien überspringen</span>
+          </label>
+
+          <label class="field">
+            <span>Datei-Endungen (Komma)</span>
+            <input type="text" id="fileExtensions" spellcheck="false" />
+          </label>
+
+          <label class="field">
+            <span>Blob-Limit (MB)</span>
+            <input type="number" id="maxBlobMB" min="4" max="32" step="1" />
+          </label>
+
+          <label class="field">
+            <span>Tooltip Breite (px)</span>
+            <input type="number" id="maxWidth" min="160" max="2000" step="10" />
+          </label>
+
+          <label class="field">
+            <span>Tooltip Höhe (px)</span>
+            <input type="number" id="maxHeight" min="60" max="1200" step="10" />
+          </label>
+
+          <label class="field">
+            <span>Schriftgröße (px)</span>
+            <input type="number" id="font" min="9" max="24" step="1" />
+          </label>
+
+          <label class="field">
+            <span>Deckkraft</span>
+            <input type="number" id="opacity" min="0.3" max="1" step="0.05" />
+          </label>
+
+          <label class="field">
+            <span>Tooltip-Position</span>
+            <select id="anchor">
+              <option value="element">Am Element</option>
+              <option value="cursor">Am Mauszeiger</option>
+            </select>
+          </label>
+
+          <label class="field checkbox">
+            <input type="checkbox" id="showSize" />
+            <span>Dateigröße anzeigen</span>
+          </label>
+
+          <label class="field checkbox">
+            <input type="checkbox" id="showType" />
+            <span>Dateityp anzeigen</span>
+          </label>
+        </div>
+
+        <p class="hint">
+          <strong>Download-Weg:</strong> „Automatisch“ nimmt die API mit der echten Datei-URL.
+          Sobald eine Regel einen Header verlangt, den Chrome bei der Downloads-API sperrt
+          (z. B. <code>Referer</code>), wird der Download von der Seite ausgelöst und per
+          DNR-Regel benannt. Der Blob-Weg bleibt ein ausdrücklicher Notfall.
+          <br />
+          <strong>Höchste Auflösung:</strong> SimpCity &amp; Co. zeigen oft nur
+          <code>/th/…</code>-Thumbnails. Mit dieser Option fragt die Erweiterung
+          die goonbox-API nach dem Original und lädt dessen echte URL (inkl.
+          Maßen/Größe im Tooltip). Direkte Bild-Links und `srcset`/`data-*`
+          werden ebenfalls geprüft.
+        </p>
+      </section>
+
+      <section class="tab" id="tab-sites" hidden>
+        <p class="hint">
+          Muster: <code>simpcity.cr</code> (Apex + Subdomains), <code>*.reddit.com</code>,
+          <code>https://site/threads/*</code> oder <code>regex:…</code>. Die
+          <code>default</code>-Regel gilt überall sonst. Leere Element-Auswahl = alle.
+        </p>
+        <div class="rows" id="site-rows"></div>
+        <button type="button" class="ghost" id="add-site">+ Website hinzufügen</button>
+      </section>
+
+      <section class="tab" id="tab-folders" hidden>
+        <p class="hint">
+          Zielordner relativ zum Download-Ordner. <code>byType</code> legt zusätzlich einen
+          Unterordner je Endung an; die Zuordnung steht als <code>.jpg = Bilder</code> in
+          der Textbox.
+        </p>
+        <div class="rows" id="folder-rows"></div>
+        <button type="button" class="ghost" id="add-folder">+ Ordner-Regel</button>
+      </section>
+
+      <section class="tab" id="tab-headers" hidden>
+        <p class="hint">
+          Header werden per DNR gesetzt. <code>Referer</code> „Seite“ nutzt die URL der
+          Seite, auf der geklickt wurde. Manuelle Header: <code>Name: Wert</code>,
+          <code>-Name</code> entfernt, <code>Name: +=Wert</code> hängt an (nur Chromes
+          Allowlist). Chromes Verbotsliste für die Downloads-API:
+          <code>referer, cookie, host, origin, user-agent, sec-*, proxy-*</code> …
+        </p>
+        <div class="rows" id="header-rows"></div>
+        <button type="button" class="ghost" id="add-header">+ Header-Regel</button>
+      </section>
+
+      <section class="tab" id="tab-data" hidden>
+        <div class="grid">
+          <button type="button" class="ghost" id="export">Als JSON exportieren</button>
+          <label class="field">
+            <span>JSON importieren</span>
+            <input type="file" id="import" accept="application/json,.json" />
+          </label>
+          <button type="button" class="ghost" id="preset">SimpCity-Regeln ergänzen</button>
+          <button type="button" class="danger" id="reset">Alles zurücksetzen</button>
+        </div>
+        <p class="hint">
+          Import/Export enthält alle Websites-, Ordner- und Header-Regeln. Nach dem Import
+          einmal speichern. Der Blob-Notfall braucht die optionale
+          <code>offscreen</code>-Berechtigung; sie wird beim ersten Speichern im
+          Blob-Modus angefragt.
+        </p>
+      </section>
+    </main>
+
+    <footer class="statusbar">
+      <span id="status" role="status"></span>
+      <button type="button" class="primary" id="save">Speichern</button>
+    </footer>
+
+    <script type="module" src="options.js"></script>
+  </body>
+</html>

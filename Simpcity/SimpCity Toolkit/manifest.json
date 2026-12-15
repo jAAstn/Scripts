@@ -1,0 +1,43 @@
+{
+  "manifest_version": 3,
+  "name": "SimpCity Toolkit",
+  "version": "1.1.0",
+  "description": "Hover-Infos, 1-Klick-Downloads über die echte Original-URL (höchste Auflösung), Ordner- und Header-Regeln (Referer).",
+  "minimum_chrome_version": "120",
+  "permissions": [
+    "downloads",
+    "storage",
+    "declarativeNetRequest",
+    "activeTab"
+  ],
+  "optional_permissions": [
+    "offscreen"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background/service-worker.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "SimpCity Toolkit",
+    "default_popup": "popup/popup.html"
+  },
+  "options_page": "options/options.html",
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content/content.js"
+      ],
+      "css": [
+        "content/content.css"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ]
+}

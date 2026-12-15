@@ -1,0 +1,64 @@
+/* SimpCity Toolkit – Overlay & Toast (eigene Klassen, kein Site-Styling) */
+
+.sct-overlay {
+  position: fixed;
+  z-index: 2147483647;
+  display: none;
+  box-sizing: border-box;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(0, 0, 0, 0.88);
+  color: #00ff88;
+  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: normal;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+
+.sct-overlay--warn {
+  color: #ff5c5c;
+  border-color: rgba(255, 92, 92, 0.55);
+}
+
+.sct-toast {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 2147483647;
+  max-width: 420px;
+  padding: 9px 13px;
+  border-radius: 6px;
+  background: rgba(10, 10, 10, 0.95);
+  border: 1px solid #2a2a2a;
+  color: #e8e8e8;
+  font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 0.15s ease, transform 0.15s ease;
+  pointer-events: none;
+}
+
+.sct-toast--show {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.sct-toast[data-kind="ok"] {
+  border-color: #1f7a4d;
+  color: #7ff0b0;
+}
+
+.sct-toast[data-kind="warn"] {
+  border-color: #8a6d1f;
+  color: #f0d77f;
+}
+
+.sct-toast[data-kind="error"] {
+  border-color: #8a2f2f;
+  color: #ff9a9a;
+}
