@@ -19,7 +19,7 @@
 	/* ================================================================== */
 
 	const SEARCH_PATH = '/search';
-	const EXCLUDE_VALUE = 'turbo%2Cgoonbox%2Cmega';
+	const EXCLUDE_VALUE = 'turbo%2Cgoonbox%2Cmega%2Cerome';
 
 	// Hängt exclude_provider immer ganz hinten an und entfernt eine vorhandene Angabe
 	function withExcludeParam(url) {
