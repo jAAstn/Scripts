@@ -2,8 +2,8 @@
 // @name         Rule34Video - Ultimate Optimizer
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      4.5
-// @description  Vereint: Auto-Login, Ads-Remover, Futa-Filter, HD-Filter, Autopager (Infinite Scroll), Skip-Fix, integriertes CSS (Stylus Ersatz), IDM-Download-Integration, Download-Buttons (1080p/720p) & Volume-Number, Fancybox-Key-Nav-Block (←/J/→/K), Popup-Autoplay-Guard & Favoriten-Toggle im Fancybox-Popup.
+// @version      4.5.1
+// @description  Vereint: Auto-Login, Ads-Remover, Futa-Filter, HD-Filter, Autopager (Infinite Scroll), Skip-Fix, integriertes CSS (Stylus Ersatz), IDM-Download-Integration, Download-Buttons (1080p/720p) mit Auto-Favorit beim Download & Volume-Number, Fancybox-Key-Nav-Block (←/J/→/K), Popup-Autoplay-Guard & Favoriten-Toggle im Fancybox-Popup.
 // @match        https://rule34video.com/*
 // @match        https://www.rule34video.com/*
 // @icon         https://rule34video.com/favicon.ico
@@ -53,6 +53,9 @@
 		},
 		player: {
 			volumeNumber: true       // Volume-Icon im Flowplayer durch Prozentzahl ersetzen (Klick bei 0% stellt 100% wieder her)
+		},
+		download: {
+			favoriteOnDownload: true // true  = Klick auf gerenderten Download-Button fügt das Video automatisch den Favoriten hinzu
 		}
 	};
 
@@ -1286,6 +1289,35 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 		if (deleteItem) deleteItem.classList.toggle('hidden', removed);
 	}
 
+	// Schickt eine Favoriten-Änderung im exakt gleichen Format wie die Seite:
+	// POST mit csrf_token im Body + X-Playlist-CSRF-Header vom Security-Token.
+	async function sendFavoriteChange(path, action, videoId, favType, playlistId) {
+		const token = await getPlaylistCsrfToken();
+
+		// Body-Format wie custom.min.js: komplette Query + csrf_token als POST-Body
+		const body = new URLSearchParams({
+			mode: 'async',
+			format: 'json',
+			action: action,
+			video_id: videoId,
+			fav_type: favType || '0',
+			playlist_id: playlistId || '0',
+			csrf_token: getCsrfTokenSafe()
+		});
+
+		const res = await fetch(path + '?mode=async&format=json', {
+			method: 'POST',
+			credentials: 'same-origin',
+			headers: Object.assign({
+				'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+				'X-Requested-With': 'XMLHttpRequest'
+			}, token ? { 'X-Playlist-CSRF': token } : {}),
+			body: body.toString()
+		});
+
+		return res.json().catch(() => null);
+	}
+
 	function initFavoritesFix() {
 		if (document.documentElement.dataset.r34FavFix === '1') return;
 		document.documentElement.dataset.r34FavFix = '1';
@@ -1312,31 +1344,9 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 			const favType = anchor.getAttribute('data-fav-type') || '0';
 			const action = isDelete ? 'delete_from_favourites' : 'add_to_favourites';
 			const path = getFavRequestPath(anchor, videoId);
-			const token = await getPlaylistCsrfToken();
-
-			// Body-Format wie custom.min.js: komplette Query + csrf_token als POST-Body
-			const body = new URLSearchParams({
-				mode: 'async',
-				format: 'json',
-				action: action,
-				video_id: videoId,
-				fav_type: favType,
-				playlist_id: anchor.getAttribute('data-playlist-id') || '0',
-				csrf_token: getCsrfTokenSafe()
-			});
 
 			try {
-				const res = await fetch(path + '?mode=async&format=json', {
-					method: 'POST',
-					credentials: 'same-origin',
-					headers: Object.assign({
-						'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-						'X-Requested-With': 'XMLHttpRequest'
-					}, token ? { 'X-Playlist-CSRF': token } : {}),
-					body: body.toString()
-				});
-
-				const data = await res.json().catch(() => null);
+				const data = await sendFavoriteChange(path, action, videoId, favType, anchor.getAttribute('data-playlist-id') || '0');
 				if (data && data.status === 'success') {
 					updateFavUI(anchor, favType, isDelete);
 				} else {
@@ -1346,6 +1356,90 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 				console.warn('[R34 Optimizer] Favoriten-Request fehlgeschlagen:', err);
 			}
 		});
+	}
+
+	// ==========================================
+	// ⭐ MODUL: AUTO-FAVORIT BEIM DOWNLOAD
+	// ==========================================
+	// Ein Klick auf einen gerenderten Download-Button (.r34-dl-btn) fügt das
+	// Video automatisch den Favoriten hinzu (fav_type 0). Bereits favorisierte
+	// Videos werden nicht erneut gesendet; Gäste werden übersprungen.
+	const downloadFavBusy = new Set();
+
+	// Liest Video-ID, Fav-Typ, Login-Status, Favoriten-Status und Request-Pfad
+	// aus dem umgebenden Player-Block (.video_tools.vp, Seite oder Popup).
+	function getDownloadFavoriteContext(btn) {
+		const scope = btn.closest('.video_tools.vp, .vp') || btn.closest('.video_container, .popup-view, .fancybox-wrap') || document;
+
+		// Eingeloggt: Favoriten-Anker haben data-video-id (Gast: login-required-Link)
+		const favAnchor = scope.querySelector('.btn-favourites a.button_fav[data-video-id]');
+		const holder = btn.closest('[data-video-id]');
+		const videoId = (favAnchor && favAnchor.getAttribute('data-video-id'))
+		|| (holder && holder.getAttribute('data-video-id'))
+		|| '';
+		if (!videoId) return null;
+
+		const favType = (favAnchor && favAnchor.getAttribute('data-fav-type')) || '0';
+
+		// Favorisiert = Delete-Button sichtbar (deren <li> nicht mehr hidden ist)
+		const deleteAnchor = scope.querySelector('.btn-favourites a.button_fav.delete, .btn-favourites a.button_fav[href="#delete"]');
+		const deleteLi = scope.querySelector('#delete_fav_' + favType) || (deleteAnchor && deleteAnchor.closest('li'));
+		const deleteHidden = Boolean(
+			(deleteLi && deleteLi.classList.contains('hidden'))
+			|| (deleteAnchor && deleteAnchor.classList.contains('hidden'))
+		);
+		const alreadyFavorited = Boolean(deleteAnchor && !deleteHidden);
+
+		return {
+			favAnchor,
+			videoId,
+			favType,
+			loggedIn: Boolean(favAnchor),
+			alreadyFavorited,
+			path: getFavRequestPath(favAnchor || btn, videoId)
+		};
+	}
+
+	async function favoriteVideoFromDownload(btn) {
+		const ctx = getDownloadFavoriteContext(btn);
+		if (!ctx) return;
+
+		if (!ctx.loggedIn) {
+			console.info('[R34 Optimizer] Auto-Favorit übersprungen: nicht eingeloggt.');
+			return;
+		}
+		if (ctx.alreadyFavorited || downloadFavBusy.has(ctx.videoId)) return;
+
+		downloadFavBusy.add(ctx.videoId);
+		try {
+			const data = await sendFavoriteChange(ctx.path, 'add_to_favourites', ctx.videoId, ctx.favType, '0');
+			if (data && data.status === 'success') {
+				updateFavUI(ctx.favAnchor, ctx.favType, false);
+				console.info('[R34 Optimizer] Video automatisch favorisiert:', ctx.videoId);
+			} else {
+				console.warn('[R34 Optimizer] Auto-Favorit abgelehnt:', data);
+			}
+		} catch (err) {
+			console.warn('[R34 Optimizer] Auto-Favorit fehlgeschlagen:', err);
+		} finally {
+			downloadFavBusy.delete(ctx.videoId);
+		}
+	}
+
+	// Window-Capture, damit der Klick ankommt, BEVOR der IDM-Handler (unten)
+	// ihn mit stopImmediatePropagation beendet. Der Download selbst bleibt
+	// unverändert (IDM-Modul läuft direkt danach). Hinweis: Ist das separate
+	// Skript "rule34video – IDM Fancybox Downloads" zusätzlich in Tampermonkey
+	// aktiv, muss es NACH diesem Skript laufen, sonst beendet sein Handler den
+	// Klick zuerst.
+	function initDownloadAutoFavorite() {
+		if (!CONFIG.download.favoriteOnDownload) return;
+		window.addEventListener('click', (e) => {
+			if (e.button !== 0) return;
+			const btn = e.target && e.target.closest ? e.target.closest('.r34-dl-btn') : null;
+			if (!btn) return;
+			void favoriteVideoFromDownload(btn);
+		}, true);
 	}
 
 	// ==========================================
@@ -1422,6 +1516,11 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 	// HD-URL-Filter ebenfalls sofort ausführen (document-start): Listing-Seiten
 	// bekommen vor dem ersten Paint ?is_hd=2 (Full HD 1080p+).
 	initAutoHdFilter();
+
+	// Auto-Favorit beim Download-Button SOFORT top-level binden (document-start):
+	// muss VOR dem IDM-Modul (weiter unten) registriert sein, weil dessen
+	// window-Capture-Handler den Klick mit stopImmediatePropagation beendet.
+	initDownloadAutoFavorite();
 
 	// Nach vollständigem Laden: Flashvars-Fallback (readyState 'complete') und
 	// spät eingefügte Player/Buttons nachziehen.

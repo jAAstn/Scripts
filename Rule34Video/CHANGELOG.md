@@ -6,6 +6,21 @@ Die Entwicklungslinie v4.25–v4.28 ist unter **v4.3** zusammengefasst.
 
 ---
 
+## v4.5.1 (2026-12-15)
+
+Download-Buttons favorisieren das Video jetzt automatisch; Referenzstand der Seiten-JS aktualisiert.
+
+### Hinzugefügt
+
+- **Auto-Favorit beim Download:** Ein Klick auf einen gerenderten Download-Button (`.r34-dl-btn`) fügt das Video vor dem Download automatisch den Favoriten hinzu (`add_to_favourites`, `fav_type 0`, gleiches POST-/CSRF-Format wie die Seite). Bereits favorisierte Videos werden nicht erneut gesendet, ohne Login wird der Auto-Favorit übersprungen. Der Klick wird über einen frühen window-Capture-Listener abgefangen, damit er vor dem IDM-Handler ankommt, der den Klick mit `stopImmediatePropagation` beendet und den Download startet. Nach Erfolg schaltet die Favoriten-UI (`#add_fav_0`/`#delete_fav_0`) wie auf der Seite um. Abschaltbar über `CONFIG.download.favoriteOnDownload` (Standard: `true`).
+
+### Geändert
+
+- **Seiten-JS abgeglichen (`.Alle '.js' von rule34video.com`):** Stand gegen die Live-Seite geprüft. Start-, Video-, Kategorie-, Login-, Mitglieder- und Listen-Seiten laden jetzt die aufgeteilten Bundles `main.deps.min.js`, `kvs.min.js` und `footer-kvs.min.js` sowie `player/kt_player.js` (12.0.11); die Tag-Seite zusätzlich `tags_wiki.min.js` und `tagwiki_suggest.min.js`. Diese sechs Dateien wurden neu in den Ordner aufgenommen. Die bisherigen Dateien (`custom.min.js`, `assets.min.js`, `foryou.min.js`, `kt_seek.js`, `jquery.autocomplete.min.js`, `search-custom.min.js`, `main.min.js`, `member.min.js`, `footer-main.min.js`, `foryou_watch.min.js`) sind inhaltlich unverändert und bleiben erhalten.
+- **Favoriten-Request zentralisiert:** `sendFavoriteChange()` extrahiert den POST-/CSRF-Request aus dem Popup-Favoriten-Fix, damit Popup-Toggle und Auto-Favorit denselben Code nutzen.
+
+---
+
 ## v4.5 (2026-11-02)
 
 Favoriten-Toggle funktioniert wieder im Fancybox-Popup (z.B. von `/for-you/` aus).
