@@ -6,6 +6,24 @@ Die Entwicklungslinie v4.25–v4.28 ist unter **v4.3** zusammengefasst.
 
 ---
 
+## v4.5.2 (2026-12-15)
+
+Performance-Überarbeitung: weniger DOM-Scans und weniger unnötige Arbeit pro Seitenänderung.
+
+### Geändert
+
+- **Kein doppeltes jQuery mehr:** Das ungenutzte `@require` für jQuery entfernt; das Skript greift weiterhin nur über `win.jQuery` auf die jQuery der Seite zu.
+- **Zentraler Observer gebündelt:** Der MutationObserver startet nicht mehr pro Frame für jede DOM-Änderung. Nur noch relevante Elemente/Container (`.thumbs`, `.item.thumb`, `.vp-actions`, `.vp-sheet`, `.fp-volume`, `.fancybox-wrap`, `.rd-pop-auto`, `.video_tools`, `.fp-skip-indicator`) lösen einen Durchlauf aus; mehrere Änderungen werden nach ca. 150 ms in einem Durchlauf verarbeitet. Eigene Injektionen und reine Player-UI-Änderungen (z. B. `.fp-ui`) lösen nichts aus.
+- **AJAX-Cleanup gebündelt:** `ajaxComplete` nutzt denselben gebündelten Durchlauf statt eigener 300-ms-Timer pro AJAX-Aufruf und überspringt Aufrufe bei ausgeblendetem Tab (`document.hidden`).
+- **`cleanDOM()` eingegrenzt:** Sucht `header`-Elemente nur noch als direkte Kinder (`:scope > div > header`) in `.thumbs` und läuft nur noch, wenn sich in `.thumbs` etwas geändert hat (bzw. nach AJAX-Antworten).
+- **`applyContentFilters()` verschlankt:** Führt nur die aktiven Filterprüfungen aus und schreibt `style.display` nur bei tatsächlicher Änderung. `isFutaCard` nutzt nur noch `.futa`.
+- **Volume-0%-Klick:** Prüft zuerst, ob der Klick auf `.fp-mute` oder `.fp-volumeslider` war, bevor Player und Video gesucht werden.
+- **`killSkipControls()` aufgeräumt:** Wirkungslose `.off('.skipControls')`-Aufrufe entfernt; `.fp-skip-indicator` wird nur noch entfernt, wenn vorhanden, und unabhängig von jQuery.
+- **Download-Sheet:** Selector auf `.vp-sheet[data-sheet="download"] a` vereinfacht; `renderDownloadBar()` steigt früher aus, wenn Sheet-Buttons schon gerendert sind.
+- **CSS früher injiziert:** Alle Styles werden per `GM_addStyle` top-level (`document-start`) in einem Aufruf gesetzt statt erst in `init()`; die Body-Klassen bleiben in `init()`. Autopager-CSS wird nur noch bei `CONFIG.autopager.enabled` eingefügt.
+
+---
+
 ## v4.5.1 (2026-12-15)
 
 Download-Buttons favorisieren das Video jetzt automatisch; Referenzstand der Seiten-JS aktualisiert.
@@ -54,7 +72,7 @@ Konsolidierte Version der Optimierungen aus v4.25–v4.28: Performance, Popup-Ve
 ### Hinzugefügt
 
 - **Popup-Autoplay-Guard:** Der Autoplay-Schalter im Fancybox-Popup (`.rd-pop-auto`, `role="switch"`) wird erzwungen auf AUS gesetzt und Klicks darauf abgefangen, solange das Popup offen ist. Umschaltbar über `CONFIG.popup.forceAutoplayOff`.
-- **Tastatur-Hinweis ausgeblendet:** Das tote „← → or J K"-Banner (`.rd-pop-tip`) im Popup wird per CSS versteckt, da die Keys blockiert sind (`CONFIG.popup.hideKeyHint`). Esc zum Schließen funktioniert weiter.
+- **Tastatur-Hinweis ausgeblendet:** Das tote „← → or J K" Banner (`.rd-pop-tip`) im Popup wird per CSS versteckt, da die Keys blockiert sind (`CONFIG.popup.hideKeyHint`). Esc zum Schließen funktioniert weiter.
 - **Pfeil-Seek im Popup:** ← und → seeken weiterhin **±5 Sekunden** im Popup-Player (`CONFIG.popup.arrowSeekStep`), nur die Video-Navigation der Seite wird blockiert. J und K bleiben komplett tot.
 - **Auto-HD-URL-Filter:** Listing-Seiten (Startseite, `/latest-updates/`, Tags, Kategorien, Models, Channels, Playlists, Suche) werden automatisch mit `?is_hd=2` (Full HD 1080p+, serverseitiger Quality-Filter) aufgerufen. `URLSearchParams` setzt `?`/`&` automatisch korrekt, vorhandene `is_hd`-Werte (z.B. 4K) werden respektiert, Endlosschleife-Schutz über `sessionStorage`. Abschaltbar über `CONFIG.filters.autoHdParam`.
 

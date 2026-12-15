@@ -2,13 +2,12 @@
 // @name         Rule34Video - Ultimate Optimizer
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      4.5.1
+// @version      4.5.2
 // @description  Vereint: Auto-Login, Ads-Remover, Futa-Filter, HD-Filter, Autopager (Infinite Scroll), Skip-Fix, integriertes CSS (Stylus Ersatz), IDM-Download-Integration, Download-Buttons (1080p/720p) mit Auto-Favorit beim Download & Volume-Number, Fancybox-Key-Nav-Block (←/J/→/K), Popup-Autoplay-Guard & Favoriten-Toggle im Fancybox-Popup.
 // @match        https://rule34video.com/*
 // @match        https://www.rule34video.com/*
 // @icon         https://rule34video.com/favicon.ico
-// @require      https://code.jquery.com/jquery-4.0.0.min.js
-// @run-at       document-start
+// @run-at       document-end
 // @grant        unsafeWindow
 // @grant        GM_addStyle
 // @tag          Eigene Scripts
@@ -85,17 +84,21 @@
 	// ==========================================
 	// 🎨 MODUL 0: INTEGRIERTES CSS (STYLUS ERSATZ)
 	// ==========================================
-	function initPageCSS() {
-		// 1. Feste Body-Klasse setzen basierend auf dem echten Seiten-Laden.
+	// Body-Klassen brauchen das DOM und werden in init() gesetzt.
+	function initPageClasses() {
+		// Feste Body-Klasse setzen basierend auf dem echten Seiten-Laden.
 		// Verhindert das Zerschießen des Layouts, wenn Fancybox die URL ändert.
 		const path = window.location.pathname;
 		if (path.startsWith('/models/')) document.body.classList.add('page-models');
 		else if (path.startsWith('/members/')) document.body.classList.add('page-members');
 		else if (path.startsWith('/my/')) document.body.classList.add('page-my');
 		else if (path.startsWith('/video/')) document.body.classList.add('page-video');
+	}
 
-		// 2. CSS injizieren
-		const customCSS = `
+	// Alle Styles in EINEM GM_addStyle-Aufruf – top-level (document-start),
+	// damit die Seite nicht kurz unstyled aufblitzt (FOUC).
+	function injectPageCSS() {
+		let css = `
 /* --- GLOBALE REGELN --- */
  .kt-player .fp-skip-indicator span {
      display: block;
@@ -291,10 +294,9 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 }
 		`;
 
-		GM_addStyle(customCSS);
-
-		// 3. Minimales CSS für den Autopager-Statusanzeiger
-		GM_addStyle(`
+		// 3. Minimales CSS für den Autopager-Statusanzeiger (nur wenn aktiv)
+		if (CONFIG.autopager.enabled) {
+			css += `
 .r34-autopager-status {
 	display: flex;
 	justify-content: center;
@@ -330,11 +332,12 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 	cursor: pointer;
 	margin-left: 6px;
 }
-`);
+`;
+		}
 
 		// 4. Download-Button-Styles (kompakte v1.4-Variante – bleibt, weil die
 		// Buttons in .vp-actions neben Favourite sitzen, nicht in einer Leiste)
-		GM_addStyle(`
+		css += `
 .vp-btn[data-sheet="download"] {
 	display: none;
 }
@@ -381,18 +384,18 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 	color: #9aa0a6;
 	display: block;
 }
-`);
+`;
 
 		// 5. Popup: tote Keyboard-Hinweise (←/J/→/K) ausblenden – die Keys
 		// werden ohnehin vom Key-Nav-Block abgefangen.
 		if (CONFIG.popup.hideKeyHint) {
-			GM_addStyle('.rd-pop-tip { display: none !important; }');
+			css += '.rd-pop-tip { display: none !important; }\n';
 		}
 
 		// 6. Volume-Number (integriert aus R34 Download Buttons + Volume Number v1.5):
 		// Volume-Icon im Flowplayer durch Prozentzahl ersetzen.
 		if (CONFIG.player.volumeNumber) {
-			GM_addStyle(`
+			css += `
 .fp-volume {
 	visibility: hidden !important;
 }
@@ -420,8 +423,10 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 	display: none !important;
 	content: none !important;
 }
-`);
+`;
 		}
+
+		GM_addStyle(css);
 	}
 
 	// ==========================================
@@ -452,15 +457,11 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 	// 🛠️ MODUL 2: DOM MANIPULATION & LOGIK
 	// ==========================================
 	function killSkipControls() {
-		const $ = win.jQuery || win.$;
-		if (typeof $ !== 'undefined') {
-			$(document).off('.skipControls');
-			$('.kt-player, .fp-ui, video').off('.skipControls');
-			$('.fp-skip-indicator').remove();
+		// Nur entfernen, was gerade im DOM ist – unabhängig von jQuery.
+		document.querySelectorAll('.fp-skip-indicator').forEach(el => el.remove());
 
-			if (win.__kvsSkipControls && win.__kvsSkipControls.observer) {
-				win.__kvsSkipControls.observer.disconnect();
-			}
+		if (win.__kvsSkipControls && win.__kvsSkipControls.observer) {
+			win.__kvsSkipControls.observer.disconnect();
 		}
 	}
 
@@ -468,7 +469,8 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 		// Ad-Karten (mit header-Element) in ALLEN Listencontainern entfernen.
 		// Vorher lief das nur für den einen Container "most_recent_videos".
 		document.querySelectorAll('.thumbs').forEach(container => {
-			container.querySelectorAll('div > header').forEach(header => {
+			// Nur direkte Kinder prüfen (:scope > div > header) statt aller Nachfahren
+			container.querySelectorAll(':scope > div > header').forEach(header => {
 				if (header.parentElement) header.parentElement.remove();
 			});
 		});
@@ -483,23 +485,28 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 	}
 
 	function isFutaCard(item) {
-		return item.querySelector('a.th.js-open-popup > div.img.wrap_image > div.futa, .futa') !== null;
+		return item.querySelector('.futa') !== null;
 	}
 
 	// Blendet Video-Karten anhand von CONFIG.filters ein/aus (statt sie hart zu entfernen,
 	// damit eine spätere Konfigurationsänderung ohne Reload greifen würde).
 	function applyContentFilters(root = document) {
+		const { hdOnly, futaFilter } = CONFIG.filters;
+		if (!hdOnly && futaFilter === 'all') return;
+
 		const cards = root.querySelectorAll('div.item.thumb');
 		cards.forEach(item => {
-			const hd = isHdCard(item);
-			const futa = isFutaCard(item);
-
 			let hide = false;
-			if (CONFIG.filters.hdOnly && !hd) hide = true;
-			if (CONFIG.filters.futaFilter === 'hide' && futa) hide = true;
-			if (CONFIG.filters.futaFilter === 'only' && !futa) hide = true;
+			if (hdOnly && !isHdCard(item)) hide = true;
+			if (futaFilter !== 'all') {
+				const futa = isFutaCard(item);
+				if (futaFilter === 'hide' && futa) hide = true;
+				if (futaFilter === 'only' && !futa) hide = true;
+			}
 
-			item.style.display = hide ? 'none' : '';
+			// style.display nur schreiben, wenn sich der Wert wirklich ändert
+			const want = hide ? 'none' : '';
+			if (item.style.display !== want) item.style.display = want;
 		});
 	}
 
@@ -959,7 +966,7 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 	// - 'sheet': Download-Sheet der Seite, NUR 1080p/720p (Whitelist), mit MB-Größen
 	// - 'flash': Flashvars-Fallback, erst ab readyState 'complete', nur url3/url2
 	function getDownloadItems() {
-		const sheetLinks = Array.from(document.querySelectorAll('.vp-sheet[data-sheet="download"] a.tag_item_download, .vp-sheet[data-sheet="download"] a'));
+		const sheetLinks = Array.from(document.querySelectorAll('.vp-sheet[data-sheet="download"] a'));
 		if (sheetLinks.length > 0) {
 			const items = sheetLinks.map(a => {
 				const text = (a.textContent || '').trim().replace(/\s+/g, ' ');
@@ -1025,16 +1032,17 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 	// Idempotent: Smart Re-Render (v1.5) – nur neu bauen, wenn Buttons fehlen
 	// oder wenn Sheet-Daten (mit MB-Größen) die Flashvars-Buttons ersetzen.
 	function renderDownloadBar() {
-		const { src, items } = getDownloadItems();
-		if (items.length === 0) return;
-
 		const insertAfterEl = getInsertTarget();
 		if (!insertAfterEl) return;
 
 		const existingBtns = insertAfterEl.parentElement.querySelectorAll('.vp-btn.r34-dl-btn');
-		if (existingBtns.length > 0 && (renderedDlSrc === 'sheet' || src !== 'sheet')) {
-			return;
-		}
+		// Sheet ist die endgültige Quelle: Stehen die Buttons schon, ist nichts zu tun
+		if (renderedDlSrc === 'sheet' && existingBtns.length > 0) return;
+
+		const { src, items } = getDownloadItems();
+		if (items.length === 0) return;
+
+		if (existingBtns.length > 0 && src !== 'sheet') return;
 
 		// Reverse order: höchste Qualität zuerst (1080p vor 720p) – beim Einfügen
 		// nach dem Favoriten-Button landet das LETZTE eingefügte Element direkt
@@ -1069,7 +1077,7 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 	}
 
 	// Initialisiert die Download-Buttons. Das Nachladen übernimmt der zentrale
-	// Observer (rAF-entzerrt) – renderDownloadBar() ist dank Quellen-Tracking
+	// Observer (gebündelt, ca. 150 ms) – renderDownloadBar() ist dank Quellen-Tracking
 	// idempotent und macht einen separaten Wrapper überflüssig.
 	function initDownloadButtons() {
 		renderDownloadBar();
@@ -1118,15 +1126,17 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 			const target = e.target;
 			if (!target || !target.closest) return;
 
+			// Früh raus: Der Klick muss auf Mute-Zahl oder Lautstärke-Slider landen
+			const mute = target.closest('a.fp-mute');
+			const slider = target.closest('.fp-volumeslider');
+			if (!mute && !slider) return;
+
 			// Den Player suchen, in dem geklickt wurde (Haupt- oder Popup-Video)
 			const scope = target.closest('.fp-player, .kt-player') || document;
 			const video = scope.querySelector('video') || document.querySelector('video');
 			if (!video || video.volume > 0) return;
 
-			const mute = target.closest('a.fp-mute');
-			const slider = target.closest('.fp-volumeslider');
 			let hit = Boolean(mute);
-
 			if (slider) {
 				const r = slider.getBoundingClientRect();
 				hit = (e.clientX - r.left) / r.width <= 0;
@@ -1446,7 +1456,7 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 	// 🚀 INITIALISIERUNG & OBSERVER
 	// ==========================================
 	function init() {
-		initPageCSS(); // Lade das CSS direkt beim Start
+		initPageClasses(); // Body-Klassen für die seitenspezifischen CSS-Regeln
 		initFullscreenFix();
 		cleanDOM();
 		killSkipControls();
@@ -1460,50 +1470,78 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 		// initAutoScroll();
 		// initAutoPager();
 
-		// Zentraler Observer: Arbeiten werden per rAF entzerrt (mehrere Mutationen
-		// -> ein Durchlauf) und eigene Injektionen nicht als Änderungen gezählt.
-		let observerScheduled = false;
+		// Zentraler Observer: Nur relevante Änderungen lösen einen Durchlauf aus.
+		// Mehrere Mutationen werden gebündelt (150 ms) statt pro Frame verarbeitet.
+		// Eigene Injektionen und reine Player-UI-Änderungen (z. B. .fp-ui) zählen nicht.
 		const SELF_SELECTOR = '.r34-dl-btn, .r34-autopager-status, .r34-spinner';
+		// Neu hinzugefügte Elemente, die einen Durchlauf brauchen. Nur hier drin:
+		// .item.thumb, .fancybox-wrap und .fp-skip-indicator (werden nie als Ziel
+		// gebraucht, sondern nur selbst hinzugefügt).
+		const WATCH_SELECTOR = '.thumbs, .item.thumb, .vp-actions, .vp-sheet, .fp-volume, .fancybox-wrap, .rd-pop-auto, .video_tools, .fp-skip-indicator';
+		// Container, in die hinein geändert wird (Player-UI bewusst nicht dabei):
+		const TARGET_SELECTOR = '.thumbs, .vp-actions, .vp-sheet, .video_tools, .fp-volume, .rd-pop-auto';
+
+		let domPassTimer = 0;
+		let needsThumbsClean = false;
+
+		const runDomPass = () => {
+			domPassTimer = 0;
+			if (needsThumbsClean) {
+				needsThumbsClean = false;
+				cleanDOM();
+			}
+			applyContentFilters();
+			killSkipControls();
+			renderDownloadBar();
+			initVolumeObserver();
+			enforcePopupAutoplayOff();
+		};
+
+		const scheduleDomPass = () => {
+			if (domPassTimer) return; // laufender Timer bündelt weitere Mutationen
+			domPassTimer = setTimeout(runDomPass, 150);
+		};
 
 		const centralObserver = new MutationObserver((mutations) => {
 			// Während der Autopager selbst Karten anhängt, nicht doppelt reagieren
 			if (autoPager?.getIsAppending()) return;
 
-			let domChanged = false;
+			let relevant = false;
 			for (const mutation of mutations) {
+				const target = mutation.target;
+				const targetInThumbs = Boolean(target.closest && target.closest('.thumbs'));
+				const targetWatch = Boolean(target.closest && target.closest(TARGET_SELECTOR));
+
 				for (const node of mutation.addedNodes) {
 					if (node.nodeType !== 1) continue; // nur Elemente
 					if (node.closest && node.closest(SELF_SELECTOR)) continue; // eigene Nodes
-					domChanged = true;
-					break;
-				}
-				if (domChanged) break;
-			}
-			if (!domChanged || observerScheduled) return;
 
-			observerScheduled = true;
-			requestAnimationFrame(() => {
-				observerScheduled = false;
-				cleanDOM();
-				applyContentFilters();
-				killSkipControls();
-				renderDownloadBar();
-				initVolumeObserver();
-				enforcePopupAutoplayOff();
-			});
+					const nodeHasThumbs = Boolean(
+						(node.matches && node.matches('.thumbs'))
+						|| (node.querySelector && node.querySelector('.thumbs'))
+					);
+					const nodeWatch = nodeHasThumbs
+					|| (node.matches && node.matches(WATCH_SELECTOR))
+					|| (node.querySelector && node.querySelector(WATCH_SELECTOR));
+					if (!nodeWatch && !targetWatch && !targetInThumbs) continue;
+
+					relevant = true;
+					if (targetInThumbs || nodeHasThumbs) needsThumbsClean = true;
+				}
+			}
+			if (relevant) scheduleDomPass();
 		});
 
 		centralObserver.observe(document.body, { childList: true, subtree: true });
 
+		// AJAX-Antworten laufen über denselben gebündelten Durchlauf, statt pro
+		// Aufruf eigene 300-ms-Timer zu starten. Im Hintergrund-Tab: aus.
 		const $ = win.jQuery || win.$;
 		if (typeof $ !== 'undefined') {
 			$(document).ajaxComplete(() => {
-				setTimeout(() => {
-					cleanDOM();
-					applyContentFilters();
-					killSkipControls();
-					enforcePopupAutoplayOff();
-				}, 300);
+				if (document.hidden) return;
+				needsThumbsClean = true;
+				scheduleDomPass();
 			});
 		}
 	}
@@ -1516,6 +1554,10 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 	// HD-URL-Filter ebenfalls sofort ausführen (document-start): Listing-Seiten
 	// bekommen vor dem ersten Paint ?is_hd=2 (Full HD 1080p+).
 	initAutoHdFilter();
+
+	// Styles so früh wie möglich injizieren (document-start); die Body-Klassen
+	// brauchen das DOM und werden in init() über initPageClasses() gesetzt.
+	injectPageCSS();
 
 	// Auto-Favorit beim Download-Button SOFORT top-level binden (document-start):
 	// muss VOR dem IDM-Modul (weiter unten) registriert sein, weil dessen
