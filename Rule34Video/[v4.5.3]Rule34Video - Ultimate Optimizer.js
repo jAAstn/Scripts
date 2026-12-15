@@ -2,12 +2,12 @@
 // @name         Rule34Video - Ultimate Optimizer
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      4.5.2
+// @version      4.5.3
 // @description  Vereint: Auto-Login, Ads-Remover, Futa-Filter, HD-Filter, Autopager (Infinite Scroll), Skip-Fix, integriertes CSS (Stylus Ersatz), IDM-Download-Integration, Download-Buttons (1080p/720p) mit Auto-Favorit beim Download & Volume-Number, Fancybox-Key-Nav-Block (←/J/→/K), Popup-Autoplay-Guard & Favoriten-Toggle im Fancybox-Popup.
 // @match        https://rule34video.com/*
 // @match        https://www.rule34video.com/*
 // @icon         https://rule34video.com/favicon.ico
-// @run-at       document-end
+// @run-at       document-start
 // @grant        unsafeWindow
 // @grant        GM_addStyle
 // @tag          Eigene Scripts
@@ -95,21 +95,38 @@
 		else if (path.startsWith('/video/')) document.body.classList.add('page-video');
 	}
 
+	let pageStyleEl = null;
+	const PAGE_CSS_MARKER = '/* r34-optimizer-css */';
+
+	// Eigenes <style> ans Ende von <head> verschieben: Die Seiten-CSS
+	// (style.min.css, custom.css) werden erst nach der document-start-Injektion
+	// geparst und würden sonst gleich spezifische Regeln gewinnen (Layout verschoben).
+	function movePageStyleToEnd() {
+		let el = pageStyleEl;
+		if (!el || !el.isConnected) {
+			el = Array.from(document.querySelectorAll('style')).find(s => (s.textContent || '').includes(PAGE_CSS_MARKER)) || null;
+		}
+		if (!el) return;
+		pageStyleEl = el;
+		const head = document.head || document.documentElement;
+		if (head && head.lastElementChild !== el) head.appendChild(el);
+	}
+
 	// Alle Styles in EINEM GM_addStyle-Aufruf – top-level (document-start),
 	// damit die Seite nicht kurz unstyled aufblitzt (FOUC).
 	function injectPageCSS() {
-		let css = `
+		let css = `${PAGE_CSS_MARKER}
 /* --- GLOBALE REGELN --- */
  .kt-player .fp-skip-indicator span {
      display: block;
      white-space: nowrap;
 }
  .aside.order, .filter, .sidebar_pages .sidebar {
-     width: 260px;
-     margin: 0 10px 0 -250px;
+     width: 260px !important;
+     margin: 0 10px 0 -250px !important;
 }
  .content_general {
-     margin-right: -120px;
+     margin-right: -120px !important;
 }
  .fancybox-inner, .fancybox-outer, .fancybox-wrap {
      max-width: 200% !important;
@@ -139,7 +156,7 @@
      position: relative;
 }
  .popup.second {
-     max-width: none;
+     max-width: none !important;
 }
 /* --- MODELS & MEMBERS BASE --- */
  body.page-models .container, body.page-members .container {
@@ -153,8 +170,8 @@ body.page-members .profile_wrap {
 }
  body.page-members .videos_list {
     /* left: 115px !important; */
-     width: 1720px;
-     height: 375px;
+     width: 1720px !important;
+     height: 375px !important;
 }
 /* --- VIDEO PAGE ONLY --- */
  body.page-video .profile_wrap.profile_wrap_custom {
@@ -168,21 +185,22 @@ body.page-members .profile_wrap {
      margin-bottom: 10px;
      scale: 0.98;
 }
-.popup.popup-view .video_container {
+.popup.popup-view .video_container,
+.rd .popup.popup-view .video_container {
     position: relative;
-    padding: 0 40px;
+    padding: 0 40px !important;
     border-radius: 10px;
     overflow: hidden;
     scale: 1;
 }
  .spot_under {
-     display: none;
+     display: none !important;
 }
  body.page-video .twocolumns {
-     margin-right: -60px;
+     margin-right: -60px !important;
 }
  body.page-video .content_general {
-     margin-right: 0px;
+     margin-right: 0px !important;
 }
 /* body.page-video #tab_video_info {
     padding-top: 200px;
@@ -233,10 +251,10 @@ body.page-my .profile_wrap {
      position: static;
      margin-left: 10px !important;
 }
-body.page-my .aside.order, .filter, .sidebar_pages .sidebar {
-    width: 280px;
-    margin: 0px;
-    left: -234px;
+body.page-my .aside.order, body.page-my .filter, body.page-my .sidebar_pages .sidebar {
+    width: 280px !important;
+    margin: 0px !important;
+    left: -234px !important;
     position: relative;
 }
 
@@ -255,7 +273,7 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 .rd .ma-grid {
     display: grid;
     grid-template-columns: repeat(5,minmax(0,1fr)) !important;
-    width: 1600px;
+    width: 1600px !important;
 }
 .rd .ma-content {
     min-width: 0;
@@ -268,21 +286,21 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
     left: -95px;
 }
 .rd .ma-profile {
-    width: 1600px;
+    width: 1600px !important;
 }
 .ma-profile__side,
 .ma-pub__about {
     display: none !important;
 }
 .thumbs {
-    width: 1750px;
+    width: 1750px !important;
 }
 .rd .fs-pager {
-    width: 1750px;
-	max-width: none;
+    width: 1750px !important;
+	max-width: none !important;
 }
 .rd .fs-bar {
-    width: 1730px;
+    width: 1730px !important;
 }
 .rd body.page-models .fs-bar.fs-pin.is-stuck {
     padding: 5px 0px !important;
@@ -336,53 +354,64 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 		}
 
 		// 4. Download-Button-Styles (kompakte v1.4-Variante – bleibt, weil die
-		// Buttons in .vp-actions neben Favourite sitzen, nicht in einer Leiste)
+		// Buttons in .vp-actions neben Favourite sitzen, nicht in einer Leiste).
+		// Selektoren mit .rd/.video_tools.vp-Präfix + !important, damit die
+		// neuen Seiten-Regeln (.rd .video_tools.vp .vp-btn) die Buttons nicht
+		// verschieben oder das Original-Download-Sheet sichtbar machen.
 		css += `
-.vp-btn[data-sheet="download"] {
-	display: none;
+.vp-btn[data-sheet="download"],
+.rd .video_tools.vp .vp-btn[data-sheet="download"] {
+	display: none !important;
 }
-.vp-actions .vp-btn.r34-dl-btn {
-	display: inline-flex;
-	flex-direction: column;
-	align-items: center;
-	justify-content: center;
-	width: auto;
-	padding-top: 1px;
-	padding-bottom: 1px;
-	padding-left: 5px;
-	padding-right: 5px;
+.vp-actions .vp-btn.r34-dl-btn,
+.rd .video_tools.vp .vp-actions .vp-btn.r34-dl-btn {
+	display: inline-flex !important;
+	//flex-direction: column !important;
+	align-items: center !important;
+	justify-content: center !important;
+	width: auto !important;
+	min-height: 0 !important;
+	margin: 0 !important;
+	//padding-top: 1px !important;
+	//padding-bottom: 1px !important;
+	//padding-left: 5px !important;
+	//padding-right: 5px !important;
 	background-color: #24282e !important;
-	border: 1px solid #373d46;
-	border-radius: 8px;
-	text-decoration: none;
-	white-space: nowrap;
-	cursor: pointer;
-	user-select: none;
-	box-sizing: border-box;
-	gap: 0px;
+	border: 1px solid #373d46 !important;
+	border-radius: 8px !important;
+	text-decoration: none !important;
+	white-space: nowrap !important;
+	cursor: pointer !important;
+	user-select: none !important;
+	box-sizing: border-box !important;
+	//gap: 0px !important;
 	transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
-	text-align: center;
+	text-align: center !important;
 }
-.vp-actions .vp-btn.r34-dl-btn:hover {
-	background-color: #313740;
-	border-color: #c65d5d;
+.vp-actions .vp-btn.r34-dl-btn:hover,
+.rd .video_tools.vp .vp-actions .vp-btn.r34-dl-btn:hover {
+	background-color: #313740 !important;
+	border-color: #c65d5d !important;
 }
-.vp-actions .vp-btn.r34-dl-btn:active {
+.vp-actions .vp-btn.r34-dl-btn:active,
+.rd .video_tools.vp .vp-actions .vp-btn.r34-dl-btn:active {
 	transform: translateY(1px);
 }
-.vp-actions .vp-btn.r34-dl-btn .r34-dl-quality {
-	font-size: 12px;
-	font-weight: 700;
-	line-height: 17px;
-	color: #ffffff;
-	display: block;
+.vp-actions .vp-btn.r34-dl-btn .r34-dl-quality,
+.rd .video_tools.vp .vp-actions .vp-btn.r34-dl-btn .r34-dl-quality {
+	font-size: 12px !important;
+	font-weight: 700 !important;
+	line-height: 17px !important;
+	color: #ffffff !important;
+	display: block !important;
 }
-.vp-actions .vp-btn.r34-dl-btn .r34-dl-size {
-	font-size: 10px;
-	font-weight: 500;
-	line-height: 14px;
-	color: #9aa0a6;
-	display: block;
+.vp-actions .vp-btn.r34-dl-btn .r34-dl-size,
+.rd .video_tools.vp .vp-actions .vp-btn.r34-dl-btn .r34-dl-size {
+	font-size: 10px !important;
+	font-weight: 500 !important;
+	line-height: 14px !important;
+	color: #9aa0a6 !important;
+	display: block !important;
 }
 `;
 
@@ -426,7 +455,7 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 `;
 		}
 
-		GM_addStyle(css);
+		pageStyleEl = GM_addStyle(css) || null;
 	}
 
 	// ==========================================
@@ -440,17 +469,26 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 		return origAddEventListener.call(this, type, listener, options);
 	};
 
-	document.addEventListener('touchstart', e => {
-		if (e.touches.length === 1) {
+	// Doppel-Tap-Sperre: nur auf Touch-Geräten und nur im Player-Bereich aktiv.
+	// Außerhalb des Players (Buttons, Formulare, Seiteninhalt) sowie auf
+	// Bedienelementen im Player bleiben Doppel-Taps erlaubt.
+	const hasTouch = ('ontouchstart' in win) || (Number(navigator.maxTouchPoints) > 0);
+	if (hasTouch) {
+		let lastTouch = 0;
+		document.addEventListener('touchstart', e => {
+			if (e.touches.length !== 1) return;
+			const target = e.target;
+			if (!target || !target.closest) return;
+			if (!target.closest('.kt-player, .fp-player, #kt_player')) return;
+			if (target.closest('a, button, input, textarea, select, .fp-controls')) return;
 			const now = Date.now();
-			const last = document.lastTouch || 0;
-			if (now - last < 400) {
+			if (now - lastTouch < 400) {
 				e.preventDefault();
 				e.stopImmediatePropagation();
 			}
-			document.lastTouch = now;
-		}
-	}, { capture: true, passive: false });
+			lastTouch = now;
+		}, { capture: true, passive: false });
+	}
 
 
 	// ==========================================
@@ -576,14 +614,17 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 	}
 
 	function initAutoLogin() {
+		const LOGGED_IN_SELECTOR = 'a[href*="/logout/"], #logout, #rd-hd-acct';
+
 		// Schnell-Check: bereits eingeloggt (Logout-Link/Accountmenü) -> nichts tun.
-		// Spart sonst auf jeder Seitenladung 5 Sekunden sinnloses Polling.
-		if (document.querySelector('a[href*="/logout/"], #logout, #rd-hd-acct')) return;
+		if (document.querySelector(LOGGED_IN_SELECTOR)) return;
 
 		const isLoginPage = location.pathname.startsWith('/login');
 		let triggerClicked = false;
-		let attempts = 0;
-		const maxAttempts = 50;
+		let done = false;
+		let observer = null;
+		let startupTimer = 0;
+		let stopTimer = 0;
 
 		// Füllt ein gefundenes Login-Formular aus und schickt es ab.
 		// Funktioniert sowohl auf der echten Login-Seite als auch im Fancybox-Popup.
@@ -609,29 +650,46 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 			return true;
 		}
 
-		const waitForLogin = setInterval(() => {
-			attempts++;
+		function stop() {
+			if (done) return;
+			done = true;
+			if (observer) observer.disconnect();
+			observer = null;
+			if (startupTimer) clearTimeout(startupTimer);
+			if (stopTimer) clearTimeout(stopTimer);
+		}
 
-			// Vorhandenes Formular sofort bedienen (Priorität: kein Klick nötig)
-			if (fillAndSubmit()) {
-				clearInterval(waitForLogin);
-				return;
-			}
+		// Ein Durchlauf, ausgelöst durch DOM-Änderungen statt 100-ms-Dauerpolling.
+		function check() {
+			if (done) return;
+			if (document.querySelector(LOGGED_IN_SELECTOR)) { stop(); return; }
+			if (fillAndSubmit()) { stop(); return; }
 
 			// Nur ausserhalb der Login-Seite den Header-Link klicken, um das
 			// Fancybox-Popup zu öffnen. Auf /login/ selbst würde der Klick
 			// (href=/login/) die Seite neu laden und das Skript erneut starten
 			// -> Endlosschleife mit Reload in etwa jeder Sekunde.
-			if (!isLoginPage && !triggerClicked && attempts >= 2) {
+			if (!isLoginPage && !triggerClicked) {
 				const trigger = document.getElementById('login');
 				if (trigger) {
 					triggerClicked = true;
 					trigger.click();
 				}
 			}
+		}
 
-			if (attempts >= maxAttempts) clearInterval(waitForLogin);
-		}, 100);
+		// Kurz warten, damit die Seiten-Skripte Fancybox/Login-Handler gebunden haben.
+		startupTimer = setTimeout(() => {
+			startupTimer = 0;
+			check();
+			if (done) return;
+
+			observer = new MutationObserver(check);
+			observer.observe(document.body || document.documentElement, { childList: true, subtree: true });
+
+			// Sicherheitsnetz: Beobachter nach 8 Sekunden beenden
+			stopTimer = setTimeout(stop, 8000);
+		}, 200);
 	}
 
 	// ==========================================
@@ -1259,9 +1317,21 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 					'X-Requested-With': 'XMLHttpRequest'
 				}
 			})
-				.then(res => res.json())
-				.then(data => (data && typeof data.csrf_token === 'string') ? data.csrf_token : '')
-				.catch(() => '');
+				.then(res => {
+				if (!res.ok) throw new Error(`HTTP ${res.status}`);
+				return res.json();
+			})
+				.then(data => {
+				const token = (data && typeof data.csrf_token === 'string') ? data.csrf_token : '';
+				if (!token) throw new Error('Leerer CSRF-Token');
+				return token;
+			})
+				.catch(() => {
+				// Fehler/leerer Token nicht dauerhaft cachen: der nächste Aufruf
+				// versucht es erneut, statt bis zum Seitenreload ohne Token zu bleiben.
+				playlistCsrfPromise = null;
+				return '';
+			});
 		}
 		return playlistCsrfPromise;
 	}
@@ -1457,6 +1527,7 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 	// ==========================================
 	function init() {
 		initPageClasses(); // Body-Klassen für die seitenspezifischen CSS-Regeln
+		movePageStyleToEnd(); // Eigenes CSS hinter die Seiten-CSS (style.min.css, custom.css) legen
 		initFullscreenFix();
 		cleanDOM();
 		killSkipControls();
@@ -1466,9 +1537,7 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 		initVolumeZeroRestore(); // Volume-Number: 0% -> 100% Klick-Handler
 		initPopupAutoplayGuard(); // Fancybox: Autoplay-Schalter erzwingen AUS
 		initFavoritesFix(); // Fancybox-Popup: Favoriten-Toggle (Anker-Navigation verhindern)
-		// initNewTabVideo();
-		// initAutoScroll();
-		// initAutoPager();
+		initAutoPager(); // startet nur bei CONFIG.autopager.enabled === true
 
 		// Zentraler Observer: Nur relevante Änderungen lösen einen Durchlauf aus.
 		// Mehrere Mutationen werden gebündelt (150 ms) statt pro Frame verarbeitet.
@@ -1567,6 +1636,7 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 	// Nach vollständigem Laden: Flashvars-Fallback (readyState 'complete') und
 	// spät eingefügte Player/Buttons nachziehen.
 	window.addEventListener('load', () => {
+		movePageStyleToEnd();
 		renderDownloadBar();
 		initVolumeObserver();
 	});
@@ -1577,7 +1647,6 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 		init();
 	}
 
-	console.log('Rule34video Ultimate Script aktiviert - Inklusive Custom CSS, HD-/Futa-Filter, Download-Buttons & Autopager!');
 })();
 
 // Fancybox Rechtsklick schließen

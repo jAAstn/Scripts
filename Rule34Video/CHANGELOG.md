@@ -6,6 +6,23 @@ Die Entwicklungslinie v4.25–v4.28 ist unter **v4.3** zusammengefasst.
 
 ---
 
+## v4.5.3 (2026-12-15)
+
+Optionale Review-Punkte 10–13 umgesetzt; die eigenen CSS-Regeln gewinnen jetzt gegen die Seiten-CSS.
+
+### Behoben
+
+- **Eigenes CSS gegen die Seiten-CSS abgesichert:** Das per `GM_addStyle` injizierte `<style>` wird nach dem Parsen ans Ende von `<head>` verschoben (also hinter `style.min.css`/`custom.css`); dadurch gewinnen gleich spezifische Regeln, und wichtige Layout-Regeln nutzen zusätzlich `!important` bzw. spezifischere Selektoren. Höher spezifische Seiten-Regeln (z. B. Footer-Spots, Channel-Header) bleiben erhalten. Die Seiten-CSS hatte zuletzt u. a. `.container`, `.aside.order`/`.filter`, `.spot_under`, `.popup.second`, `.rd .fs-pager`/`.fs-bar`, `.thumbs`, `.rd .popup.popup-view .video_container` und die Download-Buttons überschrieben (verschobenes Layout); außerdem ist die `body.page-my`-Sidebar-Regel jetzt vollständig auf `body.page-my` begrenzt. Der Original-Download-Button des Sheets (`[data-sheet="download"]`) bleibt jetzt trotz `.rd .video_tools.vp .vp-btn`-Regeln ausgeblendet; die gerenderten `.r34-dl-btn`-Buttons behalten Größe, Abstand und Hover-Farben.
+- **Doppel-Tap-Sperre eingegrenzt:** Der `touchstart`-Listener wird nur noch auf Touch-Geräten registriert und greift nur im Player (`.kt-player`, `.fp-player`, `#kt_player`); Links, Buttons, Formularfelder und `.fp-controls` bleiben unberührt.
+- **Login-Polling entschärft:** Statt `setInterval` alle 100 ms (50 Versuche) reagiert ein `MutationObserver` auf nachgeladene Login-Formulare; Start nach 200 ms, Abbruch sofort nach Login/Submit bzw. nach 8 s, zusätzlicher Logout-Link-Check. Der Start-Log (`console.log`) pro Seitenaufruf entfällt.
+- **CSRF-Cache zurücksetzen:** `getPlaylistCsrfToken()` cached einen Fehler oder leeren Token nicht mehr dauerhaft. Bei HTTP-Fehler/ungültiger Antwort wird der Cache geleert, sodass der nächste Favoriten-Request den Token erneut anfordert.
+
+### Geändert
+
+- **Autopager-Totcode geklärt:** `initAutoPager()` wird in `init()` wieder aufgerufen (startet weiterhin nur bei `CONFIG.autopager.enabled === true`); verwaiste Kommentare zu nicht mehr existierenden Init-Funktionen entfernt.
+
+---
+
 ## v4.5.2 (2026-12-15)
 
 Performance-Überarbeitung: weniger DOM-Scans und weniger unnötige Arbeit pro Seitenänderung.
