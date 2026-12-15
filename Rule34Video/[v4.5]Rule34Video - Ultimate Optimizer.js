@@ -137,7 +137,7 @@
 }
 /* --- MODELS & MEMBERS BASE --- */
  body.page-models .container, body.page-members .container {
-     margin-left: 100px;
+    margin-left: 100px;
 }
 /* --- MEMBERS ONLY --- */
 body.page-members .profile_wrap {
@@ -277,6 +277,14 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 }
 .rd .fs-bar {
     width: 1730px;
+}
+.rd body.page-models .fs-bar.fs-pin.is-stuck {
+    padding: 5px 0px !important;
+}
+.rd body.page-models .fs-pin.is-stuck {
+    position: relative !important;
+	box-shadow: none !important;
+    border-bottom: 0px !important;
 }
 		`;
 
@@ -957,7 +965,8 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 				const label = match ? (match[1].toLowerCase() === '4k' ? '4K' : match[1]) : rawLabel;
 
 				// Nur 1080p und 720p anzeigen (Whitelist)
-				if (!/^(1080p|720p)$/i.test(label)) {
+				// if (!/^(1080p|720p)$/i.test(label)) {
+				if (!/^(1080p)$/i.test(label)) {
 					return null;
 				}
 
@@ -983,7 +992,7 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 				const urls = [
 					// url3 = 1080p, url2 = 720p (url4 = 4K, url = 480p, video_url = 360p)
 					{ url: fv.video_alt_url3, label: '1080p' },
-					{ url: fv.video_alt_url2, label: '720p' }
+					// { url: fv.video_alt_url2, label: '720p' }
 				];
 				const items = urls.filter(u => Boolean(u.url)).map(u => ({
 					label: u.label,
@@ -1455,102 +1464,6 @@ body.page-video .fancybox-inner { max-width: 200% !important; width: 1760px !imp
 		}
 	});
 })();
-
-// Reliable Favorites Toggle
-// (function() {
-// 	'use strict';
-//
-// 	// Event Listener auf document-Ebene in der Capture-Phase (true) binden,
-// 	// um das Event VOR den nativen Scripts abzufangen.
-// 	document.addEventListener('click', async function(event) {
-//
-// 		// Prüfen, ob der Klick auf oder in einem Favoriten-Button passierte
-// 		const btn = event.target.closest('.button_fav');
-// 		if (!btn) return;
-//
-// 		// Extrahiere den href-Wert
-// 		const href = btn.getAttribute('href');
-//
-// 		// NEU: Ignoriere den Button komplett, wenn es kein echter Toggle-Button ist.
-// 		// Das erlaubt dem "My Favorites" Button in der Navi, normal zu funktionieren.
-// 		if (href !== '#add_to_fav' && href !== '#delete') {
-// 			return; // Wir machen nichts, der Browser übernimmt (z.B. Seitenwechsel)
-// 		}
-//
-// 		// Ab hier wissen wir: Es IST der Toggle-Button.
-// 		// Jetzt blockieren wir das fehlerhafte Original-Skript der Seite komplett.
-// 		event.preventDefault();
-// 		event.stopImmediatePropagation();
-//
-// 		// Extrahiere die restlichen Daten
-// 		const videoId = btn.getAttribute('data-video-id');
-// 		const favType = btn.getAttribute('data-fav-type') || '0';
-//
-// 		// Bestimme die exakte Action
-// 		let action = '';
-// 		if (href === '#add_to_fav') {
-// 			action = 'add_to_favourites';
-// 		} else if (href === '#delete') {
-// 			action = 'delete_from_favourites';
-// 		}
-//
-// 		// Konstruiere die URL exakt nach dem Muster deiner Beispiele
-// 		const baseUrl = window.location.origin + window.location.pathname;
-// 		const apiUrl = `${baseUrl}?mode=async&format=json&action=${action}&video_id=${videoId}&album_id=&fav_type=${favType}&playlist_id=0`;
-//
-// 		// Optimiere die UI sofort (Optimistic UI Update für ein schnelles Klick-Gefühl)
-// 		toggleUI(btn, action);
-//
-// 		try {
-// 			// Sende den Request manuell
-// 			const response = await fetch(apiUrl, {
-// 				method: 'GET',
-// 				headers: {
-// 					// Wichtig: Teilt dem Server mit, dass es ein AJAX Request ist
-// 					'X-Requested-With': 'XMLHttpRequest',
-// 					'Accept': 'application/json, text/javascript, */*; q=0.01'
-// 				}
-// 			});
-//
-// 			if (!response.ok) {
-// 				throw new Error(`HTTP Error: ${response.status}`);
-// 			}
-//
-// 			const data = await response.json();
-//
-// 			// Optional: Wenn die API meldet, dass es fehlgeschlagen ist (z.B. Session abgelaufen)
-// 			if (data.status === 'error') {
-// 				console.error("Server lehnte die Aktion ab:", data.message);
-// 				// toggleUI(btn, action === 'add_to_favourites' ? 'delete_from_favourites' : 'add_to_favourites');
-// 			}
-//
-// 		} catch (error) {
-// 			console.error("Fehler beim Senden der Favoriten-Action:", error);
-// 			// Mache das UI-Update bei einem Netzwerkfehler rückgängig
-// 			toggleUI(btn, action === 'add_to_favourites' ? 'delete_from_favourites' : 'add_to_favourites');
-// 		}
-//
-// 	}, true); // true = Capture Phase! Sehr wichtig hier.
-//
-// 	// Hilfsfunktion zum Umschalten der HTML-Klassen
-// 	function toggleUI(clickedBtn, executedAction) {
-// 		// Finde den übergeordneten Container
-// 		const container = clickedBtn.closest('.btn-favourites');
-// 		if (!container) return;
-//
-// 		// Beachte hier die korrekte Verwendung der eckigen Klammern [ ] im CSS Selector
-// 		const addLi = container.querySelector('li[id^="add_fav_"]');
-// 		const deleteLi = container.querySelector('li[id^="delete_fav_"]');
-//
-// 		if (executedAction === 'add_to_favourites') {
-// 			if (addLi) addLi.classList.add('hidden');
-// 			if (deleteLi) deleteLi.classList.remove('hidden');
-// 		} else if (executedAction === 'delete_from_favourites') {
-// 			if (deleteLi) deleteLi.classList.add('hidden');
-// 			if (addLi) addLi.classList.remove('hidden');
-// 		}
-// 	}
-// })();
 
 // ==========================================
 // ⬇️ MODUL: IDM-FANCYBOX-DOWNLOADS
