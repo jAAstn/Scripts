@@ -10,6 +10,7 @@
 import { DOMParser, parseHTML } from 'linkedom';
 import { setupInfiniteScroll } from '../src/infinite-scroll.js';
 import { getPageQueue } from '../src/page-queue.js';
+import { FAV_GALLERY_EVENT } from '../src/core.js';
 
 globalThis.DOMParser = DOMParser;
 
@@ -440,6 +441,43 @@ await test('Cloudflare-Check → Pause + Inline-Hinweis', async () => {
         check('Solve-Knopf vorhanden', /Solve check/.test(notice.querySelector('button')?.textContent || ''), true);
         check('Warteschlange ist pausiert', getPageQueue().isPaused(), true);
         check('Status liegt im Content', env.document.getElementById('r34-inf-scroll-status')?.parentElement?.id, 'content');
+    } finally {
+        await env.cleanup();
+    }
+});
+
+await test('Favoriten-URL: Seiten nachladen, Enhancer-Galerie stoppt, Routenwechsel lädt wieder', async () => {
+    const env = createEnv(['1001']);
+    try {
+        env.location.href = 'https://rule34.xxx/index.php?page=favorites&s=view&id=440104';
+        setupInfiniteScroll();
+        await wait(220);
+        env.scrollTo(1100);
+        await waitFor('Fetch auf Favoriten-URL', () => env.fetchCalls.length === 1);
+        check('Favoriten-URL lädt Seite 2 mit pid=50', env.fetchCalls[0].url.includes('pid=50'), true);
+        env.fetchCalls[0].resolve(pageResponse(['1002']));
+        await waitFor('p1002 auf Favoriten angehängt', () => !!env.document.getElementById('p1002'));
+        check('Favoriten: Trenner Page 1 + Page 2', env.document.querySelectorAll('.r34th-page-divider').length, 2);
+
+        env.emit(FAV_GALLERY_EVENT);
+        await wait(20);
+        check('Handoff entfernt Trenner', env.document.querySelectorAll('.r34th-page-divider').length, 0);
+        const before = env.fetchCalls.length;
+        env.setList(['5001']);
+        await wait(220);
+        env.scrollTo(1100);
+        await wait(350);
+        check('Nach Handoff kein weiterer Fetch', env.fetchCalls.length, before);
+
+        env.location.href = 'https://rule34.xxx/index.php?page=favorites&s=view&id=5598646';
+        env.setList(['6001']);
+        env.emit('pushstate');
+        await wait(50);
+        env.scrollTo(1100);
+        await waitFor('Fetch nach Favoriten-Routenwechsel', () => env.fetchCalls.length > before, 2000);
+        const lastUrl = env.fetchCalls[env.fetchCalls.length - 1].url;
+        check('Routenwechsel lädt wieder mit pid=50', lastUrl.includes('pid=50'), true);
+        check('Routenwechsel nutzt die neue Favoriten-URL', lastUrl.includes('id=5598646'), true);
     } finally {
         await env.cleanup();
     }

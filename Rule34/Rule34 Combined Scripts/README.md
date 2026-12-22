@@ -90,8 +90,8 @@ API-Key-/Google-Drive-Bereich und Viewed-/Downloaded-Stats erweitert:
   Liste (Sortieren/Suchen/Import), feuert `fav-ui.js` `r34th:fav-gallery-rendered`;
   der Infinite Scroll bricht dann ab und pausiert bis zum nächsten Routenwechsel oder
   Reload (keine doppelten Seitenblöcke). `renderResultsToGalleryChunked()` rendert nur
-  auf `PageType.FAVORITE_VIEW`, damit ein Import auf einer Suchliste die rule34-Ergebnisse
-  nicht ersetzt. Auto-Scan, Tab-Wechsel-Check und Scan-Rendering laufen nur auf der
+  auf Favoriten-Seiten (`getRoute().isFavoritesView`), damit ein Import auf einer Suchliste
+  die rule34-Ergebnisse nicht ersetzt. Auto-Scan, Tab-Wechsel-Check und Scan-Rendering laufen nur auf der
   eigenen Favoriten-Seite; beim Verlassen (SPA-Route) werden Timer und laufender Scan
   gestoppt (Module:
   `fav-core.js`, `fav-storage.js`, `fav-api.js`, `fav-drive.js`, `fav-highlight.js`,
@@ -125,7 +125,7 @@ API-Key-/Google-Drive-Bereich und Viewed-/Downloaded-Stats erweitert:
   Saved searches, Entwurf/Cancel/Save/Esc, Scroll-Lock, Drag-Position, Alt+P und
   Rechtsklick auf den Button. `npm run test:full` prüft Tuning, API-Parsing/Validierung
   und Stats in **127 Prüfungen**. `npm run test:favs` prüft die Favorites-Integration in
-  **98 Prüfungen** (Core-Helfer, IndexedDB-Cache/Queues, Score-Nachtrag mit
+  **99 Prüfungen** (Core-Helfer, IndexedDB-Cache/Queues, Score-Nachtrag mit
   Panel-Credentials, Drive-Helfer/Client-ID, Highlight + addFav-Hook, Toolbar + Scan).
   `npm run test:brave` startet eine Browser-E2E-Prüfung (Brave Nightly oder
   Playwright-Chromium-Fallback) mit gemockten rule34-Seiten (**69 Prüfungen**:
@@ -147,11 +147,11 @@ npm run build              # überschreibt Rule34 Combined Scripts.js und erhöh
 npm run build -- --no-bump # baut, ohne die Version zu erhöhen (lokales Testen)
 npm run test:parser        # Unit-Tests für den Regel-Parser (26 Fälle, ohne DOM/GM)
 npm run test:overlay       # Unit-Tests für den Post-Seiten-Parser (12 Fälle, linkedom)
-npm run test:infinite      # Infinite-Scroll/Page-Queue/Saved Searches/Support (244 Prüfungen, linkedom)
+npm run test:infinite      # Infinite-Scroll/Page-Queue/Saved Searches/Support (250 Prüfungen, linkedom)
 npm run test:webm          # webm-Thumb-Integration in die Blacklist (40 Prüfungen, linkedom)
 npm run test:panel         # Control-Panel im Steamy34-Stil (178 Prüfungen, linkedom)
 npm run test:full          # Tuning, API-Key-Parsing/-Test, Stats-Markierung (127 Prüfungen, linkedom)
-npm run test:favs          # Favorites-Enhancer-Integration (98 Prüfungen, linkedom)
+npm run test:favs          # Favorites-Enhancer-Integration (99 Prüfungen, linkedom)
 npm run test:features      # DOM-Tweaks/Features (16 Prüfungen, linkedom)
 npm run test:smoke         # Mock-Browser-Test: Bundle vs. Git-Stand
 npm run test:imports       # prüft, ob alle Module-Imports vollständig sind
@@ -885,11 +885,11 @@ Kurzreferenz für den täglichen Workflow – alle Befehle im Projektordner `Rul
 | `node build.js --help` | zeigt Hilfe zu allen Optionen |
 | `npm run test:parser` | 26 Unit-Tests für den Regel-Parser (ohne DOM/GM) |
 | `npm run test:overlay` | 12 Unit-Tests für den Post-Seiten-Parser (linkedom) |
-| `npm run test:infinite` | 244 Unit-Tests für Infinite-Scroll, Page-Queue, Saved Searches und Performance-Watch (5 Dateien, linkedom) |
+| `npm run test:infinite` | 250 Unit-Tests für Infinite-Scroll, Page-Queue, Saved Searches und Performance-Watch (5 Dateien, linkedom) |
 | `npm run test:webm` | 40 Unit-Tests für die webm-Thumb-Integration in die Blacklist (linkedom) |
 | `npm run test:panel` | 178 Unit-Tests für das Control-Panel im Steamy34-Stil (Aufbau, 24 Schalter, Suche, Tuning, API-Key, Drive-Client-ID, Favorites, SmartSkip+-Sync, Entwurf/Save/Esc, Alt+P/Rechtsklick) |
 | `npm run test:full` | 127 Unit-Tests für Tuning, API-Key-Parsing/-Validierung und Viewed/Downloaded-Stats (linkedom) |
-| `npm run test:favs` | 98 Unit-Tests für die Favorites-Enhancer-Integration (Core, Storage/IndexedDB, API-Score-Nachtrag, Drive, Highlight, Toolbar/Scan, linkedom) |
+| `npm run test:favs` | 99 Unit-Tests für die Favorites-Enhancer-Integration (Core, Storage/IndexedDB, API-Score-Nachtrag, Drive, Highlight, Toolbar/Scan, linkedom) |
 | `npm run test:features` | 16 Unit-Tests für DOM-Tweaks/Features (linkedom) |
 | `npm run test:smoke` | Mock-Browser-Test: gebautes Bundle vs. Git-Stand |
 | `npm run test:imports` | prüft, ob alle Module-Imports vollständig sind |
@@ -899,7 +899,7 @@ Kurzreferenz für den täglichen Workflow – alle Befehle im Projektordner `Rul
 **Beispiele:**
 
 ```bash
-npm run build                            # Release: bauen + Version 5.47 → 5.48
+npm run build                            # Release: bauen + Version 5.48 → 5.49
 npm run build -- --no-bump               # nur bauen, Version bleibt unverändert
 node build.js --watch                    # während der Entwicklung offen lassen
 npm run test:parser && npm run test:overlay && npm run test:infinite && npm run test:webm && npm run test:panel && npm run test:full && npm run test:favs && npm run test:features && npm run test:smoke && npm run test:imports && npm run test:brave   # alles testen
@@ -942,6 +942,7 @@ sonst interpretiert npm sie als eigene Optionen. Direkt mit `node build.js --no-
 - `WEBM_IMG_SELECTOR = 'img.webm-thumb'` + `<style id="r34th-webm-hide">` – webm/mp4/gif-Thumbs, an die Blacklist gekoppelt (v5.39).
 - `r34thSmartSkip` – Guard auf `#blacklisted-sidebar` (1x integrieren).
 - `r34th:saved-searches` – Window-Event nach Änderungen an `r34_saved_searches` (Panel aktualisiert die Liste).
+- `r34th:fav-gallery-rendered` (`FAV_GALLERY_EVENT` in `core.js`) – Window-Event der Favorites-Enhancer-Galerie; der Infinite Scroll pausiert darauf für die aktuelle Favoriten-Seite bis zum nächsten Routenwechsel/Reload.
 - Panel-DOM (neues Panel): Button `.r34-panel-btn`, Overlay `.r34-panel-overlay#r34-panel-overlay`, Dialog `.r34-panel` (`role="dialog"`, `aria-modal="true"`); SmartSkip-IDs `#toggleSkip`, `#editTags`, `#importCookie`, `#skipLockedHint`; Tuning-Felder `#r34-panel-num-loadDistance`, `#r34-panel-num-preloadDistance`, `#r34-panel-num-parkDistance`, Schalter `#r34-panel-tune-parkEnabled`, `#r34-panel-tune-pageDividers`; API-Key-Felder `.r34-panel-apikey-input`, `.r34-panel-apikey-save`, `.r34-panel-apikey-test`, `.r34-panel-apikey-remove`, `.r34-panel-apikey-status`; Drive-Felder `.r34-panel-drive-input`, `.r34-panel-drive-save`, `.r34-panel-drive-remove`, `.r34-panel-drive-status`, Karte `#r34-panel-drive-card`; Favorites-Felder `#r34-panel-set-favoritesEnhancer`, `#r34-panel-set-favHighlight`, `#r34-panel-set-favGallery`, Aktionen `#r34-panel-fav-scan`, `#r34-panel-fav-retry`, `#r34-panel-fav-cancel`, `#r34-panel-fav-export`, `#r34-panel-fav-import`, Auswahl `#r34-panel-fav-autoscan`, Status `.r34-panel-fav-status`.
 - Favorites-Enhancer-UI: Toolbar `#r34-fav-toolbar` (Klassen/IDs `#progress`, `#r34-cache-panel`, `#lazy-sentinel`), Dialog-Overlay `.r34-fav-modal-overlay`, Cache in IndexedDB `R34FavDB`/`favoritesStore`, roter Rahmen `box-shadow: 0 0 0 2.5px #ff0000` + `opacity: 0.3` auf dem Thumb-Bild.
 - FastView++: Overlay `.r34-fv-view`, Medien `img`/`video`, Knöpfe `.r34-fv-close`, `.r34-fv-download`, Fehler `.r34-fv-error` (alle mit `r34-fv-`-Präfix).

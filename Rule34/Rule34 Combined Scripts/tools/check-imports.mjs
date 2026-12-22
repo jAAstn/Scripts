@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 
 const EXPORTS = {
-    'core.js': ['CONSTANTS', 'DEFAULT_CONFIG', 'getRoute', 'getPerPage', 'safeStorageGet', 'safeStorageSet', 'readJson', 'CONFIG', 'AD_SELECTORS', 'AD_MARKERS', 'observers', 'debounce', 'sleep', 'isTyping', 'gmRequest', 'buildApiUrl', 'API_KEY_NAME', 'USER_ID_NAME', 'REMINDER_KEY'],
+    'core.js': ['CONSTANTS', 'DEFAULT_CONFIG', 'getRoute', 'getPerPage', 'safeStorageGet', 'safeStorageSet', 'readJson', 'CONFIG', 'AD_SELECTORS', 'AD_MARKERS', 'observers', 'debounce', 'sleep', 'isTyping', 'gmRequest', 'buildApiUrl', 'API_KEY_NAME', 'USER_ID_NAME', 'REMINDER_KEY', 'FAV_GALLERY_EVENT'],
     'version.js': ['VERSION'],
     'parser.js': ['normalizeTag', 'wildcardToRegex', 'tokenizeRule', 'parseRuleLine', 'astToText', 'walkTokens', 'compileAst', 'v2ToAst', 'parseRulesInput', 'compileRules', 'anyRuleMatches'],
     'tag-hider.js': ['TAG'],

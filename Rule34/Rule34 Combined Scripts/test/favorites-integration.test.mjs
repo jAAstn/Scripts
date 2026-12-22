@@ -111,6 +111,7 @@ await test('PageType + pure Helfer', async () => {
     check('PageType Post-Liste', favCore.getPageType(LIST_URL), 'POST_LIST');
     check('PageType Post-View', favCore.getPageType('https://rule34.xxx/index.php?page=post&s=view&id=1'), 'POST_VIEW');
     check('PageType unbekannt', favCore.getPageType('https://rule34.xxx/index.php?page=account&s=options'), 'UNKNOWN');
+    check('PageType Favoriten mit umgestellter Query', favCore.getPageType('https://rule34.xxx/index.php?s=view&page=favorites&id=440104'), 'FAVORITE_VIEW');
     check('getPostIdFromLink', favCore.getPostIdFromLink('index.php?page=post&s=view&id=42'), '42');
     check('favoritePageCountFromPid(0)', favCore.favoritePageCountFromPid(0, 50), 1);
     check('favoritePageCountFromPid(50)', favCore.favoritePageCountFromPid(50, 50), 2);

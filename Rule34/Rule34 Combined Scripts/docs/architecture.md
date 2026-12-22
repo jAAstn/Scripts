@@ -273,11 +273,14 @@ Auslöser plus zentriertes Einstellungsfenster:
   in `infinite-scroll.js` liefert für Favoriten weiterhin `true`, sodass weitere
   `pid`-Seiten nachgeladen werden. Übernimmt die Enhancer-Galerie die Liste
   (Sortieren/Suchen/Import), feuert `renderResultsToGalleryChunked()` in `fav-ui.js`
-  das Event `r34th:fav-gallery-rendered`; `infinite-scroll.js` setzt daraufhin
+  das Event `FAV_GALLERY_EVENT` (`r34th:fav-gallery-rendered`, definiert in `core.js`);
+  `infinite-scroll.js` setzt daraufhin
   `galleryOwnsPage`, bricht die Route-Arbeit ab und pausiert bis zum nächsten
   Routenwechsel/Reload (`resetForRoute` setzt den Flag zurück).
-  `renderResultsToGalleryChunked()` rendert nur bei `PageType.FAVORITE_VIEW`, damit
-  ein Import/Scan auf einer Suchliste die rule34-Ergebnisse nicht ersetzt.
+  `renderResultsToGalleryChunked()` rendert nur bei `getRoute().isFavoritesView` (gleiche
+  Routen-Erkennung wie Infinite Scroll/Panel; `getPageType()` in `fav-core.js` parst
+  die Query-Parameter ebenfalls in beliebiger Reihenfolge), damit ein Import/Scan auf
+  einer Suchliste die rule34-Ergebnisse nicht ersetzt.
   Visibility-/Delete-Listener, Auto-Scan und Scan-Rendering hängen an
   `favPageActive`; `refreshFavoritesRoute()` stoppt Timer und Scan, sobald die Route
   keine Favoriten-Seite mehr ist, und `requireFavPage()` im Panel prüft die aktuelle
@@ -323,8 +326,10 @@ Auslöser plus zentriertes Einstellungsfenster:
   (kein Handler), nicht aus einem eigenen Testfall. `tools/check-imports.mjs` mappt die
   neuen Module/Exports (inkl. `as`-Aliasen). Dazu kommen
   `test/full-combined.test.mjs` (`npm run test:full`, 127 Prüfungen),
-  `test/favorites-integration.test.mjs` (`npm run test:favs`, 98 Prüfungen) und die
-  Browser-E2E-Prüfung `tools/brave-e2e.mjs` (`npm run test:brave`, 69 Prüfungen).
+  `test/favorites-integration.test.mjs` (`npm run test:favs`, 99 Prüfungen),
+  `test/infinite-scroll-setup.test.mjs` (70 Prüfungen inkl. Favoriten-Handoff/Routenwechsel)
+  und die Browser-E2E-Prüfung `tools/brave-e2e.mjs` (`npm run test:brave`,
+  69 Prüfungen).
 
 ## Versteckte Kopplung über das DOM (kein Import)
 

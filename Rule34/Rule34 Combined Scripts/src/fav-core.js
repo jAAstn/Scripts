@@ -21,10 +21,21 @@ export function getPageType(href) {
     ? href
     : (typeof location !== 'undefined' && location ? location.href : '')
       || (typeof window !== 'undefined' && window && window.location ? window.location.href : '');
-  if (url.includes('page=favorites&s=view&id=')) return PageType.FAVORITE_VIEW;
-  if (url.includes('page=post&s=list'))          return PageType.POST_LIST;
-  if (url.includes('page=post&s=view'))          return PageType.POST_VIEW;
-  return PageType.UNKNOWN;
+  // Query-Parameter in beliebiger Reihenfolge akzeptieren (wie getRoute() in core.js).
+  try {
+    const params = new URL(url, 'https://rule34.xxx').searchParams;
+    const page = params.get('page');
+    const section = params.get('s');
+    if (page === 'favorites' && section === 'view') return PageType.FAVORITE_VIEW;
+    if (page === 'post' && section === 'list')       return PageType.POST_LIST;
+    if (page === 'post' && section === 'view')       return PageType.POST_VIEW;
+    return PageType.UNKNOWN;
+  } catch {
+    if (url.includes('page=favorites') && url.includes('s=view')) return PageType.FAVORITE_VIEW;
+    if (url.includes('page=post') && url.includes('s=list'))      return PageType.POST_LIST;
+    if (url.includes('page=post') && url.includes('s=view'))      return PageType.POST_VIEW;
+    return PageType.UNKNOWN;
+  }
 }
 export const pageType = getPageType();
 

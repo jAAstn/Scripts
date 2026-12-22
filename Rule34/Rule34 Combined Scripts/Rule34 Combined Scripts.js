@@ -47,6 +47,7 @@
   var API_KEY_NAME = "r34_api_key";
   var USER_ID_NAME = "r34_user_id";
   var REMINDER_KEY = "r34_api_reminder";
+  var FAV_GALLERY_EVENT = "r34th:fav-gallery-rendered";
   var CONSTANTS = {
     PER_PAGE_FAVORITES: 50,
     PER_PAGE_DEFAULT: 42,
@@ -2163,10 +2164,20 @@
   };
   function getPageType(href) {
     const url = typeof href === "string" ? href : (typeof location !== "undefined" && location ? location.href : "") || (typeof window !== "undefined" && window && window.location ? window.location.href : "");
-    if (url.includes("page=favorites&s=view&id=")) return PageType.FAVORITE_VIEW;
-    if (url.includes("page=post&s=list")) return PageType.POST_LIST;
-    if (url.includes("page=post&s=view")) return PageType.POST_VIEW;
-    return PageType.UNKNOWN;
+    try {
+      const params = new URL(url, "https://rule34.xxx").searchParams;
+      const page = params.get("page");
+      const section = params.get("s");
+      if (page === "favorites" && section === "view") return PageType.FAVORITE_VIEW;
+      if (page === "post" && section === "list") return PageType.POST_LIST;
+      if (page === "post" && section === "view") return PageType.POST_VIEW;
+      return PageType.UNKNOWN;
+    } catch {
+      if (url.includes("page=favorites") && url.includes("s=view")) return PageType.FAVORITE_VIEW;
+      if (url.includes("page=post") && url.includes("s=list")) return PageType.POST_LIST;
+      if (url.includes("page=post") && url.includes("s=view")) return PageType.POST_VIEW;
+      return PageType.UNKNOWN;
+    }
   }
   var pageType = getPageType();
   var state = {
@@ -3743,12 +3754,12 @@
   }
   var galleryObserver = null;
   function renderResultsToGalleryChunked(items = state.results, batchSize = 50) {
-    if (getPageType() !== PageType.FAVORITE_VIEW) return;
+    if (!getRoute().isFavoritesView) return;
     const imageList = document.querySelector("#content > div.image-list");
     if (!imageList) return;
     if (galleryObserver) galleryObserver.disconnect();
     try {
-      window.dispatchEvent(new CustomEvent("r34th:fav-gallery-rendered"));
+      window.dispatchEvent(new CustomEvent(FAV_GALLERY_EVENT));
     } catch {
     }
     imageList.innerHTML = "";
@@ -8217,7 +8228,7 @@
       broadcast();
       if (!state2.paused) measureNow();
     });
-    window.addEventListener("r34th:fav-gallery-rendered", () => {
+    window.addEventListener(FAV_GALLERY_EVENT, () => {
       if (!getRoute().isFavoritesView) return;
       galleryOwnsPage = true;
       abortRouteWork();

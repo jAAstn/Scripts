@@ -5,6 +5,9 @@
     const API_KEY_NAME = 'r34_api_key';
     const USER_ID_NAME = 'r34_user_id';
     const REMINDER_KEY = 'r34_api_reminder';
+    // Window-Event: Die Favorites-Enhancer-Galerie hat die Favoriten-Liste übernommen
+    // (sortieren/suchen/importieren) – der Infinite Scroll pausiert dafür auf dieser Route.
+    const FAV_GALLERY_EVENT = 'r34th:fav-gallery-rendered';
     const CONSTANTS = {
         PER_PAGE_FAVORITES: 50,
         PER_PAGE_DEFAULT: 42,
@@ -158,4 +161,4 @@
         '[data-ad-client]'
     ];
 
-export { CONSTANTS, DEFAULT_CONFIG, getRoute, getPerPage, safeStorageGet, safeStorageSet, readJson, CONFIG, AD_SELECTORS, AD_MARKERS, observers, debounce, sleep, isTyping, gmRequest, buildApiUrl, API_KEY_NAME, USER_ID_NAME, REMINDER_KEY };
+export { CONSTANTS, DEFAULT_CONFIG, getRoute, getPerPage, safeStorageGet, safeStorageSet, readJson, CONFIG, AD_SELECTORS, AD_MARKERS, observers, debounce, sleep, isTyping, gmRequest, buildApiUrl, API_KEY_NAME, USER_ID_NAME, REMINDER_KEY, FAV_GALLERY_EVENT };

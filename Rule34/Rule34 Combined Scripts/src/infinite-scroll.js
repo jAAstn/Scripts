@@ -14,7 +14,7 @@
 //   - Cloudflare-Checks: Erkennung über Header/Marker in page-queue.js, Pause
 //     aller Hintergrund-Abrufe, „Solve“-Hinweis + automatisches Weiterladen.
 //   - Fehler: 3 Wiederholungen mit 2,5/5/7,5 s Abstand, danach klickbarer Retry.
-import { getRoute, getPerPage, CONSTANTS } from './core.js';
+import { getRoute, getPerPage, CONSTANTS, FAV_GALLERY_EVENT } from './core.js';
 import { normalizeTag } from './parser.js';
 import { INFINITE_SCROLL_CSS } from './css.js';
 import { loadPage, fetchPageWithTimeout, getPageQueue } from './page-queue.js';
@@ -1031,7 +1031,7 @@ const setupInfiniteScroll = () => {
     // durch ihre eigene Darstellung aller Favoriten. Dann stoppt der Infinite
     // Scroll für diese Seite; beim nächsten Routenwechsel oder Reload läuft er
     // wieder normal (resetForRoute setzt galleryOwnsPage zurück).
-    window.addEventListener('r34th:fav-gallery-rendered', () => {
+    window.addEventListener(FAV_GALLERY_EVENT, () => {
         if (!getRoute().isFavoritesView) return;
         galleryOwnsPage = true;
         abortRouteWork();

@@ -464,7 +464,7 @@ try {
     await galPage.locator('#r34-fav-toolbar button', { hasText: 'Score' }).click();
     await galPage.waitForTimeout(700);
     const pidsAfterScore = galRequests.filter((u) => /[?&]pid=/.test(u)).length;
-    check('Enhancer-Galerie (Score) stoppt Infinite Scroll auf der Favoriten-Seite',
+    check('Enhancer-Galerie stoppt Infinite Scroll auf der Favoriten-Seite (Search/Score)',
         pidsAfterScore === pidsBeforeScore, { pidsBeforeScore, pidsAfterScore });
     const galThumbs = await galPage.locator('#content > div.image-list span.thumb').count();
     check('Score-Galerie zeigt die gescannten Favoriten', galThumbs === 3, galThumbs);

@@ -55,20 +55,29 @@ ausgeschlossen hatte. Version per `npm run build` auf **v5.48** erhöht.
   bricht die Route-Arbeit ab und pausiert bis zum nächsten Routenwechsel/Reload.
   `preloadNext`, `loadMore` und `checkScrollPosition` respektieren den Flag,
   `resetForRoute` setzt ihn zurück.
-- **`fav-ui.js`:** `renderResultsToGalleryChunked()` rendert nur bei
-  `PageType.FAVORITE_VIEW` (ein Import/Scan auf einer Suchliste ersetzt nicht mehr die
-  rule34-Ergebnisse) und feuert vor dem Leeren der Liste das Event
-  `r34th:fav-gallery-rendered`.
+- **`fav-ui.js`:** `renderResultsToGalleryChunked()` rendert nur auf Favoriten-Seiten
+  (`getRoute().isFavoritesView` – gleiche Routen-Erkennung wie Infinite Scroll/Panel;
+  ein Import/Scan auf einer Suchliste ersetzt nicht mehr die rule34-Ergebnisse) und
+  feuert vor dem Leeren der Liste `FAV_GALLERY_EVENT` (`r34th:fav-gallery-rendered`,
+  zentral in `core.js` definiert, auch von `infinite-scroll.js` genutzt).
+  `getPageType()` in `fav-core.js` parst die Query-Parameter jetzt per
+  `URLSearchParams` in beliebiger Reihenfolge.
 - **Tests:** `tools/brave-e2e.mjs` auf **69 Prüfungen** erweitert (Infinite Scroll
   lädt auf der gemockten Favoriten-Seite Seite 2 per `pid=50` nach; Enhancer-Galerie
-  per Score stoppt weitere `pid`-Abrufe; Score-Galerie zeigt die gescannten Favoriten).
-  `test:panel` 178, `test:favs` 98, `test:full` 127, `test:infinite` und übrige grün.
-- **Doku:** README und `docs/architecture.md` auf v5.48 und die neue
-  Favoriten-Route-Ownership aktualisiert.
+  stoppt weitere `pid`-Abrufe; Score-Galerie zeigt die gescannten Favoriten).
+  `test/infinite-scroll-setup.test.mjs` um einen Favoriten-Regressionstest erweitert
+  (**70 Prüfungen**: `pid=50` auf Favoriten-URL, Trenner Page 1+2, Handoff entfernt
+  Blöcke und stoppt weitere Fetches, Routenwechsel auf andere Favoriten-ID lädt wieder);
+  `test/favorites-integration.test.mjs` **99 Prüfungen** (Query-Reihenfolge).
+  `test:panel` 178, `test:full` 127, `test:infinite` 250, übrige grün.
+- **Doku:** README (inkl. `FAV_GALLERY_EVENT` bei den wichtigen Events) und
+  `docs/architecture.md` auf v5.48 und die neue Favoriten-Route-Ownership aktualisiert.
 
-**Betroffen:** `src/infinite-scroll.js`, `src/fav-ui.js`, `src/version.js`,
-`tools/brave-e2e.mjs`, README, `docs/architecture.md`, `CHANGELOG.md`;
-Build-Artefakt `Rule34 Combined Scripts.js` (@version 5.48).
+**Betroffen:** `src/core.js`, `src/infinite-scroll.js`, `src/fav-ui.js`, `src/fav-core.js`,
+`src/version.js`, `tools/brave-e2e.mjs`, `tools/check-imports.mjs`,
+`test/infinite-scroll-setup.test.mjs`, `test/favorites-integration.test.mjs`, README,
+`docs/architecture.md`, `CHANGELOG.md`; Build-Artefakt `Rule34 Combined Scripts.js`
+(@version 5.48).
 
 ---
 
