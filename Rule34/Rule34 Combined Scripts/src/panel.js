@@ -1,5 +1,5 @@
 import { TAG } from './tag-hider.js';
-import { readJson, safeStorageGet, safeStorageSet, DEFAULT_CONFIG, CONFIG, isTyping } from './core.js';
+import { readJson, safeStorageGet, safeStorageSet, DEFAULT_CONFIG, CONFIG, isTyping, getRoute } from './core.js';
 import { PANEL_CSS } from './css.js';
 import { getSavedSearches, removeSavedSearch, labelForSavedSearch } from './saved-searches.js';
 import { parseApiKeyInput, getStoredCredentials, getStoredCredentialsSync, saveApiCredentials, removeApiCredentials, validateCredentials } from './api.js';
@@ -513,6 +513,7 @@ const setupControlPanel = () => {
         const driveCard = document.createElement('div');
         driveCard.className = 'r34-panel-card r34-panel-plain r34-panel-api';
         driveCard.id = 'r34-panel-drive-card';
+        driveCard.dataset.key = 'driveClientId';
         driveCard.innerHTML = [
             '<div class="r34-panel-apihero">',
             `<div class="r34-panel-apiicon">${ICONS.drive}</div>`,
@@ -608,7 +609,9 @@ const setupControlPanel = () => {
     };
 
     const requireFavPage = () => {
-        if (favState.userId) return true;
+        // userId bleibt über SPA-Routen erhalten – deshalb zählt die aktuelle
+        // Route, nicht nur der gespeicherte Nutzer.
+        if (favState.userId && getRoute().isFavoritesView) return true;
         setFavStatus('Open your favorites page first (page=favorites&s=view&id=…), then scan.', 'bad');
         return false;
     };
@@ -623,6 +626,7 @@ const setupControlPanel = () => {
 
         const actionCard = document.createElement('div');
         actionCard.className = 'r34-panel-card';
+        actionCard.dataset.key = 'favCache';
         favStatusEl = document.createElement('div');
         favStatusEl.className = 'r34-panel-apikey-status r34-panel-fav-status';
         favStatusEl.setAttribute('role', 'status');
@@ -944,7 +948,7 @@ const setupControlPanel = () => {
                 searchBox.value = '';
                 showSection(it.sec);
                 if (!it.key) return;
-                const row = body.querySelector('.r34-panel-row[data-key="' + it.key + '"]');
+                const row = body.querySelector('[data-key="' + it.key + '"]');
                 if (!row) return;
                 if (typeof row.scrollIntoView === 'function') {
                     try { row.scrollIntoView({ block: 'center' }); } catch { /* ignore */ }

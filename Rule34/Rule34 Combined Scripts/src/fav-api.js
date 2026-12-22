@@ -526,7 +526,7 @@ export async function enrichPostMetadata(posts, options = {}) {
       console.warn(`Metadata enrichment failed for post ${post.id}: ${error.message}`);
       // Ein 404 kann einen einzelnen Post betreffen; Netzwerk-/Auth-/Parse-
       // Fehler gelten dagegen für den gesamten API-Weg. Weitere Kandidaten
-      // würden denselbenFehler nur wiederholen (und bei CORS lange warten).
+      // würden denselben Fehler nur wiederholen (und bei CORS lange warten).
       if (error.status !== 404) break;
     }
   }

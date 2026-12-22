@@ -85,11 +85,28 @@ Client-ID auf. Version per `npm run build` auf **v5.47** erhöht.
   `api-cdn-mp4.rule34.xxx`, `wimg.rule34.xxx`, `ws-cdn-video.rule34.xxx`,
   `www.googleapis.com`, `accounts.google.com`.
 - **Tests:** `test/panel.test.mjs` auf **178 Prüfungen** erweitert; neu
-  `test/favorites-integration.test.mjs` (**97 Prüfungen**, `npm run test:favs`)
+  `test/favorites-integration.test.mjs` (**98 Prüfungen**, `npm run test:favs`)
   für Core, IndexedDB-Cache/Queues, Score-Nachtrag, Drive, Highlight/addFav, Toolbar/Scan;
-  `tools/brave-e2e.mjs` auf **62 Prüfungen** erweitert (Favorites-Highlight, Favorites-
-  Sektion, Auto-Scan, Drive-ID, gemockte Favoriten-Seite mit Scan/Export/Modal);
+  `tools/brave-e2e.mjs` auf **67 Prüfungen** erweitert (Favorites-Highlight, Favorites-
+  Sektion, Auto-Scan, Drive-ID, gemockte Favoriten-Seite mit Scan/Export/Modal, kein
+  Doppel-Infinite-Scroll auf Favoriten, kein Reload beim Tab-Wechsel auf Suchlisten,
+  Panel-Scan-Sperre auf Nicht-Favoriten-Seiten);
   `tools/check-imports.mjs` versteht jetzt `import … as …`-Aliase.
+- **Audit-Fixes (Favorites-Route-Ownership):**
+  - `fav-scan.js`: Visibility-/Delete-Listener werden erst beim Initialisieren der
+    Favoriten-Seite gebunden (nicht mehr global in `setupFavoritesEnhancer()`),
+    Tab-Wechsel-Check, Auto-Scan und `scan()`/`retryFailedPages()` prüfen die aktive
+    Favoriten-Route; beim Verlassen der Route stoppt `deactivateFavoritesPage()` Timer
+    und einen laufenden Scan. Vorher lud ein Tab-Wechsel auf jeder rule34-Seite mit
+    gespeicherter `userId` die Seite neu.
+  - `infinite-scroll.js`: `isScrollable()` nimmt die Favoriten-Seite aus, solange
+    `favoritesEnhancer && favGallery` aktiv sind (kein doppeltes Nachladen, kein
+    "Page 1"-Trenner/Endkarte neben der Enhancer-Galerie).
+  - `fav-highlight.js`: `favHighlight` ist der Eigentümer des roten Rahmens und
+    ignoriert das alte `borderFavs=false` des Standalone-Scripts.
+  - `panel.js`: `requireFavPage()` prüft zusätzlich die aktuelle Route; die
+    Suchindex-Einträge `favCache`/`driveClientId` zeigen auf echte Karten-`data-key`.
+  - `fav-api.js`: Kommentar-Tippfehler (`denselben Fehler`) korrigiert.
 - **Übernommen aus `testing/Full-Combined` (Merge `b486912`):** Infinite-Scroll-Tuning
   (Preload-/Park-Distanz, Load-Distanz, Dividers/Parken), FastView++ als Feature,
   API-Key-Bereich, Viewed-/Downloaded-Stats (v5.46, Details im folgenden Eintrag).

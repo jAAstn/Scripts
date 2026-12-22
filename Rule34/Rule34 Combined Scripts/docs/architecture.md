@@ -188,7 +188,11 @@ init.js ──▶ fav-scan, fav-highlight
 
 ## Zirkuläre Kopplung: `tag-hider.js` ↔ `sidebar.js`
 
-Dies ist der einzige ESM-Import-Zyklus im Projekt (im README bewusst dokumentiert).
+Dies ist einer von zwei ESM-Import-Zyklen im Projekt (im README bewusst dokumentiert).
+Der zweite ist `fav-ui.js` ↔ `fav-scan.js`: `fav-ui` holt `openExportDialog`/
+`openImportDialog` aus `fav-scan` (Re-Export), `fav-scan` holt UI-Helfer wie
+`createHeaderUI`/`displayScanStatus` aus `fav-ui`. Auch dieser Zyklus greift nur
+zur Laufzeit und ist mit dem Bundler geprüft.
 
 ```
 tag-hider.js ──import refreshBlacklistedSidebar──▶ sidebar.js
@@ -262,7 +266,14 @@ Auslöser plus zentriertes Einstellungsfenster:
   Die Sektion zeigt Cache-Status (`loadFavoritesCache()`), steuert `scan()`,
   `retryFailedPages()`, `cancelScan()`, `setAutoScanInterval()` sowie Export/Import.
   `markFavoritedThumbs()` in `features.js` wird übersprungen, wenn
-  `favoritesEnhancer && favHighlight` aktiv ist (kein Doppelrahmen).
+  `favoritesEnhancer && favHighlight` aktiv ist (kein Doppelrahmen). `favHighlight`
+  besitzt den roten Rahmen und ignoriert das alte `borderFavs` des Standalone-Scripts.
+  **Route-Ownership:** Solange `favoritesEnhancer && favGallery` an sind, ist die
+  Favoriten-Seite dem Enhancer zugeordnet (`isScrollable()` in `infinite-scroll.js`
+  liefert dort `false`). Visibility-/Delete-Listener, Auto-Scan und Scan-Rendering
+  hängen an `favPageActive`; `refreshFavoritesRoute()` stoppt Timer und Scan, sobald
+  die Route keine Favoriten-Seite mehr ist, und `requireFavPage()` im Panel prüft
+  die aktuelle Route zusätzlich zum gespeicherten `state.userId`.
 - **FastView++ & Stats:** `init.js` startet `setupFastView()` bei `CONFIG.fastView` und
   `setupStatsTracking()` bei `trackViewed`/`trackDownloaded`/`thumbMarks`; pro Batch
   markiert `markThumbs(ctx)` die Thumbnails, die Post-Ansicht zählt über
@@ -304,8 +315,8 @@ Auslöser plus zentriertes Einstellungsfenster:
   (kein Handler), nicht aus einem eigenen Testfall. `tools/check-imports.mjs` mappt die
   neuen Module/Exports (inkl. `as`-Aliasen). Dazu kommen
   `test/full-combined.test.mjs` (`npm run test:full`, 127 Prüfungen),
-  `test/favorites-integration.test.mjs` (`npm run test:favs`, 97 Prüfungen) und die
-  Browser-E2E-Prüfung `tools/brave-e2e.mjs` (`npm run test:brave`, 62 Prüfungen).
+  `test/favorites-integration.test.mjs` (`npm run test:favs`, 98 Prüfungen) und die
+  Browser-E2E-Prüfung `tools/brave-e2e.mjs` (`npm run test:brave`, 67 Prüfungen).
 
 ## Versteckte Kopplung über das DOM (kein Import)
 

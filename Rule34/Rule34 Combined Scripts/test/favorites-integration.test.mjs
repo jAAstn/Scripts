@@ -253,8 +253,11 @@ await test('roter Rahmen aus dem Cache + addFav-Hook', async () => {
         + '</div></div></body>';
     idbData.set('allImagesPayload', { version: 4, userId: '12345', updatedAt: Date.now(), images: [{ id: '111', src: '//img.rule34.xxx/111.jpg', link: 'index.php?page=post&s=view&id=111' }] });
     state.indexedDbImagesPromise = null;
+    store.set('borderFavs', 'false');
     favHighlight.highlightFavs();
     await wait(60);
+    check('favHighlight gilt auch bei altem borderFavs=false (Panel-Schalter ist Eigentümer)',
+        String(doc0.getElementById('s111').querySelector('img').style.boxShadow).includes('#ff0000'), true);
     const img111 = doc0.getElementById('s111').querySelector('img');
     const img222 = doc0.getElementById('s222').querySelector('img');
     check('Favorit 111 bekommt roten Rahmen', String(img111.style.boxShadow).includes('#ff0000'), true);

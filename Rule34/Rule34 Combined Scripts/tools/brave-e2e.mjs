@@ -344,12 +344,34 @@ try {
     check('Drive-Client-ID entfernt', await page.evaluate(() => localStorage.getItem('driveClientId') === null));
     await page.click('.r34-cancel');
 
+    // 8b. Regression: Tab-Wechsel auf einer Suchliste mit gespeicherter Favorites-userId
+    //     darf nicht neu laden; Panel-Scan ist auf Nicht-Favoriten-Seiten gesperrt.
+    await page.evaluate(() => localStorage.setItem('userId', JSON.stringify('12345')));
+    let listReloads = 0;
+    const onListRequest = (req) => { if (req.url() === LIST_URL) listReloads++; };
+    page.on('request', onListRequest);
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await page.waitForTimeout(700);
+    page.off('request', onListRequest);
+    check('Tab-Wechsel auf Suchliste mit gespeicherter userId lädt nicht neu', listReloads === 0, listReloads);
+    await page.click('.r34-panel-btn');
+    await page.waitForSelector('.r34-panel-overlay');
+    await page.locator('.r34-panel-nav nav button', { hasText: 'Favorites' }).click();
+    await page.click('#r34-panel-fav-scan');
+    const scanHint = await page.locator('.r34-panel-fav-status').textContent();
+    const thumbsAfterScan = await page.locator('#content > div.image-list span.thumb').count();
+    check('Panel-Scan auf Suchliste → Hinweis, Galerie unverändert',
+        scanHint.includes('favorites page first') && thumbsAfterScan > 0, { scanHint, thumbsAfterScan });
+    await page.click('.r34-cancel');
+
     check('Keine ungefangenen JS-Fehler im Browser', pageErrors.length === 0, pageErrors.slice(0, 3));
 
     // 9. Favoriten-Seite: Toolbar, Scan mit gemockten Seiten, Export-Dialog
     const favPage = await context.newPage();
     const favErrors = [];
+    const favRequests = [];
     favPage.on('pageerror', (err) => favErrors.push(String(err)));
+    favPage.on('request', (req) => favRequests.push(req.url()));
     await favPage.route('**/*', async (route) => {
         const url = new URL(route.request().url());
         if (url.hostname === 'rule34.xxx' && url.pathname === '/index.php'
@@ -366,6 +388,11 @@ try {
     await favPage.addScriptTag({ path: BUNDLE });
     await favPage.waitForSelector('#r34-fav-toolbar', { timeout: 10000 });
     check('Favoriten-Toolbar auf der Favoriten-Seite eingehängt', await favPage.locator('#r34-fav-toolbar').count() === 1);
+    await favPage.waitForTimeout(500);
+    check('Favoriten-Seite: kein Infinite-Scroll-Trenner', await favPage.locator('.r34th-page-divider').count() === 0);
+    check('Favoriten-Seite: keine Infinite-Scroll-Endkarte', await favPage.locator('.r34-inf-end').count() === 0);
+    const favPidRequests = favRequests.filter((u) => /[?&]pid=/.test(u));
+    check('Favoriten-Seite: kein pid-Abruf durch Infinite Scroll', favPidRequests.length === 0, favPidRequests);
     const toolbarLabels = (await favPage.locator('#r34-fav-toolbar button').allTextContents()).map((t) => t.trim());
     check('Toolbar hat Search, Export, Import',
         ['Search', 'Export', 'Import'].every((label) => toolbarLabels.includes(label)), toolbarLabels);

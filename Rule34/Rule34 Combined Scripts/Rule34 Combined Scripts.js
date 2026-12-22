@@ -4636,9 +4636,7 @@
   }
   function highlightFavs() {
     hookAddFav();
-    const saved = localStorage.getItem("borderFavs");
-    state.borderFavs = parseStoredJson(saved, true) === true;
-    if (!state.borderFavs) return;
+    state.borderFavs = true;
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") handleUserReturn();
     });
@@ -4655,6 +4653,8 @@
   // src/fav-scan.js
   var FAVORITES_PER_PAGE = 50;
   var PARTIAL_SAVE_EVERY = 25;
+  var favPageActive = false;
+  var favPageListenersBound = false;
   function extractImagesAndTags(doc, loadedImgs, pageNumber = null) {
     const postScores = /* @__PURE__ */ new Map();
     if (loadedImgs) {
@@ -4748,6 +4748,7 @@
   }
   async function retryFailedPages() {
     if (state.scanInProgress) return;
+    if (!favPageActive || getPageType() !== PageType.FAVORITE_VIEW) return;
     const failedPages = [...state.failedScanPages];
     if (failedPages.length === 0) return;
     const controller = new AbortController();
@@ -4811,6 +4812,7 @@
   }
   async function scan() {
     if (state.scanInProgress) return;
+    if (!favPageActive || getPageType() !== PageType.FAVORITE_VIEW) return;
     const controller = new AbortController();
     state.scanAbortController = controller;
     setScanInProgress(true);
@@ -5052,6 +5054,7 @@
   var lastVisibilityCheckAt = 0;
   var visibilityCheckInFlight = null;
   function switchedToFavPage() {
+    if (!favPageActive || getPageType() !== PageType.FAVORITE_VIEW) return;
     const now = Date.now();
     if (visibilityCheckInFlight) return;
     if (state.scanInProgress) return;
@@ -5068,6 +5071,7 @@
   }
   var AUTO_SCAN_INTERVALS = { "5min": 5 * 60 * 1e3, "15min": 15 * 60 * 1e3 };
   async function autoScanCheck() {
+    if (!favPageActive || getPageType() !== PageType.FAVORITE_VIEW) return;
     if (document.visibilityState !== "visible") return;
     if (state.scanInProgress) return;
     try {
@@ -5087,7 +5091,9 @@
       state.autoScanTimer = null;
     }
     const ms = AUTO_SCAN_INTERVALS[state.autoScanInterval];
-    if (ms) state.autoScanTimer = setInterval(autoScanCheck, ms);
+    if (ms && favPageActive && getPageType() === PageType.FAVORITE_VIEW) {
+      state.autoScanTimer = setInterval(autoScanCheck, ms);
+    }
   }
   function initAutoScan() {
     const saved = localStorage.getItem("autoScan");
@@ -5097,17 +5103,20 @@
   async function init() {
     createHeaderUI();
     initAutoScan();
-    document.addEventListener("click", function(e) {
-      const target = e.target.closest("a");
-      if (target?.getAttribute("onclick")?.includes("favorites&s=delete")) {
-        const m = target.getAttribute("onclick").match(/id=(\d+)/);
-        if (m) {
-          removeFromAdditionalQueue(m[1]);
-          addToRemovalQueue(m[1]);
+    if (!favPageListenersBound) {
+      favPageListenersBound = true;
+      document.addEventListener("click", function(e) {
+        const target = e.target.closest("a");
+        if (target?.getAttribute("onclick")?.includes("favorites&s=delete")) {
+          const m = target.getAttribute("onclick").match(/id=(\d+)/);
+          if (m) {
+            removeFromAdditionalQueue(m[1]);
+            addToRemovalQueue(m[1]);
+          }
         }
-      }
-    }, true);
-    document.addEventListener("visibilitychange", visibilityChangeHandler);
+      }, true);
+      document.addEventListener("visibilitychange", visibilityChangeHandler);
+    }
     try {
       const pageCount = favoritePageCountFromDocument();
       let favoritesCount = null;
@@ -5182,21 +5191,37 @@
       console.error("Fehler w\xE4hrend der Initialisierung:", e);
     }
   }
-  var favListenersBound = false;
   var initializedFavUserId = null;
   async function initFavoritesPage() {
     if (getPageType() !== PageType.FAVORITE_VIEW) return;
     const uid = getIdFromUrl();
     if (!uid) return;
+    favPageActive = true;
     if (!document.getElementById("r34-fav-toolbar")) createHeaderUI();
-    if (initializedFavUserId === String(uid) && state.userId === String(uid)) return;
+    if (initializedFavUserId === String(uid) && state.userId === String(uid)) {
+      initAutoScan();
+      return;
+    }
     initializedFavUserId = String(uid);
     state.userId = uid;
     loadSavedData();
     initAutoScan();
     await init();
   }
+  function deactivateFavoritesPage() {
+    if (!favPageActive) return;
+    favPageActive = false;
+    if (state.autoScanTimer) {
+      clearInterval(state.autoScanTimer);
+      state.autoScanTimer = null;
+    }
+    if (state.scanInProgress) cancelScan();
+  }
   function refreshFavoritesRoute() {
+    if (getPageType() !== PageType.FAVORITE_VIEW) {
+      deactivateFavoritesPage();
+      return;
+    }
     initFavoritesPage().catch((error) => console.error("Favorites-Init fehlgeschlagen:", error));
   }
   function setAutoScanInterval(value) {
@@ -5221,20 +5246,6 @@
       }
     }
     if (!gallery) return;
-    if (!favListenersBound) {
-      favListenersBound = true;
-      document.addEventListener("click", function(e) {
-        const target = e.target.closest("a");
-        if (target?.getAttribute("onclick")?.includes("favorites&s=delete")) {
-          const m = target.getAttribute("onclick").match(/id=(\d+)/);
-          if (m) {
-            removeFromAdditionalQueue(m[1]);
-            addToRemovalQueue(m[1]);
-          }
-        }
-      }, true);
-      document.addEventListener("visibilitychange", visibilityChangeHandler);
-    }
     refreshFavoritesRoute();
   }
 
@@ -5720,6 +5731,7 @@
       const driveCard = document.createElement("div");
       driveCard.className = "r34-panel-card r34-panel-plain r34-panel-api";
       driveCard.id = "r34-panel-drive-card";
+      driveCard.dataset.key = "driveClientId";
       driveCard.innerHTML = [
         '<div class="r34-panel-apihero">',
         `<div class="r34-panel-apiicon">${ICONS.drive}</div>`,
@@ -5809,7 +5821,7 @@
       }
     };
     const requireFavPage = () => {
-      if (state.userId) return true;
+      if (state.userId && getRoute().isFavoritesView) return true;
       setFavStatus("Open your favorites page first (page=favorites&s=view&id=\u2026), then scan.", "bad");
       return false;
     };
@@ -5822,6 +5834,7 @@
       page.appendChild(card);
       const actionCard = document.createElement("div");
       actionCard.className = "r34-panel-card";
+      actionCard.dataset.key = "favCache";
       favStatusEl = document.createElement("div");
       favStatusEl.className = "r34-panel-apikey-status r34-panel-fav-status";
       favStatusEl.setAttribute("role", "status");
@@ -6153,7 +6166,7 @@
           searchBox.value = "";
           showSection(it.sec);
           if (!it.key) return;
-          const row = body.querySelector('.r34-panel-row[data-key="' + it.key + '"]');
+          const row = body.querySelector('[data-key="' + it.key + '"]');
           if (!row) return;
           if (typeof row.scrollIntoView === "function") {
             try {
@@ -7485,7 +7498,10 @@
     let scrollThrottle = null;
     const isScrollable = () => {
       const r = getRoute();
-      return r.page === "post" && r.section === "list" || r.isFavoritesView;
+      if (r.isFavoritesView) {
+        return !(CONFIG.favoritesEnhancer && CONFIG.favGallery);
+      }
+      return r.page === "post" && r.section === "list";
     };
     const getRouteInfo = () => {
       const route = getRoute();

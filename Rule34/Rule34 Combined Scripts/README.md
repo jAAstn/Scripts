@@ -83,7 +83,13 @@ API-Key-/Google-Drive-Bereich und Viewed-/Downloaded-Stats erweitert:
   HTML-Fallback; vorhandene Favoriten-Caches des eigenständigen Enhancers werden
   mitbenutzt. Export/Import laufen lokal oder über Google Drive (Dialog mit eigener
   Client-ID-Einrichtung). Bei aktivem `favHighlight` überspringt der einfache
-  `favoriteMarker` seine Markierung, damit kein Doppelrahmen entsteht (Module:
+  `favoriteMarker` seine Markierung, damit kein Doppelrahmen entsteht; `favHighlight`
+  ist der Eigentümer des roten Rahmens (der alte `borderFavs`-Wert wird ignoriert).
+  Solange `favoritesEnhancer && favGallery` an sind, übernimmt der Enhancer die
+  Favoriten-Seite allein – der eingebaute Infinite Scroll lädt dort nicht zusätzlich.
+  Auto-Scan, Tab-Wechsel-Check und Scan-Rendering laufen nur auf der eigenen
+  Favoriten-Seite; beim Verlassen (SPA-Route) werden Timer und laufender Scan gestoppt
+  (Module:
   `fav-core.js`, `fav-storage.js`, `fav-api.js`, `fav-drive.js`, `fav-highlight.js`,
   `fav-ui.js`, `fav-scan.js`).
 - **Viewed & downloaded:** Schalter `trackViewed`, `trackDownloaded`, `thumbMarks`
@@ -115,13 +121,14 @@ API-Key-/Google-Drive-Bereich und Viewed-/Downloaded-Stats erweitert:
   Saved searches, Entwurf/Cancel/Save/Esc, Scroll-Lock, Drag-Position, Alt+P und
   Rechtsklick auf den Button. `npm run test:full` prüft Tuning, API-Parsing/Validierung
   und Stats in **127 Prüfungen**. `npm run test:favs` prüft die Favorites-Integration in
-  **97 Prüfungen** (Core-Helfer, IndexedDB-Cache/Queues, Score-Nachtrag mit
+  **98 Prüfungen** (Core-Helfer, IndexedDB-Cache/Queues, Score-Nachtrag mit
   Panel-Credentials, Drive-Helfer/Client-ID, Highlight + addFav-Hook, Toolbar + Scan).
   `npm run test:brave` startet eine Browser-E2E-Prüfung (Brave Nightly oder
-  Playwright-Chromium-Fallback) mit gemockten rule34-Seiten (**62 Prüfungen**:
+  Playwright-Chromium-Fallback) mit gemockten rule34-Seiten (**67 Prüfungen**:
   Bundle-/Panel-Version, FastView++-Overlay/Download, Tuning-Save+Reload, Dividers aus,
   API-Key- und Drive-Seite, Favorites-Highlight, Favorites-Sektion, Toolbar/Scan/Export
-  auf einer gemockten Favoriten-Seite, Stats-Marken).
+  auf einer gemockten Favoriten-Seite, kein Doppel-Infinite-Scroll auf Favoriten,
+  kein Reload beim Tab-Wechsel auf Suchlisten, Stats-Marken).
 
 ## 🔨 Build / Entwicklung (seit dem Modul-Split)
 
@@ -139,11 +146,11 @@ npm run test:infinite      # Infinite-Scroll/Page-Queue/Saved Searches/Support (
 npm run test:webm          # webm-Thumb-Integration in die Blacklist (40 Prüfungen, linkedom)
 npm run test:panel         # Control-Panel im Steamy34-Stil (178 Prüfungen, linkedom)
 npm run test:full          # Tuning, API-Key-Parsing/-Test, Stats-Markierung (127 Prüfungen, linkedom)
-npm run test:favs          # Favorites-Enhancer-Integration (97 Prüfungen, linkedom)
+npm run test:favs          # Favorites-Enhancer-Integration (98 Prüfungen, linkedom)
 npm run test:features      # DOM-Tweaks/Features (16 Prüfungen, linkedom)
 npm run test:smoke         # Mock-Browser-Test: Bundle vs. Git-Stand
 npm run test:imports       # prüft, ob alle Module-Imports vollständig sind
-npm run test:brave         # Browser-E2E (Brave Nightly oder Playwright-Chromium, 62 Prüfungen)
+npm run test:brave         # Browser-E2E (Brave Nightly oder Playwright-Chromium, 67 Prüfungen)
 npm run lint               # ESLint – eslint:recommended + eqeqeq
 ```
 
@@ -877,11 +884,11 @@ Kurzreferenz für den täglichen Workflow – alle Befehle im Projektordner `Rul
 | `npm run test:webm` | 40 Unit-Tests für die webm-Thumb-Integration in die Blacklist (linkedom) |
 | `npm run test:panel` | 178 Unit-Tests für das Control-Panel im Steamy34-Stil (Aufbau, 24 Schalter, Suche, Tuning, API-Key, Drive-Client-ID, Favorites, SmartSkip+-Sync, Entwurf/Save/Esc, Alt+P/Rechtsklick) |
 | `npm run test:full` | 127 Unit-Tests für Tuning, API-Key-Parsing/-Validierung und Viewed/Downloaded-Stats (linkedom) |
-| `npm run test:favs` | 97 Unit-Tests für die Favorites-Enhancer-Integration (Core, Storage/IndexedDB, API-Score-Nachtrag, Drive, Highlight, Toolbar/Scan, linkedom) |
+| `npm run test:favs` | 98 Unit-Tests für die Favorites-Enhancer-Integration (Core, Storage/IndexedDB, API-Score-Nachtrag, Drive, Highlight, Toolbar/Scan, linkedom) |
 | `npm run test:features` | 16 Unit-Tests für DOM-Tweaks/Features (linkedom) |
 | `npm run test:smoke` | Mock-Browser-Test: gebautes Bundle vs. Git-Stand |
 | `npm run test:imports` | prüft, ob alle Module-Imports vollständig sind |
-| `npm run test:brave` | Browser-E2E mit Brave Nightly (bzw. Playwright-Chromium-Fallback): 62 Prüfungen für Panel, Tuning, API-Key, Drive-Client-ID, Favorites, FastView++ und Stats |
+| `npm run test:brave` | Browser-E2E mit Brave Nightly (bzw. Playwright-Chromium-Fallback): 67 Prüfungen für Panel, Tuning, API-Key, Drive-Client-ID, Favorites, FastView++ und Stats |
 | `npm run lint` | ESLint – eslint:recommended + eqeqeq |
 
 **Beispiele:**

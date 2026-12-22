@@ -19,6 +19,10 @@ import { highlightFavs } from './fav-highlight.js';
 const FAVORITES_PER_PAGE = 50;
 // Alle N geladenen Seiten wird der Teilfortschritt gesichert (siehe storage.js).
 const PARTIAL_SAVE_EVERY = 25;
+// True nur, solange die Favoriten-Seite dieses Nutzers aktiv ist. Auto-Scan,
+// Visibility-Check und Scan-Rendering sind strikt daran gebunden.
+let favPageActive = false;
+let favPageListenersBound = false;
 
 // ── Extraction ──────────────────────────────────────────────────────────────
 export function extractImagesAndTags(doc, loadedImgs, pageNumber = null) {
@@ -140,6 +144,7 @@ function updateRetryButtonVisibility() {
 // Scan neu zu starten) und merged die Ergebnisse in die bestehende Galerie.
 export async function retryFailedPages() {
   if (state.scanInProgress) return;
+  if (!favPageActive || getPageType() !== PageType.FAVORITE_VIEW) return;
   const failedPages = [...state.failedScanPages];
   if (failedPages.length === 0) return;
 
@@ -219,6 +224,7 @@ function scanEtaSuffix(loaded, total, startedAt) {
 
 export async function scan() {
   if (state.scanInProgress) return;
+  if (!favPageActive || getPageType() !== PageType.FAVORITE_VIEW) return;
 
   const controller = new AbortController();
   state.scanAbortController = controller;
@@ -533,6 +539,7 @@ let lastVisibilityCheckAt = 0;
 let visibilityCheckInFlight = null;
 
 function switchedToFavPage() {
+  if (!favPageActive || getPageType() !== PageType.FAVORITE_VIEW) return;
   const now = Date.now();
   if (visibilityCheckInFlight) return;
   // v4.31: während eines laufenden Scans weder prüfen noch reloaden. Der
@@ -561,6 +568,7 @@ function visibilityChangeHandler() {
 const AUTO_SCAN_INTERVALS = { '5min': 5 * 60 * 1000, '15min': 15 * 60 * 1000 };
 
 async function autoScanCheck() {
+  if (!favPageActive || getPageType() !== PageType.FAVORITE_VIEW) return;
   if (document.visibilityState !== 'visible') return;
   if (state.scanInProgress) return;
   try {
@@ -581,7 +589,9 @@ async function autoScanCheck() {
 export function applyAutoScanSetting() {
   if (state.autoScanTimer) { clearInterval(state.autoScanTimer); state.autoScanTimer = null; }
   const ms = AUTO_SCAN_INTERVALS[state.autoScanInterval];
-  if (ms) state.autoScanTimer = setInterval(autoScanCheck, ms);
+  if (ms && favPageActive && getPageType() === PageType.FAVORITE_VIEW) {
+    state.autoScanTimer = setInterval(autoScanCheck, ms);
+  }
 }
 
 export function initAutoScan() {
@@ -594,14 +604,17 @@ export function initAutoScan() {
 async function init() {
   createHeaderUI();
   initAutoScan();
-  document.addEventListener('click', function (e) {
-    const target = e.target.closest('a');
-    if (target?.getAttribute('onclick')?.includes('favorites&s=delete')) {
-      const m = target.getAttribute('onclick').match(/id=(\d+)/);
-      if (m) { removeFromAdditionalQueue(m[1]); addToRemovalQueue(m[1]); }
-    }
-  }, true);
-  document.addEventListener('visibilitychange', visibilityChangeHandler);
+  if (!favPageListenersBound) {
+    favPageListenersBound = true;
+    document.addEventListener('click', function (e) {
+      const target = e.target.closest('a');
+      if (target?.getAttribute('onclick')?.includes('favorites&s=delete')) {
+        const m = target.getAttribute('onclick').match(/id=(\d+)/);
+        if (m) { removeFromAdditionalQueue(m[1]); addToRemovalQueue(m[1]); }
+      }
+    }, true);
+    document.addEventListener('visibilitychange', visibilityChangeHandler);
+  }
   try {
     // Primärquelle ist die Pagination der aktuellen Seite: Sie liefert die
     // Seitenzahl ohne zusätzlichen Request und kann nicht an Cloudflare
@@ -701,15 +714,18 @@ async function init() {
 // Aufruf aus src/init.js, wenn CONFIG.favoritesEnhancer an ist.
 // highlight = roter Rahmen + addFav-Hook, gallery = Toolbar + Scan auf der
 // eigenen Favoriten-Seite (Sortierung, Export/Import, Cache-Panel).
-let favListenersBound = false;
 let initializedFavUserId = null;
 
 async function initFavoritesPage() {
   if (getPageType() !== PageType.FAVORITE_VIEW) return;
   const uid = getIdFromUrl();
   if (!uid) return;
+  favPageActive = true;
   if (!document.getElementById('r34-fav-toolbar')) createHeaderUI();
-  if (initializedFavUserId === String(uid) && state.userId === String(uid)) return;
+  if (initializedFavUserId === String(uid) && state.userId === String(uid)) {
+    initAutoScan();
+    return;
+  }
   initializedFavUserId = String(uid);
   state.userId = uid;
   loadSavedData();
@@ -717,8 +733,21 @@ async function initFavoritesPage() {
   await init();
 }
 
+// Verlässt der Nutzer die Favoriten-Seite (SPA-Route), werden Auto-Scan und
+// ein laufender Scan gestoppt – der Enhancer darf nie in eine Suchliste rendern.
+function deactivateFavoritesPage() {
+  if (!favPageActive) return;
+  favPageActive = false;
+  if (state.autoScanTimer) { clearInterval(state.autoScanTimer); state.autoScanTimer = null; }
+  if (state.scanInProgress) cancelScan();
+}
+
 // Wird auch nach SPA-Seitenwechseln (pushState/popstate) aufgerufen.
 export function refreshFavoritesRoute() {
+  if (getPageType() !== PageType.FAVORITE_VIEW) {
+    deactivateFavoritesPage();
+    return;
+  }
   initFavoritesPage().catch((error) => console.error('Favorites-Init fehlgeschlagen:', error));
 }
 
@@ -748,17 +777,8 @@ export function setupFavoritesEnhancer({ highlight = true, gallery = true } = {}
     }
   }
   if (!gallery) return;
-  if (!favListenersBound) {
-    favListenersBound = true;
-    document.addEventListener('click', function (e) {
-      const target = e.target.closest('a');
-      if (target?.getAttribute('onclick')?.includes('favorites&s=delete')) {
-        const m = target.getAttribute('onclick').match(/id=(\d+)/);
-        if (m) { removeFromAdditionalQueue(m[1]); addToRemovalQueue(m[1]); }
-      }
-    }, true);
-    document.addEventListener('visibilitychange', visibilityChangeHandler);
-  }
+  // Route-Listener werden erst beim Initialisieren der Favoriten-Seite gebunden
+  // (init() + favPageListenersBound) – nicht global auf jeder rule34-Seite.
   refreshFavoritesRoute();
 }
 

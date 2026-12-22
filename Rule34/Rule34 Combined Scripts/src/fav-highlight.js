@@ -4,7 +4,7 @@
 // - Cached Sets statt wiederholtem localStorage/IndexedDB-Parsing
 // - MutationObserver markiert NUR neu von pagetual eingefügte Bilder
 // - WeakSet verhindert doppelte Verarbeitung
-import { state, getThumbImgId, parseStoredJson } from './fav-core.js';
+import { state, getThumbImgId } from './fav-core.js';
 import { getAdditionalQueue, getRemovalQueue, addToAdditionalQueue, loadAllImagesFromIndexedDB } from './fav-storage.js';
 
 const BORDER_COLOR = '#ff0000';
@@ -162,10 +162,10 @@ function hookAddFav(attempt = 0) {
 export function highlightFavs() {
   hookAddFav();
 
-  const saved = localStorage.getItem('borderFavs');
-  state.borderFavs = parseStoredJson(saved, true) === true;
-
-  if (!state.borderFavs) return;
+  // Der Panel-Schalter favHighlight ist der Eigentümer des Highlights. Der alte
+  // localStorage-Schalter borderFavs des Standalone-Scripts wird hier bewusst
+  // ignoriert – sonst gäbe es mit favHighlight=an trotz borderFavs=false keinen Rahmen.
+  state.borderFavs = true;
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') handleUserReturn();

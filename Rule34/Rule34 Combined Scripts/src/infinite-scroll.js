@@ -14,7 +14,7 @@
 //   - Cloudflare-Checks: Erkennung über Header/Marker in page-queue.js, Pause
 //     aller Hintergrund-Abrufe, „Solve“-Hinweis + automatisches Weiterladen.
 //   - Fehler: 3 Wiederholungen mit 2,5/5/7,5 s Abstand, danach klickbarer Retry.
-import { getRoute, getPerPage, CONSTANTS } from './core.js';
+import { getRoute, getPerPage, CONSTANTS, CONFIG } from './core.js';
 import { normalizeTag } from './parser.js';
 import { INFINITE_SCROLL_CSS } from './css.js';
 import { loadPage, fetchPageWithTimeout, getPageQueue } from './page-queue.js';
@@ -251,10 +251,15 @@ const setupInfiniteScroll = () => {
     };
     let scrollThrottle = null; // wird nach checkScrollPosition() erstellt
 
-    // Scrollbar auf Such-Listen (post/s=list) UND Favoriten-Seiten (favorites/s=view)
+    // Scrollbar auf Such-Listen (post/s=list) UND Favoriten-Seiten (favorites/s=view).
+    // Achtung: Ist der integrierte Favorites Enhancer mit Galerie aktiv, besitzt
+    // er die Favoriten-Seite (eigene Galerie + Toolbar) – dann kein zweites Nachladen.
     const isScrollable = () => {
         const r = getRoute();
-        return (r.page === 'post' && r.section === 'list') || r.isFavoritesView;
+        if (r.isFavoritesView) {
+            return !(CONFIG.favoritesEnhancer && CONFIG.favGallery);
+        }
+        return r.page === 'post' && r.section === 'list';
     };
 
     const getRouteInfo = () => {
