@@ -1,6 +1,0 @@
-node_modules/
-tools/analysis.json
-tools/stmts.txt
-
-# Erzeugung einer neuen Originalversion zum Vergleichen (docs/update-upstream.md)
-.tmp/
