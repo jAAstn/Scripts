@@ -11,7 +11,10 @@
    → **Der Dateiname ist die Quelle der Wahrheit.**
 2. **Skript-Architektur (Kontext für jede Version):**
    - `TAG` = IIFE-Modul des Tag Hider++/SmartSkip+ (Regeln, Cache, Verstecken, Toggle).
-   - `setupControlPanel()` = schwebendes R34-Panel (Button `.r34-panel-btn`, Panel `.r34-panel`).
+   - `setupControlPanel()` = Einstellungsfenster im Steamy34-Stil (Button `.r34-panel-btn`,
+     Overlay `.r34-panel-overlay`, Dialog `.r34-panel`; Sektionen Core/Performance/Visual/
+     SmartSkip+/Saved searches/Help; Schalter, Suche, Entwurf + Save/Cancel; Tests:
+     `npm run test:panel`). Rechtsklick blendet nur den Button aus (Alt+P holt ihn zurück).
    - Sidebar-Module (`refreshBlacklistedSidebar`, `createBlacklistedSidebar`,
      `integrateBlacklistedSidebar`, `setupSidebarIntegration`) = Navbar-/Sidebar-Steuerung.
    - `handleUrlChangeImmediate()` + `scheduleRouteScan()` + `runAll()` = SPA-Navigations-Maschine
@@ -19,9 +22,69 @@
    - `removeDuplicateThumbnails` / `hideEmptyThumbSpans` / `hideBlacklisted` = entfernen
      Duplikate/leere Container/Blacklist-Elemente (Achtung: können Inhalte wirklich löschen).
 3. **Storage:** Zustand in `GM_setValue/GM_getValue`, UI-Schalter in `localStorage`
-   (Keys siehe Tabelle am Ende).
+   (Keys siehe Tabelle am Ende), zuletzt geöffnete Panel-Sektion in `sessionStorage`.
 
 ---
+
+## ✨ Aktuell (Branch `test/New-UI-Panel`, v5.45) – Neues Control-Panel im Steamy34-Stil + `test:panel`
+
+**Ziel:** Das alte Panel durch ein Einstellungsfenster im Steamy34-Stil ersetzen und das
+neue Verhalten mit einem eigenen Panel-Test absichern. Die Version bleibt v5.45 (Build
+mit `node build.js --no-bump`).
+
+**Änderungen:**
+- **Neues Fenster (`src/panel.js`, `src/css.js`):** Zentriertes Overlay
+  `.r34-panel-overlay#r34-panel-overlay` mit Dialog `.r34-panel` (`role="dialog"`,
+  `aria-modal="true"`) statt des alten Blocks unter dem Button. Der schwebende Button
+  `.r34-panel-btn` („⚙ R34 Panel“) bleibt dragbar (`r34_button_pos`) und öffnet/schließt
+  das Fenster. `PANEL_CSS`/`TAG_CSS` nutzen die Steamy34-Palette (dunkle Flächen,
+  Gradient `#ff5f8f` → `#8b3dff`, Karten, Switches, abgerundete Modale).
+- **Navigation & Sektionen:** Linke Leiste mit **Core** (7 Flags), **Performance** (1),
+  **Visual** (9), **SmartSkip+**, **Saved searches**, **Help**; rechts ist genau eine
+  Sektion eingehängt. Fehlende `DEFAULT_CONFIG`-Keys landen automatisch in Core.
+  Feature-Zeilen nutzen Switches (`.r34-sw`) statt nackter Checkboxen.
+- **Suche:** Das Suchfeld durchsucht Feature-Namen, Beschreibungen und Panel-Aktionen
+  (`.r34-panel-hit`), springt zur passenden Sektion und hebt die Zeile hervor.
+- **Entwurf, Speichern, Schließen:** Öffnen synchronisiert den Entwurf aus `CONFIG`;
+  Änderungen setzen den Hinweis `.r34-panel-dirty`. **Cancel**/X schließen ohne
+  Speichern, **Save & reload** schreibt alle Flags nach `r34_feature_flags` und lädt neu.
+  **Esc** schließt bei ungespeicherten Änderungen erst nach einer zweiten Bestätigung
+  (4 s). Solange ein Regel-, Cookie- oder Cloudflare-Dialog (`.r34-modal-overlay`,
+  `#r34th-cf-overlay`) offen ist, schließt **Esc** das Panel nicht (die Dialoge selbst
+  haben keinen Esc-Handler). Ein Klick auf den Hintergrund schließt über denselben Weg. Solange das Fenster offen ist, ist der
+  Seiten-Scroll gesperrt (`document.body.style.overflow = 'hidden'`); Schließen stellt den
+  alten Wert wieder her. Der Fokus liegt beim Öffnen auf dem Dialog und danach wieder
+  auf dem Button; die letzte Sektion merkt sich `sessionStorage` unter `r34_panel_tab`.
+- **SmartSkip+ & Saved searches:** Toggle `#toggleSkip`, Regeln (`#editTags`),
+  Cookie-Import (`#importCookie`) und Sperr-Hinweis (`#skipLockedHint`) liegen in der
+  SmartSkip+-Sektion. `showSection()` ruft nach dem Einhängen der Seite
+  `TAG.updatePanelState()` auf, damit der Toggle auch nach externem `TAG.toggle()`,
+  Routenwechsel oder erneutem Öffnen stimmt. Regel-/Cookie-Dialoge (`.r34-modal-overlay`)
+  öffnen über dem Panel. Saved searches kommen aus `saved-searches.js`
+  (`r34_saved_searches`, neueste zuerst) und aktualisieren sich über das Event
+  `r34th:saved-searches`; die Marke zeigt `VERSION` aus `src/version.js`.
+- **Shortcuts & Sichtbarkeit:** **Alt+P** zeigt/versteckt Button und Overlay
+  (`r34_button_visible`). **Rechtsklick nur auf den Button `.r34-panel-btn`** blendet
+  Button + Overlay komplett aus (Alt+P holt sie zurück); ein Rechtsklick auf das Fenster
+  `.r34-panel` hat keine Funktion mehr (das war nur beim alten Panel so).
+- **Test `test:panel`:** Neu `test/panel.test.mjs` mit **94 Prüfungen** (linkedom +
+  gemockte GM-/Storage-APIs), Script `npm run test:panel` in `package.json`. Geprüft
+  werden u. a. Button/Overlay/Dialog, Sektionen und Schalterzahlen, Suche, SmartSkip+-
+  Sync inkl. Sperr-Routen, Saved searches, Entwurf/Cancel/Save/Esc, Scroll-Lock,
+  Drag-Position, Alt+P sowie Rechtsklick auf den Button (blendet Button + Overlay aus).
+- **Imports/Prüfwerkzeuge:** `panel.js` importiert jetzt `saved-searches.js` und
+  `version.js`; `tools/check-imports.mjs` mappt `version.js` auf `VERSION`.
+
+**Betroffen:** `src/panel.js` (neu geschrieben), `src/css.js` (`PANEL_CSS`, `TAG_CSS`),
+neu `test/panel.test.mjs`, `package.json` (`test:panel`), `tools/check-imports.mjs`;
+Build-Artefakt `Rule34 Combined Scripts.js` (@version 5.45, mit `--no-bump` gebaut).
+
+---
+
+> **Hinweis zur Historie:** Die folgenden Versions-Einträge (bis v5.44) beschreiben den
+> jeweiligen historischen Stand – einschließlich des **alten** Panels. Für das aktuelle
+> Panel gilt der Aktuell-Abschnitt „Neues Control-Panel im Steamy34-Stil“ oben; dort
+> steht auch, dass Rechtsklick heute nur noch auf den Button `.r34-panel-btn` reagiert.
 
 ## v4.51 – Ausgangsbasis (erster beigefügter Stand)
 
@@ -32,10 +95,11 @@
   `*`=Wildcard, `//`=Kommentar), Migration v1/v2/v3 + `tag_blacklist`-Cookie,
   Live-Verstecken ohne Reload, Cache `window.__r34thFavCache`, Attribute
   `data-r34th-hider-hidden` / `-processed` / `-parsed` / `-signature`.
-- **Control-Panel:** `r34-panel-btn` (dragbar, Position in `r34_button_pos`),
+- **Control-Panel (altes Panel, historisch):** `r34-panel-btn` (dragbar, Position in `r34_button_pos`),
   Sektion "SmartSkip+" (`#toggleSkip`, `#editTags`, `#importCookie`),
   Feature-Flag-Formular (Speichert in `r34_feature_flags`, lädt neu),
-  Alt+P = Panel ein/aus (`r34_button_visible`).
+  Alt+P = Panel ein/aus (`r34_button_visible`). Seit dem neuen Steamy34-Panel
+  (Abschnitt oben) gelten Aufbau und Bedienung des neuen Einstellungsfensters.
 - **Tweaks:** `favoriteOnMouse`, `removeDuplicates`, `removeAnnoyances`,
   `collapsibleHeader`, `fixPaginatorLinks`, `removePidParameter`,
   `nativeLazyLoading`, `restoreDeletedPost`, `hideEmptyThumbSpans`,
@@ -61,9 +125,11 @@
 - **Refresh-Verdrahtung:** `reapply()`, `processListPage()`, `processFavoritesPage()`
   rufen am Ende `refreshBlacklistedSidebar()` auf.
 - **`toggle()`:** synchronisiert zusätzlich den Panel-Button `#toggleSkip`.
-- **Rechtsklick-Ausblenden des Panels:** In `setupControlPanel` → `hidePanelCompletely()`
-  (entfernt Button+Panel, `safeStorageSet('r34_button_visible','false')`) auf
-  `contextmenu` von `.r34-panel-btn` UND `.r34-panel`.
+- **Rechtsklick-Ausblenden des Panels (altes Panel, historisch):** In `setupControlPanel` →
+  `hidePanelCompletely()` (entfernt Button+Panel, `safeStorageSet('r34_button_visible','false')`)
+  reagierte damals auf `contextmenu` von `.r34-panel-btn` UND `.r34-panel`. Mit dem neuen
+  Panel reagiert **nur noch der Button `.r34-panel-btn`**; ein Rechtsklick auf das Fenster
+  `.r34-panel` tut nichts. Alt+P holt Button + Overlay zurück.
 - **Labels in dieser Version:** `Blacklisted OFF (Disable 🔴)` (bei aktiv) /
   `Blacklisted ON (Enable 🔴→🟢)` (bei inaktiv) – aktionsorientiert.
 
@@ -333,13 +399,15 @@ lesbare Diffs erzeugen.
   (esbuild-Format). Der frühere, von Hand reformatierte Stand wurde einmalig durch den
   Build ersetzt und dieser Format-Diff committet – ab jetzt erzeugt jeder Build kleine
   Diffs, und die gebaute Datei wird nicht mehr von Hand editiert.
-- **PANEL_CSS – `left`/`top`-`!important`:** Die Werte wurden in der ersten Version der
+- **PANEL_CSS – `left`/`top`-`!important` (altes Panel, historisch):** Die Werte wurden in der ersten Version der
   Zentralisierung entfernt, weil sie das Drag-Handling des Panel-Buttons überschreiben
   (`r34_button_pos` und die Panel-Positionierung unter dem Button laufen über
   Inline-Styles, die gegen `!important` verlieren). Auf Wunsch des Users
   **wiederhergestellt** (feste Ausgangsposition 100px/1px) – das Drag-Handling setzt
   seine Inline-Styles jetzt aber ebenfalls mit `!important` (`setProperty`), damit der
   Button weiterhin verschiebbar bleibt und die gespeicherte Position wieder greift.
+  Mit dem neuen Panel ist diese feste `left`/`top`-Vorgabe entfallen; der Button wird
+  weiterhin per Inline-`!important` positioniert.
 
 **Betroffen:** neu `src/css.js`; `tag-hider.js`, `features.js`, `panel.js`, `api.js`
 (CSS-Importe); Build-Artefakt `Rule34 Combined Scripts.js` (@version 5.29).
@@ -809,14 +877,16 @@ Kurzreferenz für den täglichen Workflow – alle Befehle im Projektordner `Rul
 | Befehl | Wirkung |
 |---|---|
 | `npm install` | einmalig – holt esbuild + ESLint + linkedom (Dev-Dependencies) |
-| `npm run build` | baut `Rule34 Combined Scripts.js` aus `src/` und erhöht die Minor-Version (v5.28 → v5.29) |
+| `npm run build` | baut `Rule34 Combined Scripts.js` aus `src/` und erhöht die Minor-Version (v5.45 → v5.46) |
 | `npm run build -- --no-bump` | baut, ohne die Version zu erhöhen (lokales Testen) |
 | `node build.js --watch` | baut einmal, dann bei jeder Änderung unter `src/` automatisch neu (Bump nur beim ersten Build) |
 | `node build.js --help` | zeigt Hilfe zu allen Optionen |
 | `npm run test:parser` | 26 Unit-Tests für den Regel-Parser (ohne DOM/GM) |
 | `npm run test:overlay` | 12 Unit-Tests für den Post-Seiten-Parser (linkedom) |
-| `npm run test:infinite` | 26 Unit-Tests für die Ende-/Retry-Erkennung und die eingehängten Knoten des Infinite-Scrolls (linkedom) |
+| `npm run test:infinite` | 234 Unit-Tests für Infinite-Scroll, Page-Queue, Saved Searches und Performance-Watch (5 Dateien, linkedom) |
 | `npm run test:webm` | 40 Unit-Tests für die webm-Thumb-Integration in die Blacklist (linkedom) |
+| `npm run test:panel` | 94 Unit-Tests für das Control-Panel im Steamy34-Stil (Aufbau, Schalter, Suche, SmartSkip+-Sync, Saved Searches, Entwurf/Save/Esc, Alt+P/Rechtsklick) |
+| `npm run test:features` | 16 Unit-Tests für DOM-Tweaks/Features (linkedom) |
 | `npm run test:smoke` | Mock-Browser-Test: gebautes Bundle vs. Git-Stand |
 | `npm run test:imports` | prüft, ob alle Module-Imports vollständig sind |
 | `npm run lint` | ESLint – eslint:recommended + eqeqeq |
@@ -824,10 +894,10 @@ Kurzreferenz für den täglichen Workflow – alle Befehle im Projektordner `Rul
 **Beispiele:**
 
 ```bash
-npm run build                            # Release: bauen + Version 5.28 → 5.29
+npm run build                            # Release: bauen + Version 5.45 → 5.46
 npm run build -- --no-bump               # nur bauen, Version bleibt unverändert
 node build.js --watch                    # während der Entwicklung offen lassen
-npm run test:parser && npm run test:overlay && npm run test:infinite && npm run test:webm && npm run test:smoke && npm run test:imports   # alles testen
+npm run test:parser && npm run test:overlay && npm run test:infinite && npm run test:webm && npm run test:panel && npm run test:features && npm run test:smoke && npm run test:imports   # alles testen
 ```
 
 **Hinweis:** Bei `npm run` müssen Argumente hinter `--` stehen (`npm run build -- --no-bump`),
@@ -842,13 +912,15 @@ sonst interpretiert npm sie als eigene Optionen. Direkt mit `node build.js --no-
 | `r34th_config` | GM | **EIN Key für alles:** `{ enabled: { main, fav }, rules: { main, fav }, showWebm: { main, fav } }` | v5.32 / v5.39 |
 | `r34th_rules_v3`, `r34th_rules_v3_fav`, `r34th_enabled`, `r34th_enabled_fav`, `r34th_enabled_fav2`, `r34th_enabled_postview` | GM | **alte Keys** – bei der v5.32-Migration nach `r34th_config` überführt und gelöscht | Basis–v5.1 |
 | `forbiddenTags`, `r34th_rules_v2`, `enabled` | GM | Legacy – nur Migration (Haupt-Profil), wird gelöscht | Basis |
-| `r34_button_visible` | LS | Panel sichtbar? | Basis |
-| `r34_button_pos` | LS | Panel-Position | Basis |
+| `r34_button_visible` | LS | Button + Overlay sichtbar? (Alt+P; Rechtsklick auf den Button setzt auf `false`) | Basis / neues Panel |
+| `r34_button_pos` | LS | Position des Panel-Buttons (`left`/`top`) | Basis / neues Panel |
 | `r34_header_fixed` | LS | Header angepinnt? | Basis |
 | `r34_feature_flags` | LS | Feature-Flags (CONFIG) | Basis |
+| `r34_saved_searches` | LS | Gespeicherte Suchen (JSON-Liste, älteste → neueste gespeichert; Panel zeigt neueste zuerst) | v5.45 |
+| `r34_panel_tab` | SS | Zuletzt geöffnete Sektion im Panel | v5.45 (`test/New-UI-Panel`) |
 | `r34_api_key`, `r34_user_id` | LS | API-Zugang | Basis |
 
-(GM = GM_setValue/GM_getValue · LS = localStorage)
+(GM = GM_setValue/GM_getValue · LS = localStorage · SS = sessionStorage)
 
 ## Anhang B – Wichtige Konstanten & Attribute
 
@@ -857,4 +929,6 @@ sonst interpretiert npm sie als eigene Optionen. Direkt mit `node build.js --no-
 - `PROCESSED_ATTR`, `PARSED_SCRIPT_ATTR`, `PARSED_SIGNATURE_ATTR` – Verarbeitungs-Guards.
 - `WEBM_IMG_SELECTOR = 'img.webm-thumb'` + `<style id="r34th-webm-hide">` – webm/mp4/gif-Thumbs, an die Blacklist gekoppelt (v5.39).
 - `r34thSmartSkip` – Guard auf `#blacklisted-sidebar` (1x integrieren).
+- `r34th:saved-searches` – Window-Event nach Änderungen an `r34_saved_searches` (Panel aktualisiert die Liste).
+- Panel-DOM (neues Panel): Button `.r34-panel-btn`, Overlay `.r34-panel-overlay#r34-panel-overlay`, Dialog `.r34-panel` (`role="dialog"`, `aria-modal="true"`); SmartSkip-IDs `#toggleSkip`, `#editTags`, `#importCookie`, `#skipLockedHint`.
 - Sidebar-Farben: ON `rgb(72 239 67 / 43%)`, OFF `rgb(239 67 67 / 43%)`.

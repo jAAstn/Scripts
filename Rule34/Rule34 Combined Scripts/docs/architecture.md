@@ -1,25 +1,31 @@
 # Architektur & Abhängigkeiten – Rule34 Combined Scripts
 
-> Stand: v5.32 · Quelle der Wahrheit ist `src/` (12 Module, per esbuild zu einer
-> Einzeldatei gebaut). Dieses Diagramm dient als Basis, um die Modul-Grenzen beim
-> weiteren Splitten zu planen.
+> Stand: v5.45 (Branch `test/New-UI-Panel`) · Quelle der Wahrheit ist `src/` (17 Module,
+> per esbuild zu einer Einzeldatei gebaut). Der Abschnitt zum Control-Panel beschreibt
+> das neue Steamy34-artige Einstellungsfenster inklusive `test:panel`; die übrigen
+> Abschnitte dienen als Basis, um die Modul-Grenzen weiterzuentwickeln.
 
 ## Modulübersicht
 
-| Modul | Importiert von | Exportiert (Auswahl) | Rolle |
+| Modul | Importiert | Exportiert (Auswahl) | Rolle |
 |---|---|---|---|
 | `core.js` | — (Blatt) | `CONSTANTS`, `DEFAULT_CONFIG`, `CONFIG`, `getRoute`, `getPerPage`, `safeStorageGet/Set`, `readJson`, `observers`, `debounce`, `sleep`, `isTyping`, `gmRequest`, `buildApiUrl`, `AD_SELECTORS`, `AD_MARKERS`, … | Konstanten, Storage, Route-Parsing, Utils, zentrale Observer-Liste |
-| `css.js` | — (Blatt) | `TAG_CSS`, `HEADER_CSS`, `PAGE_INDICATOR_CSS`, `BLACKLIST_CSS`, `PANEL_CSS`, `INFINITE_SCROLL_CSS`, `OVERLAY_CSS`, `API_MODAL_CSS` | Reine CSS-Strings |
+| `css.js` | — (Blatt) | `TAG_CSS`, `HEADER_CSS`, `PAGE_INDICATOR_CSS`, `BLACKLIST_CSS`, `PANEL_CSS`, `WEBM_HIDE_CSS`, `INFINITE_SCROLL_CSS`, `CLOUDFLARE_CSS`, `PERF_WATCH_CSS`, `OVERLAY_CSS`, `API_MODAL_CSS` | Reine CSS-Strings (Steamy34-Palette für Panel/Modale) |
 | `parser.js` | — (Blatt) | `normalizeTag`, `v2ToAst`, `astToText`, `walkTokens`, `parseRulesInput`, `compileRules`, `anyRuleMatches` | Regel-Parser (pur, getestet) |
-| `version.js` | — (Blatt) | `VERSION` | Versionsnummer |
+| `version.js` | — (Blatt) | `VERSION` | Versionsnummer (zentral, auch für die Panel-Marke) |
+| `page-queue.js` | — (Blatt) | `PageQueue`, `getPageQueue`, `loadPage`, `fetchPageWithTimeout`, `loadViaFrame`, `isCloudflareCheck`, `markCloudflarePassed`, `PAGE_KINDS`, `REQUEST_TIMEOUT_MS`, `BG_PER_MINUTE`, `CF_*` | Gemeinsame Fetch-Warteschlange (Background-Limit, Timeout, Frame-Fallback, Cloudflare-Pause) |
+| `overlay-parser.js` | — (Blatt) | `extractSidebarTags`, `extractUploader`, `CATEGORY_COLORS`, `CATEGORY_ORDER` | Post-Seiten-/Uploader-Parser (pur, linkedom-getestet) |
 | `tag-hider.js` | `core`, `parser`, **`sidebar`**, `css` | `TAG` (IIFE-Objekt) | SmartSkip+/Tag-Hider: Regeln, Cache, Verstecken, Toggle |
 | `sidebar.js` | **`tag-hider`**, `core` | `setupSidebarIntegration`, `refreshBlacklistedSidebar` | Blacklisted-Sidebar (Anzeige + Auto-Create) |
-| `panel.js` | `tag-hider`, `core`, `css` | `setupControlPanel` | Schwebendes R34-Panel |
+| `panel.js` | `tag-hider`, `core`, `css`, `saved-searches`, `version` | `setupControlPanel` | Einstellungsfenster im Steamy34-Stil (Button, Overlay, Dialog, Sektionen, Suche) |
 | `features.js` | `core`, `css` | `hideBlacklisted`, `removeDuplicateThumbnails`, `removeAnnoyances`, `fixPaginatorLinks`, `removePidParameter`, `setNativeLazyLoading`, `removeThumbTitle`, `hideEmptyThumbSpans`, `cleanupFavoritesArtifacts`, `updateFavicon`, `updatePageIndicator`, `setupFavoriteOnHover`, `setupCollapsibleHeader`, `dedupeContexts`, `markFavoritedThumbs` | DOM-Tweaks/Features |
 | `api.js` | `core`, `css` | `handleOptionsPage`, `checkApiKey`, `restoreDeletedPost` | API-Key/Restore |
-| `overlay.js` | `core`, `css` | `setupThumbOverlay` | Hover-Overlay |
-| `infinite-scroll.js` | `core`, `css` | `setupInfiniteScroll` | Eigener Infinite-Scroll |
-| `init.js` | `core`, `tag-hider`, `features`, `api`, `panel`, `sidebar`, `overlay`, `infinite-scroll` | — (Entry) | SPA-Maschine, Mutation-Observer, Orchestrierung |
+| `overlay.js` | `css`, `page-queue`, `overlay-parser` | `setupThumbOverlay` | Hover-Overlay |
+| `saved-searches.js` | `core` | `getSavedSearches`, `saveSearch`, `removeSavedSearch`, `saveCurrentSearch`, `isSearchSaved`, `labelForSavedSearch`, `currentSearchUrl`, `notifySavedSearchesChanged` | Gespeicherte Suchen in `r34_saved_searches` + Event `r34th:saved-searches` |
+| `infinite-scroll.js` | `core`, `parser`, `css`, `page-queue`, `cloudflare`, `saved-searches` | `setupInfiniteScroll`, `fetchPageWithTimeout` (+ Test-Helfer) | Eigener Infinite-Scroll (Nachladen, Parken, Retry/Backoff, Scroll-Rechecks) |
+| `cloudflare.js` | `page-queue`, `css` | `setupCloudflareUi`, `cloudflareInline`, `cloudflarePassed`, `showCloudflarePill`, `hideCloudflarePill`, `openCloudflarePanel` | Cloudflare-Challenge-Erkennung, Pause-Pill und Hinweis-UI |
+| `support.js` | `css` | `setupPerformanceWatch`, `evaluateHealth`, `HEALTH_LIMITS` | Performance-/Health-Watch |
+| `init.js` | `core`, `tag-hider`, `features`, `api`, `panel`, `sidebar`, `overlay`, `infinite-scroll`, `cloudflare`, `support` | — (Entry) | SPA-Maschine, Mutation-Observer, Orchestrierung |
 
 ## Abhängigkeitsgraph
 
@@ -29,6 +35,9 @@ graph TD
     core["core.js"]
     css["css.js"]
     parser["parser.js"]
+    version["version.js"]
+    pagequeue["page-queue.js"]
+    overlayparser["overlay-parser.js"]
     tag["tag-hider.js"]
     sidebar["sidebar.js"]
     panel["panel.js"]
@@ -36,6 +45,9 @@ graph TD
     api["api.js"]
     overlay["overlay.js"]
     inf["infinite-scroll.js"]
+    saved["saved-searches.js"]
+    cf["cloudflare.js"]
+    support["support.js"]
 
     init --> core
     init --> tag
@@ -45,11 +57,13 @@ graph TD
     init --> sidebar
     init --> overlay
     init --> inf
+    init --> cf
+    init --> support
 
     tag --> core
     tag --> parser
-    tag --> css
     tag -->|refreshBlacklistedSidebar| sidebar
+    tag --> css
 
     sidebar --> core
     sidebar -->|TAG| tag
@@ -57,42 +71,54 @@ graph TD
     panel --> core
     panel --> css
     panel -->|TAG| tag
+    panel --> saved
+    panel --> version
 
     features --> core
     features --> css
+
     api --> core
     api --> css
-    overlay --> core
+
     overlay --> css
+    overlay --> pagequeue
+    overlay --> overlayparser
+
     inf --> core
+    inf --> parser
     inf --> css
+    inf --> pagequeue
+    inf --> cf
+    inf --> saved
 
-    linkStyle 8 stroke:#d00,stroke-width:2px
-    linkStyle 10 stroke:#d00,stroke-width:2px
+    cf --> pagequeue
+    cf --> css
+
+    saved --> core
+    support --> css
+
+    linkStyle 12 stroke:#d00,stroke-width:2px
+    linkStyle 15 stroke:#d00,stroke-width:2px
 ```
 
-ASCII-Fallback:
+ASCII-Fallback (direkte Importe, ohne Blatt-Knoten links):
 
 ```
-                    ┌──────────┐
-                    │  init.js │  (Entry, orchestriert alles)
-                    └────┬─────┘
-   ┌──────────┬──────────┼────────────┬──────────┬──────────┬─────────┐
-   ▼          ▼          ▼            ▼          ▼          ▼         ▼
-tag-hider  features     api          panel     sidebar   overlay  infinite-scroll
-   │          │          │            │          │          │         │
-   │          └────┬─────┘            │          │          │         │
-   │  ┌──────┐     │                  │          │          │         │
-   ├─▶│ core │◀────┴──────────────────┴──────────┴──────────┴─────────┘
-   │  └──────┘
-   │  ┌──────┐
-   ├─▶│ css  │◀─────(features/api/panel/overlay/infinite-scroll)
-   │  └──────┘
-   │  ┌────────┐
-   └─▶│ parser │
-      └────────┘
+init.js (Entry)
+ ├─▶ core.js
+ ├─▶ tag-hider.js ──▶ core, parser, css
+ │                    └─▶ sidebar.js (ZYKLUS) ──▶ core
+ │                                          └─▶ tag-hider.js (ZYKLUS)
+ ├─▶ features.js ──▶ core, css
+ ├─▶ api.js ──▶ core, css
+ ├─▶ panel.js ──▶ tag-hider, core, css, saved-searches, version
+ ├─▶ sidebar.js ──▶ tag-hider, core
+ ├─▶ overlay.js ──▶ css, page-queue, overlay-parser
+ ├─▶ infinite-scroll.js ──▶ core, parser, css, page-queue, cloudflare, saved-searches
+ ├─▶ cloudflare.js ──▶ page-queue, css
+ └─▶ support.js ──▶ css
 
-   tag-hider ◀──▶ sidebar        ← ZYKLUS (siehe unten)
+saved-searches.js ──▶ core.js
 ```
 
 ## Zirkuläre Kopplung: `tag-hider.js` ↔ `sidebar.js`
@@ -127,25 +153,91 @@ sidebar.js   ──import TAG─────────────────
    `TAG` noch nicht initialisiert ist. Erst danach wird `TAG` gesetzt; spätere
    Aufrufe sehen den fertigen Wert.
 
+## Control-Panel (`panel.js`) – neues Steamy34-Fenster
+
+`setupControlPanel()` baut kein schwebendes Panel mehr auf, sondern einen schwebenden
+Auslöser plus zentriertes Einstellungsfenster:
+
+- **Button `.r34-panel-btn`** („⚙ R34 Panel“): frei verschiebbar über `mousedown` +
+  `setProperty(..., 'important')`; Position in `r34_button_pos`. Klick öffnet/schließt
+  das Fenster; `aria-controls="r34-panel-overlay"` und `aria-expanded` spiegeln den
+  Zustand.
+- **Overlay `.r34-panel-overlay#r34-panel-overlay`** (fix positioniert, startet mit
+  `display:none`) und **Dialog `.r34-panel`** (`role="dialog"`, `aria-modal="true"`,
+  `tabindex="-1"`). Auf schmalen Viewports klappt die linke Navigation nach oben um.
+- **Sektionen:** **Core** (`favoriteOnMouse`, `removeDuplicates`, `removeAnnoyances`,
+  `fixPaginatorLinks`, `removePidParameter`, `restoreDeletedPost`, `infiniteScroll`),
+  **Performance** (`nativeLazyLoading`), **Visual** (`collapsibleHeader`,
+  `hideBlacklisted`, `hideEmptyThumbSpans`, `faviconChanger`, `pageIndicator`,
+  `removeThumbTitles`, `cleanupFavoritesArtifacts`, `favoriteMarker`, `thumbOverlay`),
+  **SmartSkip+**, **Saved searches**, **Help**. Fehlende `DEFAULT_CONFIG`-Keys ergänzt
+  die Gruppierung automatisch in Core. Feature-Zeilen (`.r34-panel-row[data-key]`)
+  nutzen Switches (`.r34-sw`).
+- **Suche:** Index aus Feature-Labels/Beschreibungen und Panel-Aktionen; Treffer
+  (`.r34-panel-hit`) springen zur Sektion, scrollen die Zeile ins Sichtfeld und
+  markieren sie kurz (`.r34-panel-flash`).
+- **Entwurf & Speichern:** Beim Öffnen werden die Schalter aus `CONFIG` befüllt
+  (`syncDraft()`); Änderungen setzen den Hinweis `.r34-panel-dirty`. **Cancel**/X
+  schließen ohne Schreiben, **Save & reload** speichert alle `DEFAULT_CONFIG`-Flags
+  nach `r34_feature_flags` und ruft `location.reload()`. Bei ungespeicherten Änderungen
+  verlangt **Esc** (und Klick auf den Hintergrund) eine zweite Bestätigung innerhalb
+  von 4 s. Solange ein Regel-/Cookie-/Cloudflare-Dialog (`.r34-modal-overlay`,
+  `#r34th-cf-overlay`) offen ist, ignoriert das Panel Esc (die Dialoge selbst haben
+  keinen Esc-Handler). Ein offenes Suchfeld leert Esc ebenfalls zuerst.
+- **Scroll-Lock & Fokus:** Solange das Fenster offen ist, bleibt
+  `document.body.style.overflow` auf `hidden`; Schließen stellt den vorherigen Wert
+  wieder her. Fokus geht auf den Dialog und beim Schließen zurück auf den Button. Die
+  aktive Sektion wird in `sessionStorage` unter `r34_panel_tab` gemerkt.
+- **SmartSkip+-Brücke:** Die SmartSkip+-Seite enthält `#toggleSkip`, `#editTags`,
+  `#importCookie` und `#skipLockedHint`. Sie wird erst beim Aktivieren der Sektion in
+  den Dialog gehängt; `showSection()` ruft danach `TAG.updatePanelState()` auf (ebenso
+  `openPanel()` und der Abschluss von `setupControlPanel()`). `TAG.updatePanelState()`
+  liest die IDs aus dem Dokument und ist ohne sie ein No-op.
+- **Saved searches:** Die Sektion liest `getSavedSearches()`/`labelForSavedSearch()` aus
+  `saved-searches.js`, entfernt Einträge über `removeSavedSearch()` und hört auf das
+  Event `r34th:saved-searches`. Die Marke zeigt `VERSION` aus `version.js`.
+- **Sichtbarkeit:** **Alt+P** blendet Button + Overlay ein/aus und schreibt
+  `r34_button_visible`. **Rechtsklick nur auf `.r34-panel-btn`** entfernt Button und
+  Overlay und setzt `r34_button_visible = 'false'`; `.r34-panel` selbst hat keinen
+  `contextmenu`-Handler. Alt+P holt beides zurück.
+- **Panel-Test:** `test/panel.test.mjs` (`npm run test:panel`, **94 Prüfungen**,
+  linkedom + gemockte GM-/Storage-APIs) pinnt diese DOM-/Verhaltensverträge:
+  Button/Overlay/Dialog, Sektionen und Schalterzahlen, Suche, SmartSkip+-Sync inkl.
+  Sperr-Routen, Saved searches, Entwurf/Cancel/Save/Esc, Scroll-Lock, Drag-Position,
+  Alt+P sowie Rechtsklick auf den Button (blendet Button + Overlay aus). Dass ein
+  Rechtsklick auf `.r34-panel` nichts tut, folgt aus dem Code (kein Handler), nicht aus
+  einem eigenen Testfall. `tools/check-imports.mjs` mappt
+  `version.js` auf `VERSION`, damit der neue Import geprüft wird.
+
 ## Versteckte Kopplung über das DOM (kein Import)
 
 Zusätzlich zum Import-Zyklus gibt es eine **stille** Kopplung, die ein
 Dependency-Graph allein aus `import`-Zeilen nicht zeigt:
 
 - `tag-hider.js` schreibt direkt in das Panel-DOM, das `panel.js` aufgebaut hat:
-  `updatePanelState()` liest `document.getElementById('toggleSkip')` und setzt
-  dessen Text/Zustand — **ohne** `panel.js` zu importieren.
+  `updatePanelState()` liest `document.getElementById('toggleSkip')` und
+  `document.getElementById('skipLockedHint')` und setzt Text/Zustand/Hinweis — **ohne**
+  `panel.js` zu importieren.
 - `panel.js` importiert umgekehrt `TAG` und ruft `TAG.toggle()`,
   `TAG.openRules()`, `TAG.openCookie()`, `TAG.updatePanelState()` auf.
+- **Neu seit dem Steamy34-Panel:** `panel.js` baut alle Sektionsseiten getrennt auf und
+  hängt nur die aktive Seite in `.r34-panel-body` ein (`body.appendChild(pages[id])`).
+  Während einer anderen Sektion ist `#toggleSkip` deshalb nicht im Dokument; ein
+  `TAG.updatePanelState()`-Aufruf von außen läuft dann ins Leere. `showSection()` ruft
+  `TAG.updatePanelState()` direkt nach dem Einhängen der Seite erneut auf, sodass der
+  Toggle beim Wechsel zur SmartSkip+-Sektion (und beim Öffnen) wieder synchron ist.
 
 ```
-panel.js ──import TAG──▶ tag-hider.js          (Import-Kante, eine Richtung)
-tag-hider.js ──schreibt #toggleSkip──▶ panel-DOM  (DOM-Kante, unsichtbar)
+panel.js ──import TAG──▶ tag-hider.js                  (Import-Kante, eine Richtung)
+tag-hider.js ──schreibt #toggleSkip/#skipLockedHint──▶ panel-DOM  (DOM-Kante, unsichtbar)
+panel.js ──showSection(): TAG.updatePanelState()──▶ tag-hider.js  (Resync nach Mount)
 ```
 
-Diese DOM-Kopplung ist fragiler als ein Import, weil sie von der konkreten
-ID `#toggleSkip` abhängt — bricht die ID oder baut `panel.js` das Markup um,
-schlägt `updatePanelState()` still fehl.
+Diese DOM-Kopplung ist fragiler als ein Import, weil sie von den konkreten IDs
+`#toggleSkip` und `#skipLockedHint` abhängt — bricht eine ID oder baut `panel.js` das
+Markup um, schlägt `updatePanelState()` still fehl. `test/panel.test.mjs` (`test:panel`)
+deckt die IDs und den Sync nach Sektionswechsel ab, ersetzt aber keine saubere
+Schnittstelle.
 
 ## Empfohlene Modul-Grenzen beim Splitten
 
@@ -157,13 +249,18 @@ schlägt `updatePanelState()` still fehl.
    `init → sidebar` und `init → tag-hider` — azyklisch.
    Alternativ: ein kleines `events.js`/`controller.js`, das beide importieren
    (Mediator), und `TAG`/Sidebar melden Zustandsänderungen über diesen Bus.
-2. **Panel-DOM-Kopplung auflösen:** den `#toggleSkip`-Zustand über einen
-   Rückruf/Event statt über direkte DOM-Lese-Zugriffe synchronisieren. `TAG`
-   sollte den Panel-Zustand nur *melden*, nicht selbst schreiben.
-3. **Blatt-Module unangetastet lassen:** `core`, `css`, `parser`, `version`
-   haben keine internen Abhängigkeiten und sind bereits saubere Grenzen —
-   `parser` ist zudem pur und getestet.
+2. **Panel-DOM-Kopplung auflösen:** den `#toggleSkip`-/`#skipLockedHint`-Zustand über
+   einen Rückruf/Event statt über direkte DOM-Lese-Zugriffe synchronisieren. `TAG`
+   sollte den Panel-Zustand nur *melden*, nicht selbst schreiben; `panel.js` müsste
+   dann auch bei getrennten Seiten nicht bei jedem `showSection()` nachsynchronisieren.
+3. **Blatt-Module unangetastet lassen:** `core`, `css`, `parser`, `version`,
+   `page-queue` und `overlay-parser` haben keine internen Abhängigkeiten und sind
+   bereits saubere Grenzen — `parser`/`overlay-parser` sind zudem pur und getestet,
+   `page-queue` bündelt die gemeinsame Fetch-/Cloudflare-Pause-Logik.
 4. **`features.js` ist ein Sammelmodul:** 15 Exports mit unterschiedlicher
    Zuständigkeit (DOM-Cleanup, Paginator, Favicon, Marker, Hover). Beim
    Splitten lohnt sich die Trennung in „Batch-Transformationen“ (laufen pro
    `runAll`-Batch) vs. „einmalige Setups“ (Observer/Listener).
+5. **`panel.js` bündelt UI, Entwurf und TAG-Brücke:** Feature-Gruppen/Suchindex,
+   DOM-Rendering und `TAG`-Anbindung ließen sich bei weiterem Wachstum trennen;
+   `test/panel.test.mjs` (`npm run test:panel`) sichert das aktuelle Verhalten dabei ab.
