@@ -127,10 +127,15 @@ npm run lint               # ESLint – eslint:recommended + eqeqeq
 
 ---
 
-> **Hinweis zur Historie:** Die folgenden Versions-Einträge beschreiben den jeweiligen
-> historischen Stand – einschließlich des **alten** Panels. Für das aktuelle Panel gilt
-> der Abschnitt „Aktuelles Control-Panel“ oben; dort steht auch, dass Rechtsklick heute
-> nur noch auf den Button `.r34-panel-btn` reagiert.
+> **Hinweis zur Historie:** Die Einträge **v5.40, v5.41, v5.43 und v5.44** stehen nur in
+> [`CHANGELOG.md`](CHANGELOG.md) (volle Texte); hier werden sie nicht doppelt geführt.
+> **v5.45** (Branch `test/New-UI-Panel`) steht oben unter „Aktuelles Control-Panel“.
+> **v5.42** hat in keiner der beiden Dateien einen Eintrag.
+>
+> Die folgenden Versions-Einträge beschreiben den jeweiligen historischen Stand –
+> einschließlich des **alten** Panels. Für das aktuelle Panel gilt der Abschnitt
+> „Aktuelles Control-Panel“ oben; dort steht auch, dass Rechtsklick heute nur noch auf
+> den Button `.r34-panel-btn` reagiert.
 
 ## v4.51 – Ausgangsbasis (erster beigefügter Stand)
 
