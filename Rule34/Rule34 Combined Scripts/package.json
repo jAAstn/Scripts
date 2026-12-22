@@ -12,6 +12,7 @@
     "test:webm": "node test/tag-hider-webm.test.mjs",
     "test:panel": "node test/panel.test.mjs",
     "test:full": "node test/full-combined.test.mjs",
+    "test:favs": "node test/favorites-integration.test.mjs",
     "test:brave": "node tools/brave-e2e.mjs",
     "test:features": "node test/features.test.mjs",
     "test:smoke": "node --no-experimental-webstorage tools/smoke-test.js",

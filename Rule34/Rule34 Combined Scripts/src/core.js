@@ -40,6 +40,9 @@
         trackViewed: true,
         trackDownloaded: true,
         thumbMarks: true,
+        favoritesEnhancer: true,
+        favHighlight: true,
+        favGallery: true,
     };
 
     const getRoute = (href = location.href) => {

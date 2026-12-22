@@ -1,7 +1,8 @@
 # CHANGELOG – Rule34 Combined Scripts
 
 > Userscript für https://rule34.xxx – kombiniert mehrere Helfer: Tag Hider++ (SmartSkip+),
-> R34-Kontrollpanel, Favoriten-/Performance-/Visual-Tweaks, API-Key-Support.
+> R34-Kontrollpanel, Favoriten-/Performance-/Visual-Tweaks, API-Key-Support,
+> integrierter Rule34 Favorites Enhancer inkl. Google-Drive-Export/Import.
 
 ## ⚠️ WICHTIG FÜR KI-AGENTEN (bitte zuerst lesen)
 
@@ -13,9 +14,18 @@
    - `TAG` = IIFE-Modul des Tag Hider++/SmartSkip+ (Regeln, Cache, Verstecken, Toggle).
    - `setupControlPanel()` = Einstellungsfenster im Steamy34-Stil (Button `.r34-panel-btn`,
      Overlay `.r34-panel-overlay`, Dialog `.r34-panel`; Sektionen Core/Performance/Visual/
-     Viewed & downloaded/Infinite scroll/API key/SmartSkip+/Saved searches/Help;
-     Schalter, Suche, Entwurf + Save/Cancel; Tests: `npm run test:panel`). Rechtsklick
-     blendet nur den Button aus (Alt+P holt ihn zurück).
+     Viewed & downloaded/Favorites/Infinite scroll/API key & Drive/SmartSkip+/Saved
+     searches/Help; Schalter, Suche, Entwurf + Save/Cancel; Tests: `npm run test:panel`).
+     Rechtsklick blendet nur den Button aus (Alt+P holt ihn zurück).
+   - Favorites-Enhancer-Module (`fav-core`, `fav-storage`, `fav-api`, `fav-drive`,
+     `fav-highlight`, `fav-ui`, `fav-scan`): `setupFavoritesEnhancer()` /
+     `refreshFavoritesRoute()` (`fav-scan.js`), `setupFavoriteHighlight()` /
+     `refreshFavoriteHighlights()` (`fav-highlight.js`), `scan()`/`retryFailedPages()`/
+     `cancelScan()`/`setAutoScanInterval()` (`fav-scan.js`), `openExportDialog()` /
+     `openImportDialog()` (`fav-ui.js`), Score-Nachtrag per `getStoredCredentials()`
+     (`fav-api.js` ← `api.js`), Drive-Client-ID `loadDriveClientId()` /
+     `saveDriveClientId()` / `removeDriveClientId()` (`fav-drive.js`, Storage
+     `localStorage: driveClientId`).
    - Sidebar-Module (`refreshBlacklistedSidebar`, `createBlacklistedSidebar`,
      `integrateBlacklistedSidebar`, `setupSidebarIntegration`) = Navbar-/Sidebar-Steuerung.
    - `handleUrlChangeImmediate()` + `scheduleRouteScan()` + `runAll()` = SPA-Navigations-Maschine
@@ -23,11 +33,80 @@
    - `removeDuplicateThumbnails` / `hideEmptyThumbSpans` / `hideBlacklisted` = entfernen
      Duplikate/leere Container/Blacklist-Elemente (Achtung: können Inhalte wirklich löschen).
 3. **Storage:** Zustand in `GM_setValue/GM_getValue`, UI-Schalter in `localStorage`
-   (Keys siehe Tabelle am Ende), zuletzt geöffnete Panel-Sektion in `sessionStorage`.
+   (Keys siehe Tabelle am Ende; Favorites: `driveClientId`, `autoScan`, `borderFavs`,
+   `prevFavCount`, `userId`, `fromBack`, `removalQueue`, `additionalQueue`),
+   Favorites-Cache in IndexedDB `R34FavDB/favoritesStore` (`allImagesPayload`,
+   `scanPartial`), zuletzt geöffnete Panel-Sektion in `sessionStorage`.
 
 ---
 
-## ✨ Aktuell (Branch `testing/Full-Combined`, v5.46) – Panel-Tuning, API-Key-Seite, FastView++, Viewed/Downloaded-Stats
+## ✨ Aktuell (Branch `testing/Full-Fav-Combined`, v5.47) – Favorites Enhancer integriert, API-Key & Google Drive im Panel
+
+**Ziel:** Branch `testing/Full-Fav-Combined` auf Basis von `test/New-UI-Panel` (mit der
+Panel-/FastView-/Tuning-Arbeit aus `testing/Full-Combined` gemergt): den kompletten
+`Rule34 Favorites Enhancer` als Feature-Module + Panel-Sektion integrieren,
+`[v5.0.1]R34 FastView++.js` bleibt als schaltbares Feature erhalten, und ein
+gemeinsamer Panel-Bereich „API key & Drive“ nimmt rule34-API-Key und Google-Drive-
+Client-ID auf. Version per `npm run build` auf **v5.47** erhöht.
+
+**Änderungen:**
+- **Favorites-Enhancer portiert (neu, flat in `src/`):**
+  - `fav-core.js` (Defaults/State `loadFavState`, `apiFetch`, Rate-Limiter,
+    Thumb-Rendering), `fav-storage.js` (IndexedDB `R34FavDB/favoritesStore`:
+    `allImagesPayload` + `scanPartial`; LocalStorage-Queues `removalQueue`/`additionalQueue`),
+    `fav-api.js` (Favoriten-Seiten laden, Resume, Score-Nachtrag per rule34-API nur mit
+    gespeicherten Panel-Credentials via `getStoredCredentials()`, HTML-Fallback),
+    `fav-drive.js` (Google Drive: GIS-Token, Scope `drive.file`, Upload/Download von
+    `r34-favorites-*.json`, Client-ID in `localStorage: driveClientId`),
+    `fav-highlight.js` (roter Rahmen + `addFav`-Hook auf `window`, guarded für
+    Sandbox/Testumgebungen, `refreshFavoriteHighlights()` für SPA-Routen),
+    `fav-ui.js` (Toolbar `#r34-fav-toolbar`, Fortschritt, Cache-Panel, Export-/Import-
+    Dialoge als `.r34-fav-modal-overlay` mit Esc; Toolbar-Zeile 2 + Cache-Panel im
+    Fluss-Layout statt `position:absolute`, damit sie nicht mit dem Panel-Button kollidiert),
+    `fav-scan.js` (Integration: `setupFavoritesEnhancer()`, `refreshFavoritesRoute()`,
+    `scan()`, `retryFailedPages()`, `cancelScan()`, Auto-Scan `off`/`5min`/`15min` in
+    `localStorage: autoScan`; kein Auto-Start).
+  - Die Favorites-API nutzt keine Build-Env-Variablen mehr, sondern die im Panel
+    gespeicherten Zugangsdaten.
+- **Flags & Init:** `DEFAULT_CONFIG` +3 Flags → **24** (`favoritesEnhancer`,
+  `favHighlight`, `favGallery`). `init.js` startet Favorites abhängig von den Flags,
+  aktualisiert Highlights/Route bei URL-Wechseln und überspringt `markFavoritedThumbs()`
+  bei aktivem `favoritesEnhancer && favHighlight` (kein Doppelrahmen).
+- **Panel (`src/panel.js`, `src/css.js`):** Sektion **Favorites** (Switches, Status aus
+  dem IndexedDB-Cache, Scan/Retry/Cancel/Export/Import, Auto-Scan-Auswahl mit
+  `setSelectValue`), Sektion **API key** heißt jetzt **API key & Drive** mit zweiter Karte
+  `#r34-panel-drive-card` (Client-ID-Feld, Save/Remove, Status, Anleitung); Suche und
+  Help erweitert; Esc-Guard beachtet `.r34-fav-modal-overlay`. Neue CSS-Klassen
+  `.r34-panel-select`, `.r34-panel-steps`, `.r34-panel-fav-status`, `.r34-panel-plain a`.
+- **API (`src/api.js`):** unverändert exportierte Helfer; Drive-Client-ID bleibt getrennt
+  in `localStorage` (kompatibel zum eigenständigen Enhancer).
+- **Userscript-Header (`build.js`):** `@connect *` durch die tatsächlich genutzten
+  Hosts ersetzt: `rule34.xxx`, `api.rule34.xxx`, `api-cdn.rule34.xxx`,
+  `api-cdn-mp4.rule34.xxx`, `wimg.rule34.xxx`, `ws-cdn-video.rule34.xxx`,
+  `www.googleapis.com`, `accounts.google.com`.
+- **Tests:** `test/panel.test.mjs` auf **178 Prüfungen** erweitert; neu
+  `test/favorites-integration.test.mjs` (**97 Prüfungen**, `npm run test:favs`)
+  für Core, IndexedDB-Cache/Queues, Score-Nachtrag, Drive, Highlight/addFav, Toolbar/Scan;
+  `tools/brave-e2e.mjs` auf **62 Prüfungen** erweitert (Favorites-Highlight, Favorites-
+  Sektion, Auto-Scan, Drive-ID, gemockte Favoriten-Seite mit Scan/Export/Modal);
+  `tools/check-imports.mjs` versteht jetzt `import … as …`-Aliase.
+- **Übernommen aus `testing/Full-Combined` (Merge `b486912`):** Infinite-Scroll-Tuning
+  (Preload-/Park-Distanz, Load-Distanz, Dividers/Parken), FastView++ als Feature,
+  API-Key-Bereich, Viewed-/Downloaded-Stats (v5.46, Details im folgenden Eintrag).
+- **Doku:** README und `docs/architecture.md` auf v5.47, 27 Module, neue Sektionen,
+  Modul-Tabelle und Storage-Keys (Favorites) aktualisiert.
+
+**Betroffen:** neu `src/fav-core.js`, `src/fav-storage.js`, `src/fav-api.js`,
+`src/fav-drive.js`, `src/fav-highlight.js`, `src/fav-ui.js`, `src/fav-scan.js`,
+`test/favorites-integration.test.mjs`; geändert `src/core.js`, `src/init.js`,
+`src/panel.js`, `src/css.js`, `test/panel.test.mjs`, `tools/brave-e2e.mjs`,
+`tools/check-imports.mjs`, `build.js`, `package.json`, `package-lock.json`, README,
+`docs/architecture.md`, `CHANGELOG.md`; Build-Artefakt `Rule34 Combined Scripts.js`
+(@version 5.47).
+
+---
+
+## v5.46 (Branch `testing/Full-Combined`) – Panel-Tuning, API-Key-Seite, FastView++, Viewed/Downloaded-Stats
 
 **Ziel:** Branch `testing/Full-Combined` auf Basis von `test/New-UI-Panel`: Infinite-Scroll-Werte
 im Panel einstellbar, Dividers an/aus, `[v5.0.1]R34 FastView++.js` als Feature mit

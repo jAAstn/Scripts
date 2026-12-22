@@ -23,6 +23,13 @@ const EXPORTS = {
     'cloudflare.js': ['setupCloudflareUi', 'showCloudflarePill', 'hideCloudflarePill', 'cloudflareInline', 'cloudflarePassed', 'openCloudflarePanel'],
     'saved-searches.js': ['normalizeSearchUrl', 'parseSavedSearches', 'labelForSavedSearch', 'currentSearchUrl', 'getSavedSearches', 'notifySavedSearchesChanged', 'isSearchSaved', 'saveSearch', 'removeSavedSearch', 'saveCurrentSearch'],
     'support.js': ['HEALTH_LIMITS', 'evaluateHealth', 'setupPerformanceWatch'],
+    'fav-core.js': ['DB_NAME', 'STORE_NAME', 'CACHE_VERSION', 'PageType', 'getPageType', 'state', 'getIdFromUrl', 'getPostIdFromLink', 'getImageId', 'getThumbImgId', 'parseStoredJson', 'parseFavoriteCount', 'favoritePageCountFromPid', 'indexOfCachedId', 'normalizeCacheImages'],
+    'fav-storage.js': ['openDB', 'idbSet', 'idbGet', 'idbDelete', 'loadAllImagesFromIndexedDB', 'saveAllImagesToIndexedDB', 'savePartialScan', 'loadPartialScan', 'clearPartialScan', 'collectStorageSnapshot', 'restoreStorageSnapshot', 'loadSavedData', 'loadSavedUserId', 'getStoredQueue', 'getRemovalQueue', 'clearRemovalQueue', 'addToRemovalQueue', 'removeFromRemovalQueue', 'getAdditionalQueue', 'clearAdditionalQueue', 'addToAdditionalQueue', 'removeFromAdditionalQueue', 'saveQueuesDebounced'],
+    'fav-api.js': ['RequestError', 'AbortError', 'RateLimiter', 'pageRequestLimiter', 'metadataRequestLimiter', 'isRetryableStatus', 'isRetryableError', 'isAbortError', 'parseRetryAfter', 'getRetryDelayMs', 'getFavoritesCount', 'addFavorite', 'removeFavorite', 'fetchFavoritesPage', 'API_CONFIG', 'buildOfficialPostUrl', 'pickPostMetadata', 'selectEnrichmentCandidates', 'fetchPostMetadata', 'enrichPostMetadata'],
+    'fav-drive.js': ['DRIVE_SCOPE', 'DRIVE_CLIENT_ID_KEY', 'normalizeClientId', 'loadDriveClientId', 'saveDriveClientId', 'buildExportFileName', 'loadGoogleIdentity', 'preloadGoogleIdentity', 'requestDriveToken', 'listDriveExports', 'downloadDriveExport', 'uploadDriveExport', 'normalizeExportName'],
+    'fav-highlight.js': ['highlightFavs', 'refreshFavoriteHighlights'],
+    'fav-ui.js': ['displayScanStatus', 'getFilteredResults', 'applyCurrentFiltersAndRender', 'renderResultsToGalleryChunked', 'createHeaderUI', 'refreshCacheInfo', 'updateNewButtonState', 'openExportDialog', 'openImportDialog', 'importFavoritesData', 'toggleCachePanel'],
+    'fav-scan.js': ['extractImagesAndTags', 'sortScanResultsByPage', 'setScanInProgress', 'resetScanStatus', 'markScanIncomplete', 'retryFailedPages', 'scan', 'cancelScan', 'applyAutoScanSetting', 'initAutoScan', 'setupFavoritesEnhancer', 'refreshFavoritesRoute', 'setAutoScanInterval', 'getAutoScanInterval'],
 };
 
 const files = Object.keys(EXPORTS);
@@ -39,7 +46,7 @@ for (const f of files) {
 
     const imported = new Set(
         [...code.matchAll(/import\s*\{([^}]+)\}\s*from/g)]
-            .flatMap(m => m[1].split(',').map(x => x.trim()))
+            .flatMap(m => m[1].split(',').map(x => x.trim().split(/\s+as\s+/)[0].trim()))
     );
     const definedLocally = new Set(
         [...code.matchAll(/(?:const|function|let|var)\s+([A-Za-z_$][\w$]*)/g)]

@@ -102,6 +102,9 @@ export const PANEL_CSS = [
     '.r34-panel-num{width:96px;height:30px;padding:0 8px;border-radius:8px;font:600 12.5px ui-monospace,Consolas,monospace;background:#1a1a1f!important;border:1px solid #34343c!important;color:#e6e6ea!important;text-align:right}',
     '.r34-panel-num:focus{outline:none;border-color:#8b3dff!important}',
     '.r34-panel-unit{min-width:24px;font-size:11.5px;color:#9a9aa3!important}',
+    // Auswahlfeld (Favorites: Auto-Scan)
+    '.r34-panel-select{height:32px;min-width:160px;padding:0 10px;border-radius:8px;font:600 12.5px system-ui,-apple-system,"Segoe UI",sans-serif;background:#1a1a1f!important;border:1px solid #34343c!important;color:#e6e6ea!important;cursor:pointer}',
+    '.r34-panel-select:focus{outline:none;border-color:#8b3dff!important}',
     // API-Key-Seite (Steamy34-Vorbild)
     '.r34-panel-apihero{display:flex;align-items:center;gap:12px;padding:12px 14px;margin:6px 0;border-radius:12px;border:1px solid rgba(95,208,138,.35)!important;background:rgba(95,208,138,.08)!important;color:#cfeedd!important;font-size:12.5px;line-height:1.45}',
     '.r34-panel-apihero b{color:#9fe3b8!important}',
@@ -115,6 +118,10 @@ export const PANEL_CSS = [
     '.r34-panel-apikey-status.r34-panel-apikey-bad{color:#ff8a8a!important}',
     '.r34-panel-apikey-actions{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}',
     '.r34-panel-api-terms{font-size:11.5px;color:#8e8e9a!important}',
+    '.r34-panel-steps{margin:4px 0 10px;padding-left:20px;font-size:12.5px;line-height:1.55;color:#c9c9d1!important}',
+    '.r34-panel-steps li{margin:2px 0}',
+    '.r34-panel-plain a{color:#8ab4f8!important}',
+    '.r34-panel-fav-status{padding:0 14px;margin:10px 0 2px}',
     // Schalter (wie steamy34: graue Spur, Pink-Lila-Verlauf wenn an)
     '.r34-sw{position:relative;display:inline-block;width:40px;height:22px;cursor:pointer}',
     '.r34-sw input{position:absolute;opacity:0;width:0;height:0}',

@@ -2,7 +2,7 @@
 // @name         Rule34 Combined Scripts
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      5.46
+// @version      5.47
 // @description  Combines multiple scripts for rule34 with performance improvements, UI Panel, API key support + integrated Tag Hider++ (live toggle, no reload).
 // @match        https://rule34.xxx/*
 // @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAAAAGVQALYondf////+67aQPAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC
@@ -14,7 +14,14 @@
 // @grant        GM.setValue
 // @grant        GM.xmlHttpRequest
 // @grant        unsafeWindow
-// @connect      *
+// @connect      rule34.xxx
+// @connect      api.rule34.xxx
+// @connect      api-cdn.rule34.xxx
+// @connect      api-cdn-mp4.rule34.xxx
+// @connect      wimg.rule34.xxx
+// @connect      ws-cdn-video.rule34.xxx
+// @connect      www.googleapis.com
+// @connect      accounts.google.com
 // @run-at       document-end
 // @tag          Eigene Scripts
 // @noframes
@@ -28,6 +35,13 @@
     window.__r34CombinedV50Active = true;
 
 (() => {
+  var __typeError = (msg) => {
+    throw TypeError(msg);
+  };
+  var __accessCheck = (obj, member, msg) => member.has(obj) || __typeError("Cannot " + msg);
+  var __privateAdd = (obj, member, value) => member.has(obj) ? __typeError("Cannot add the same private member more than once") : member instanceof WeakSet ? member.add(obj) : member.set(obj, value);
+  var __privateMethod = (obj, member, method) => (__accessCheck(obj, member, "access private method"), method);
+
   // src/core.js
   var observers = [];
   var API_KEY_NAME = "r34_api_key";
@@ -67,7 +81,10 @@
     fastView: true,
     trackViewed: true,
     trackDownloaded: true,
-    thumbMarks: true
+    thumbMarks: true,
+    favoritesEnhancer: true,
+    favHighlight: true,
+    favGallery: true
   };
   var getRoute = (href = location.href) => {
     const url = new URL(href, location.href);
@@ -501,6 +518,9 @@
     ".r34-panel-num{width:96px;height:30px;padding:0 8px;border-radius:8px;font:600 12.5px ui-monospace,Consolas,monospace;background:#1a1a1f!important;border:1px solid #34343c!important;color:#e6e6ea!important;text-align:right}",
     ".r34-panel-num:focus{outline:none;border-color:#8b3dff!important}",
     ".r34-panel-unit{min-width:24px;font-size:11.5px;color:#9a9aa3!important}",
+    // Auswahlfeld (Favorites: Auto-Scan)
+    '.r34-panel-select{height:32px;min-width:160px;padding:0 10px;border-radius:8px;font:600 12.5px system-ui,-apple-system,"Segoe UI",sans-serif;background:#1a1a1f!important;border:1px solid #34343c!important;color:#e6e6ea!important;cursor:pointer}',
+    ".r34-panel-select:focus{outline:none;border-color:#8b3dff!important}",
     // API-Key-Seite (Steamy34-Vorbild)
     ".r34-panel-apihero{display:flex;align-items:center;gap:12px;padding:12px 14px;margin:6px 0;border-radius:12px;border:1px solid rgba(95,208,138,.35)!important;background:rgba(95,208,138,.08)!important;color:#cfeedd!important;font-size:12.5px;line-height:1.45}",
     ".r34-panel-apihero b{color:#9fe3b8!important}",
@@ -514,6 +534,10 @@
     ".r34-panel-apikey-status.r34-panel-apikey-bad{color:#ff8a8a!important}",
     ".r34-panel-apikey-actions{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}",
     ".r34-panel-api-terms{font-size:11.5px;color:#8e8e9a!important}",
+    ".r34-panel-steps{margin:4px 0 10px;padding-left:20px;font-size:12.5px;line-height:1.55;color:#c9c9d1!important}",
+    ".r34-panel-steps li{margin:2px 0}",
+    ".r34-panel-plain a{color:#8ab4f8!important}",
+    ".r34-panel-fav-status{padding:0 14px;margin:10px 0 2px}",
     // Schalter (wie steamy34: graue Spur, Pink-Lila-Verlauf wenn an)
     ".r34-sw{position:relative;display:inline-block;width:40px;height:22px;cursor:pointer}",
     ".r34-sw input{position:absolute;opacity:0;width:0;height:0}",
@@ -2125,7 +2149,3094 @@
   };
 
   // src/version.js
-  var VERSION = "5.46";
+  var VERSION = "5.47";
+
+  // src/fav-core.js
+  var DB_NAME = "R34FavDB";
+  var STORE_NAME = "favoritesStore";
+  var CACHE_VERSION = 4;
+  var PageType = {
+    FAVORITE_VIEW: "FAVORITE_VIEW",
+    POST_LIST: "POST_LIST",
+    POST_VIEW: "POST_VIEW",
+    UNKNOWN: "UNKNOWN"
+  };
+  function getPageType(href) {
+    const url = typeof href === "string" ? href : (typeof location !== "undefined" && location ? location.href : "") || (typeof window !== "undefined" && window && window.location ? window.location.href : "");
+    if (url.includes("page=favorites&s=view&id=")) return PageType.FAVORITE_VIEW;
+    if (url.includes("page=post&s=list")) return PageType.POST_LIST;
+    if (url.includes("page=post&s=view")) return PageType.POST_VIEW;
+    return PageType.UNKNOWN;
+  }
+  var pageType = getPageType();
+  var state = {
+    allImages: [],
+    loadedImages: [],
+    images: void 0,
+    results: [],
+    allImageIds: /* @__PURE__ */ new Set(),
+    resultIds: /* @__PURE__ */ new Set(),
+    fromBack: false,
+    needScan: false,
+    fullScan: false,
+    actualFavCount: void 0,
+    // true, wenn actualFavCount nur aus der Seitenzahl der Favoriten-Seite
+    // abgeleitet ist (Profil-Count nicht abrufbar) – dann nie als Baseline speichern.
+    favCountEstimated: false,
+    scanProgress: null,
+    // { loaded, total, startedAt } während eines pagedFetch
+    partialScanInfo: null,
+    // { loaded, total } eines unterbrochenen Scans (IndexedDB)
+    lastScanError: null,
+    // letzter Netzwerk-/Seitenfehler für das Cache-Panel
+    prevFavCount: void 0,
+    appendLoadedSave: false,
+    prevUserId: void 0,
+    lastImageId: void 0,
+    userId: void 0,
+    borderFavs: true,
+    queueSaveTimeout: null,
+    removalQueueCache: /* @__PURE__ */ new Set(),
+    additionalQueueCache: /* @__PURE__ */ new Set(),
+    scanInProgress: false,
+    scanIncomplete: false,
+    scanAbortController: null,
+    failedScanPages: /* @__PURE__ */ new Set(),
+    searchButton: null,
+    retryButton: null,
+    cancelButton: null,
+    undoButton: null,
+    lastRemoved: null,
+    favCountOnLastUpdate: void 0,
+    indexedDbImagesPromise: null,
+    // ── Feature-State ─────────────────────────────────────────────────────────
+    // newSinceLastScan wird von fav-scan.js bei jedem abgeschlossenen Scan aus dem
+    // Cache-Vergleich befüllt (Diff-Modus in fav-ui.js).
+    showOnlyNew: false,
+    newSinceLastScan: /* @__PURE__ */ new Set(),
+    // IDs, die beim letzten Scan neu hinzukamen
+    baseResults: null,
+    // unsortierte Basisliste für "Original"-Sortierung
+    autoScanInterval: "off",
+    // 'off' | '5min' | '15min' (localStorage: autoScan)
+    autoScanTimer: null,
+    // setInterval-Handle des Auto-Scans
+    newButton: null
+    // Diff-Modus-Toggle
+  };
+  function getIdFromUrl() {
+    const url = (typeof window !== "undefined" && window && window.location ? window.location.href : "") || (typeof location !== "undefined" && location ? location.href : "");
+    const idx = url.indexOf("id=");
+    if (idx === -1) return null;
+    const start = idx + 3;
+    const end = url.indexOf("&", start);
+    return url.substring(start, end === -1 ? url.length : end);
+  }
+  function getPostIdFromLink(link) {
+    if (!link) return null;
+    try {
+      return new URL(link, document.baseURI).searchParams.get("id");
+    } catch {
+      return link.match(/[?&]id=([^&]+)/)?.[1] || null;
+    }
+  }
+  function getImageId(image) {
+    if (!image) return null;
+    const link = typeof image.link === "string" ? image.link : image.closest?.("a[href]")?.href;
+    const linkedId = getPostIdFromLink(link);
+    if (linkedId) return String(linkedId);
+    if (!image.closest && image.id !== void 0 && image.id !== null) {
+      const cachedId = String(image.id);
+      if (/^\d+$/.test(cachedId)) return cachedId;
+    }
+    return getThumbImgId(image);
+  }
+  function getThumbImgId(img) {
+    const link = img?.closest?.("a[href]");
+    const postId = getPostIdFromLink(link?.href);
+    if (postId) return String(postId);
+    const legacyId = img?.src?.split("?")[1];
+    return /^\d+$/.test(legacyId || "") ? legacyId : null;
+  }
+  function parseStoredJson(value, fallback) {
+    if (!value || value === "undefined") return fallback;
+    try {
+      return JSON.parse(value);
+    } catch {
+      return fallback;
+    }
+  }
+  function parseFavoriteCount(value) {
+    const digits = String(value ?? "").replace(/[^0-9]/g, "");
+    if (!digits) return null;
+    const count = Number(digits);
+    return Number.isSafeInteger(count) && count >= 0 ? count : null;
+  }
+  function favoritePageCountFromPid(maxPid, perPage = 50) {
+    const pid = Number(maxPid);
+    if (!Number.isFinite(pid) || pid < 0 || !Number.isFinite(perPage) || perPage < 1) return null;
+    const pages = Math.floor(pid / perPage) + 1;
+    return Number.isSafeInteger(pages) && pages > 0 ? pages : null;
+  }
+  function indexOfCachedId(images, id) {
+    if (!Array.isArray(images) || id === null || id === void 0) return -1;
+    const target = String(id);
+    return images.findIndex((img) => String(img?.id ?? getPostIdFromLink(img?.link)) === target);
+  }
+  function normalizeCacheImages(payload) {
+    if (Array.isArray(payload)) return payload.filter((image) => image && image.id);
+    if (!payload || typeof payload !== "object" || !Array.isArray(payload.images)) return [];
+    const version = Number(payload.version);
+    if (Number.isFinite(version) && version > CACHE_VERSION) return [];
+    return payload.images.filter((image) => image && image.id);
+  }
+
+  // src/fav-storage.js
+  var dbPromise = null;
+  function openDB() {
+    if (dbPromise) return dbPromise;
+    const current = new Promise((resolve, reject) => {
+      const request2 = indexedDB.open(DB_NAME, 1);
+      request2.onupgradeneeded = (e) => {
+        const db = e.target.result;
+        if (!db.objectStoreNames.contains(STORE_NAME)) {
+          db.createObjectStore(STORE_NAME);
+        }
+      };
+      request2.onsuccess = () => {
+        const db = request2.result;
+        db.onversionchange = () => db.close();
+        db.onclose = () => {
+          if (dbPromise === current) dbPromise = null;
+        };
+        resolve(db);
+      };
+      request2.onerror = () => {
+        if (dbPromise === current) dbPromise = null;
+        reject(request2.error);
+      };
+    });
+    dbPromise = current;
+    return current;
+  }
+  async function idbSet(key, val) {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, "readwrite");
+      const store = tx.objectStore(STORE_NAME);
+      store.put(val, key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error || new Error("IndexedDB transaction failed"));
+      tx.onabort = () => reject(tx.error || new Error("IndexedDB transaction aborted"));
+    });
+  }
+  async function idbGet(key) {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, "readonly");
+      const store = tx.objectStore(STORE_NAME);
+      const request2 = store.get(key);
+      request2.onsuccess = () => resolve(request2.result);
+      request2.onerror = () => reject(request2.error);
+    });
+  }
+  async function idbDelete(key) {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, "readwrite");
+      const store = tx.objectStore(STORE_NAME);
+      store.delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error || new Error("IndexedDB transaction failed"));
+      tx.onabort = () => reject(tx.error || new Error("IndexedDB transaction aborted"));
+    });
+  }
+  async function loadAllImagesFromIndexedDB(callback) {
+    try {
+      if (!state.indexedDbImagesPromise) {
+        state.indexedDbImagesPromise = (async () => {
+          let payload = await idbGet("allImagesPayload");
+          if (!payload && state.userId) {
+            payload = await idbGet(`allImagesPayload:${state.userId}`);
+            if (payload) await idbSet("allImagesPayload", payload);
+          }
+          if (!payload) return [];
+          const normalizedImages = normalizeCacheImages(payload);
+          if (!normalizedImages.length && payload.images?.length) return [];
+          if (!Array.isArray(payload) && Number(payload.version) !== CACHE_VERSION) {
+            await idbSet("allImagesPayload", {
+              ...payload,
+              version: CACHE_VERSION,
+              images: normalizedImages
+            });
+          }
+          return normalizedImages;
+        })();
+      }
+      callback(await state.indexedDbImagesPromise);
+    } catch (e) {
+      console.error("Fehler beim Laden (IDB):", e);
+      callback([]);
+    }
+  }
+  function mapImageForCache(img) {
+    if (!img) return null;
+    const id = getImageId(img);
+    if (!id) return null;
+    const src = typeof img.getAttribute === "function" ? img.getAttribute("src") : img.src;
+    const page = Number.isFinite(img.__r34Page) ? img.__r34Page : Number.isFinite(img.page) ? img.page : null;
+    return { src, link: `index.php?page=post&s=view&id=${id}`, id, score: img.score, page };
+  }
+  async function saveAllImagesToIndexedDB() {
+    const data = state.allImages.map(mapImageForCache).filter(Boolean);
+    if (state.appendLoadedSave) {
+      data.push(...state.loadedImages.map(mapImageForCache).filter(Boolean));
+    }
+    const payload = {
+      version: CACHE_VERSION,
+      userId: state.userId,
+      updatedAt: Date.now(),
+      images: data
+    };
+    try {
+      await idbSet("allImagesPayload", payload);
+    } catch (e) {
+      console.error("Speichern in IndexedDB fehlgeschlagen:", e);
+      throw e;
+    }
+    return data.length;
+  }
+  var PARTIAL_SCAN_KEY = "scanPartial";
+  async function savePartialScan({ totalPages, loadedPages }) {
+    const images = state.allImages.map(mapImageForCache).filter(Boolean);
+    await idbSet(PARTIAL_SCAN_KEY, {
+      userId: state.userId,
+      totalPages,
+      loadedPages: [...loadedPages],
+      updatedAt: Date.now(),
+      images
+    });
+    return images.length;
+  }
+  async function loadPartialScan() {
+    try {
+      return await idbGet(PARTIAL_SCAN_KEY);
+    } catch (e) {
+      console.warn("Teilfortschritt konnte nicht gelesen werden:", e?.message || e);
+      return null;
+    }
+  }
+  async function clearPartialScan() {
+    try {
+      await idbDelete(PARTIAL_SCAN_KEY);
+      return true;
+    } catch (e) {
+      console.warn("Teilfortschritt konnte nicht gel\xF6scht werden:", e?.message || e);
+      return false;
+    }
+  }
+  var SNAPSHOT_LS_KEYS = ["removalQueue", "additionalQueue", "fromBack", "prevFavCount", "userId", "borderFavs"];
+  var SNAPSHOT_COOKIE_NAMES = ["user_id"];
+  function collectStorageSnapshot() {
+    const snapshot = {};
+    for (const key of SNAPSHOT_LS_KEYS) {
+      const value = localStorage.getItem(key);
+      if (value !== null) snapshot[key] = value;
+    }
+    const cookies = document.cookie ? Object.fromEntries(
+      document.cookie.split(";").map((c) => c.trim()).filter(Boolean).map((c) => {
+        const i = c.indexOf("=");
+        return [c.slice(0, i), c.slice(i + 1)];
+      })
+    ) : {};
+    for (const name of SNAPSHOT_COOKIE_NAMES) {
+      if (cookies[name] !== void 0) snapshot[name] = cookies[name];
+    }
+    return snapshot;
+  }
+  function restoreStorageSnapshot(snapshot) {
+    if (!snapshot || typeof snapshot !== "object") return;
+    for (const [key, value] of Object.entries(snapshot)) {
+      if (key === "user_id") {
+        document.cookie = `user_id=${value}; path=/; domain=.rule34.xxx; max-age=31536000; SameSite=Lax`;
+      } else if (SNAPSHOT_LS_KEYS.includes(key)) {
+        localStorage.setItem(key, String(value));
+      }
+    }
+  }
+  function loadSavedData() {
+    const savedborderFavs = localStorage.getItem("borderFavs");
+    state.borderFavs = parseStoredJson(savedborderFavs, true);
+    const scopedFromBackKey = state.userId ? `fromBack:${state.userId}` : null;
+    const savedFromBack = localStorage.getItem("fromBack") ?? (scopedFromBackKey ? localStorage.getItem(scopedFromBackKey) : null);
+    state.fromBack = parseStoredJson(savedFromBack, false);
+    localStorage.removeItem("fromBack");
+    if (scopedFromBackKey) localStorage.removeItem(scopedFromBackKey);
+    const savedPrevFavCount = localStorage.getItem("prevFavCount") ?? (state.userId ? localStorage.getItem(`prevFavCount:${state.userId}`) : null);
+    state.prevFavCount = parseStoredJson(savedPrevFavCount, 0);
+    state.prevUserId = loadSavedUserId();
+  }
+  function loadSavedUserId() {
+    const saved = localStorage.getItem("userId") ?? (state.userId ? localStorage.getItem(`userId:${state.userId}`) : null);
+    return parseStoredJson(saved, null);
+  }
+  function getStoredQueue(key) {
+    const raw = localStorage.getItem(key) ?? (state.userId ? localStorage.getItem(`${key}:${state.userId}`) : null);
+    const value = parseStoredJson(raw, []);
+    return Array.isArray(value) ? value : [];
+  }
+  function getRemovalQueue() {
+    const stored = getStoredQueue("removalQueue");
+    state.removalQueueCache.forEach((id) => stored.push(id));
+    return [...new Set(stored.map(String))];
+  }
+  function clearRemovalQueue() {
+    state.removalQueueCache.clear();
+    localStorage.removeItem("removalQueue");
+  }
+  function addToRemovalQueue(id) {
+    state.removalQueueCache.add(String(id));
+    saveQueuesDebounced();
+  }
+  function removeFromRemovalQueue(id) {
+    const strId = String(id);
+    state.removalQueueCache.delete(strId);
+    let stored = getStoredQueue("removalQueue");
+    stored = stored.filter((x) => String(x) !== strId);
+    localStorage.setItem("removalQueue", JSON.stringify(stored));
+  }
+  function getAdditionalQueue() {
+    const stored = getStoredQueue("additionalQueue");
+    state.additionalQueueCache.forEach((id) => stored.push(id));
+    return [...new Set(stored.map(String))];
+  }
+  function clearAdditionalQueue() {
+    state.additionalQueueCache.clear();
+    localStorage.removeItem("additionalQueue");
+  }
+  function addToAdditionalQueue(id) {
+    state.additionalQueueCache.add(String(id));
+    saveQueuesDebounced();
+  }
+  function removeFromAdditionalQueue(id) {
+    const strId = String(id);
+    state.additionalQueueCache.delete(strId);
+    let stored = getStoredQueue("additionalQueue");
+    stored = stored.filter((x) => String(x) !== strId);
+    localStorage.setItem("additionalQueue", JSON.stringify(stored));
+  }
+  function saveQueuesDebounced() {
+    if (state.queueSaveTimeout) clearTimeout(state.queueSaveTimeout);
+    state.queueSaveTimeout = setTimeout(() => {
+      if (state.removalQueueCache.size > 0) {
+        const stored = new Set(getStoredQueue("removalQueue").map(String));
+        state.removalQueueCache.forEach((id) => stored.add(String(id)));
+        localStorage.setItem("removalQueue", JSON.stringify([...stored]));
+        state.removalQueueCache.clear();
+      }
+      if (state.additionalQueueCache.size > 0) {
+        const stored = new Set(getStoredQueue("additionalQueue").map(String));
+        state.additionalQueueCache.forEach((id) => stored.add(String(id)));
+        localStorage.setItem("additionalQueue", JSON.stringify([...stored]));
+        state.additionalQueueCache.clear();
+      }
+    }, 500);
+  }
+
+  // src/fav-api.js
+  var API_CONFIG = Object.freeze({
+    origin: "https://api.rule34.xxx",
+    timeoutMs: 15e3,
+    maxAttempts: 4,
+    maxBackoffMs: 3e4,
+    retryBaseMs: 1e3,
+    retryJitterMs: 500,
+    page: Object.freeze({
+      concurrency: 2,
+      minIntervalMs: 450,
+      timeoutMs: 2e4
+    }),
+    metadata: Object.freeze({
+      concurrency: 1,
+      minIntervalMs: 1e3,
+      timeoutMs: 1e4,
+      maxItemsPerScan: 5
+    })
+  });
+  var RequestError = class extends Error {
+    constructor(message, { kind = "network", status = 0, retryAfterMs = 0, cause } = {}) {
+      super(message);
+      this.name = "RequestError";
+      this.kind = kind;
+      this.status = status;
+      this.retryAfterMs = retryAfterMs;
+      if (cause !== void 0) this.cause = cause;
+    }
+  };
+  var AbortError = class extends Error {
+    constructor(message = "Request aborted") {
+      super(message);
+      this.name = "AbortError";
+      this.kind = "aborted";
+    }
+  };
+  var RETRYABLE_STATUSES = /* @__PURE__ */ new Set([408, 425, 429, 500, 502, 503, 504]);
+  var NO_RETRY_STATUSES = /* @__PURE__ */ new Set([400, 401, 403, 404, 422]);
+  var CAPTCHA_MARKER = /Rule34\.xxx CAPTCHA|captcha-box/i;
+  var CAPTCHA_COOLDOWN_MS = 3e4;
+  var _RateLimiter_instances, acquire_fn, releaseNext_fn, waitForTurn_fn;
+  var RateLimiter = class {
+    constructor({ concurrency, minIntervalMs }) {
+      __privateAdd(this, _RateLimiter_instances);
+      if (!Number.isInteger(concurrency) || concurrency < 1) {
+        throw new Error("concurrency must be >= 1");
+      }
+      if (!Number.isFinite(minIntervalMs) || minIntervalMs < 0) {
+        throw new Error("minIntervalMs must be >= 0");
+      }
+      this.concurrency = concurrency;
+      this.minIntervalMs = minIntervalMs;
+      this.active = 0;
+      this.nextStartAt = 0;
+      this.queue = [];
+    }
+    async run(fn, signal) {
+      throwIfAborted(signal);
+      await __privateMethod(this, _RateLimiter_instances, acquire_fn).call(this, signal);
+      try {
+        throwIfAborted(signal);
+        await __privateMethod(this, _RateLimiter_instances, waitForTurn_fn).call(this, signal);
+        return await fn();
+      } finally {
+        this.active -= 1;
+        __privateMethod(this, _RateLimiter_instances, releaseNext_fn).call(this);
+      }
+    }
+    // Sperrt wartende und neue Requests für `ms` – z. B. nach einer
+    // Cloudflare-CAPTCHA-Seite, damit nicht alle parallelen Seiten weiterlaufen.
+    pauseFor(ms) {
+      if (!Number.isFinite(ms) || ms <= 0) return;
+      this.nextStartAt = Math.max(this.nextStartAt, Date.now() + ms);
+    }
+  };
+  _RateLimiter_instances = new WeakSet();
+  acquire_fn = async function(signal) {
+    if (this.active < this.concurrency) {
+      this.active += 1;
+      return;
+    }
+    await new Promise((resolve, reject) => {
+      const entry = { resolve, reject, signal, onAbort: null };
+      if (signal) {
+        entry.onAbort = () => {
+          const index = this.queue.indexOf(entry);
+          if (index !== -1) this.queue.splice(index, 1);
+          reject(new AbortError());
+        };
+        signal.addEventListener("abort", entry.onAbort, { once: true });
+      }
+      this.queue.push(entry);
+    });
+  };
+  releaseNext_fn = function() {
+    while (this.queue.length > 0) {
+      const entry = this.queue.shift();
+      if (entry.onAbort) entry.signal?.removeEventListener("abort", entry.onAbort);
+      if (entry.signal?.aborted) {
+        entry.reject(new AbortError());
+        continue;
+      }
+      this.active += 1;
+      entry.resolve();
+      return;
+    }
+  };
+  waitForTurn_fn = async function(signal) {
+    const now = Date.now();
+    const startAt = Math.max(now, this.nextStartAt);
+    this.nextStartAt = startAt + this.minIntervalMs;
+    const waitMs = startAt - now;
+    if (waitMs > 0) await sleep2(waitMs, signal);
+    throwIfAborted(signal);
+  };
+  var pageRequestLimiter = new RateLimiter(API_CONFIG.page);
+  var metadataRequestLimiter = new RateLimiter(API_CONFIG.metadata);
+  function isRetryableStatus(status) {
+    return RETRYABLE_STATUSES.has(status);
+  }
+  function isRetryableError(error) {
+    if (isAbortError(error)) return false;
+    if (error instanceof TypeError) return true;
+    return error instanceof RequestError && (error.kind === "network" || error.kind === "timeout");
+  }
+  function isAbortError(error) {
+    return error instanceof AbortError || error?.name === "AbortError";
+  }
+  function parseRetryAfter(value, now = Date.now()) {
+    if (value === null || value === void 0) return 0;
+    const seconds = Number(value);
+    if (Number.isFinite(seconds) && seconds >= 0) return Math.round(seconds * 1e3);
+    const date = Date.parse(String(value));
+    if (Number.isFinite(date)) return Math.max(0, date - now);
+    return 0;
+  }
+  function getRetryDelayMs(attempt, { retryAfterMs = 0, random = Math.random } = {}) {
+    const exponential = API_CONFIG.retryBaseMs * 2 ** Math.max(0, attempt - 1);
+    const jitter = Math.floor(random() * API_CONFIG.retryJitterMs);
+    return Math.max(retryAfterMs, Math.min(API_CONFIG.maxBackoffMs, exponential + jitter));
+  }
+  function sleep2(ms, signal) {
+    if (ms <= 0) {
+      throwIfAborted(signal);
+      return Promise.resolve();
+    }
+    return new Promise((resolve, reject) => {
+      let timer;
+      const onAbort = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+        reject(new AbortError());
+      };
+      timer = setTimeout(() => {
+        signal?.removeEventListener("abort", onAbort);
+        resolve();
+      }, ms);
+      if (signal) {
+        if (signal.aborted) onAbort();
+        else signal.addEventListener("abort", onAbort, { once: true });
+      }
+    });
+  }
+  function throwIfAborted(signal) {
+    if (signal?.aborted) throw new AbortError();
+  }
+  function withTimeout(signal, timeoutMs) {
+    const controller = new AbortController();
+    let timedOut = false;
+    let rejectAbort;
+    const abortPromise = new Promise((_, reject) => {
+      rejectAbort = reject;
+    });
+    const onAbort = () => {
+      controller.abort();
+      rejectAbort(new Error("request aborted"));
+    };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      onAbort();
+    }, timeoutMs);
+    if (signal) {
+      if (signal.aborted) onAbort();
+      else signal.addEventListener("abort", onAbort, { once: true });
+    }
+    return {
+      signal: controller.signal,
+      abortPromise,
+      get timedOut() {
+        return timedOut;
+      },
+      cleanup() {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+      }
+    };
+  }
+  function safeUrlForLog(url) {
+    try {
+      const parsed = new URL(url);
+      for (const key of [...parsed.searchParams.keys()]) {
+        if (/key|token|secret|auth/i.test(key)) parsed.searchParams.set(key, "[redacted]");
+      }
+      return parsed.toString();
+    } catch {
+      return "[invalid-url]";
+    }
+  }
+  function responseError(response, url) {
+    return new RequestError(`HTTP ${response.status} for ${safeUrlForLog(url)}`, {
+      kind: response.status >= 400 && response.status < 500 ? "http" : "server",
+      status: response.status,
+      retryAfterMs: parseRetryAfter(response.headers?.get?.("Retry-After"))
+    });
+  }
+  async function request(url, {
+    method = "GET",
+    headers = {},
+    body,
+    signal,
+    timeoutMs = API_CONFIG.timeoutMs,
+    limiter,
+    maxAttempts = API_CONFIG.maxAttempts,
+    responseType = "text",
+    retryDelay = getRetryDelayMs
+  } = {}) {
+    const options = { method, headers, body, signal, timeoutMs, maxAttempts, responseType, retryDelay };
+    if (limiter) return limiter.run(() => requestWithoutLimiter(url, options), signal);
+    return requestWithoutLimiter(url, options);
+  }
+  async function requestWithoutLimiter(url, options) {
+    const {
+      method,
+      headers,
+      body,
+      signal,
+      timeoutMs,
+      maxAttempts,
+      responseType,
+      retryDelay
+    } = options;
+    let lastError;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      throwIfAborted(signal);
+      lastError = null;
+      const timeout = withTimeout(signal, timeoutMs);
+      try {
+        let response;
+        try {
+          const fetchPromise = fetch(url, {
+            method,
+            headers,
+            body,
+            signal: timeout.signal
+          });
+          response = await Promise.race([fetchPromise, timeout.abortPromise]);
+        } catch (error) {
+          if (signal?.aborted) throw new AbortError();
+          if (isAbortError(error) && !timeout.timedOut) throw new AbortError();
+          lastError = timeout.timedOut ? new RequestError(`Request timeout for ${safeUrlForLog(url)}`, { kind: "timeout", cause: error }) : new RequestError(`Network error for ${safeUrlForLog(url)}`, { kind: "network", cause: error });
+        }
+        if (lastError) {
+          if (attempt >= maxAttempts || !isRetryableError(lastError)) throw lastError;
+          await sleep2(retryDelay(attempt, { retryAfterMs: lastError.retryAfterMs }), signal);
+          continue;
+        }
+        if (!response.ok) {
+          const error = responseError(response, url);
+          if (NO_RETRY_STATUSES.has(response.status) || !isRetryableStatus(response.status) || attempt >= maxAttempts) {
+            throw error;
+          }
+          lastError = error;
+          await sleep2(retryDelay(attempt, { retryAfterMs: error.retryAfterMs }), signal);
+          continue;
+        }
+        try {
+          const bodyPromise = responseType === "json" ? response.json() : responseType === "blob" ? response.blob() : response.text();
+          return await Promise.race([bodyPromise, timeout.abortPromise]);
+        } catch (error) {
+          if (signal?.aborted) throw new AbortError();
+          if (isAbortError(error) && !timeout.timedOut) throw new AbortError();
+          if (timeout.timedOut) {
+            throw new RequestError(`Request timeout for ${safeUrlForLog(url)}`, {
+              kind: "timeout",
+              cause: error
+            });
+          }
+          throw new RequestError(`Invalid response body for ${safeUrlForLog(url)}`, {
+            kind: "parse",
+            cause: error
+          });
+        }
+      } catch (error) {
+        if (error instanceof AbortError || error?.name === "AbortError") throw error;
+        if (error instanceof RequestError && (error.kind === "http" || error.kind === "parse")) throw error;
+        lastError = error;
+        if (attempt >= maxAttempts || !isRetryableError(error)) throw error;
+        await sleep2(retryDelay(attempt), signal);
+      } finally {
+        timeout.cleanup();
+      }
+    }
+    throw lastError ?? new RequestError(`Request failed for ${safeUrlForLog(url)}`);
+  }
+  var FAV_COUNT_TTL_MS = 5e3;
+  var favCountCache = { uid: null, value: null, at: 0 };
+  var favCountInFlight = /* @__PURE__ */ new Map();
+  function getFavoritesCount(uid, options = {}) {
+    const { force = false, ...requestOptions } = options;
+    const key = String(uid);
+    const now = Date.now();
+    if (!force && favCountCache.uid === key && now - favCountCache.at < FAV_COUNT_TTL_MS) {
+      return Promise.resolve(favCountCache.value);
+    }
+    if (!favCountInFlight.has(key)) {
+      const requestPromise = request(
+        `https://rule34.xxx/index.php?page=account&s=profile&id=${encodeURIComponent(key)}`,
+        { ...requestOptions, limiter: requestOptions.limiter ?? pageRequestLimiter, responseType: "text" }
+      ).then((html) => {
+        const doc = new DOMParser().parseFromString(html, "text/html");
+        const favLink = Array.from(doc.querySelectorAll("a")).find((a) => a.href.includes("page=favorites&s=view"));
+        if (!favLink || favLink.textContent === null) {
+          throw new RequestError("Favorites link not found", { kind: "parse" });
+        }
+        const count = parseFavoriteCount(favLink.textContent);
+        favCountCache = { uid: key, value: count, at: Date.now() };
+        return count;
+      }).catch((error) => {
+        if (isAbortError(error)) throw error;
+        favCountCache = { uid: key, value: null, at: Date.now() };
+        console.error("Error fetching favorites count:", error.message);
+        return null;
+      }).finally(() => favCountInFlight.delete(key));
+      favCountInFlight.set(key, requestPromise);
+    }
+    return favCountInFlight.get(key);
+  }
+  async function addFavorite(id, options = {}) {
+    try {
+      const text = await request(
+        `https://rule34.xxx/public/addfav.php?id=${encodeURIComponent(id)}`,
+        { ...options, limiter: options.limiter ?? pageRequestLimiter, responseType: "text" }
+      );
+      return Number.parseInt(text, 10) === 3;
+    } catch (error) {
+      if (!isAbortError(error)) console.error("Add favorite failed:", error.message);
+      return false;
+    }
+  }
+  async function removeFavorite(id, options = {}) {
+    try {
+      await request(
+        `https://rule34.xxx/index.php?page=favorites&s=delete&id=${encodeURIComponent(id)}&return`,
+        { ...options, limiter: options.limiter ?? pageRequestLimiter, responseType: "text" }
+      );
+      return true;
+    } catch (error) {
+      if (!isAbortError(error)) console.error("Remove favorite failed:", error.message);
+      throw error;
+    }
+  }
+  async function fetchFavoritesPage(page, options = {}) {
+    const url = `https://rule34.xxx/index.php?page=favorites&s=view&id=${encodeURIComponent(state.userId)}&pid=${page * 50}`;
+    try {
+      const html = await request(url, {
+        ...options,
+        limiter: options.limiter ?? pageRequestLimiter,
+        responseType: "text",
+        timeoutMs: options.timeoutMs ?? API_CONFIG.page.timeoutMs
+      });
+      if (CAPTCHA_MARKER.test(html)) {
+        pageRequestLimiter.pauseFor(CAPTCHA_COOLDOWN_MS);
+        throw new RequestError(`CAPTCHA on page ${page}`, { kind: "challenge", status: 200 });
+      }
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      if (!doc.querySelector(".thumb img[src]")) {
+        throw new RequestError("Favorites page contains no thumbnails", { kind: "parse" });
+      }
+      return doc;
+    } catch (error) {
+      if (isAbortError(error)) throw error;
+      state.lastScanError = `page ${page}: ${error.message}`;
+      console.error(`Page ${page}: failed after retries.`, error.message);
+      return null;
+    }
+  }
+  function buildOfficialPostUrl(id, {
+    origin = API_CONFIG.origin,
+    userId = "",
+    apiKey = ""
+  } = {}) {
+    if (!userId || !apiKey) return null;
+    const params = new URLSearchParams({
+      page: "dapi",
+      s: "post",
+      q: "index",
+      json: "1",
+      id: String(id),
+      user_id: userId,
+      api_key: apiKey
+    });
+    return `${origin}/index.php?${params.toString()}`;
+  }
+  function pickPostMetadata(payload, id) {
+    const post = Array.isArray(payload) ? payload[0] : Array.isArray(payload?.post) ? payload.post[0] : payload?.post ?? (Array.isArray(payload?.posts) ? payload.posts[0] : payload?.posts);
+    if (!post || String(post.id) !== String(id)) return null;
+    const score = Number(post.score);
+    return { id: String(post.id), score: Number.isFinite(score) ? score : null };
+  }
+  function selectEnrichmentCandidates(posts, maxItems) {
+    if (!Array.isArray(posts)) return [];
+    const limit = Number.isFinite(maxItems) && maxItems > 0 ? maxItems : 0;
+    return posts.filter((post) => post && (post.score === null || post.score === void 0)).filter((post, index, list) => list.findIndex((other) => String(other.id) === String(post.id)) === index).slice(0, limit);
+  }
+  async function fetchPostMetadata(id, options = {}) {
+    const credentials = options.credentials || await getStoredCredentials();
+    const url = buildOfficialPostUrl(id, {
+      origin: API_CONFIG.origin,
+      userId: credentials.userId,
+      apiKey: credentials.apiKey
+    });
+    if (!url) return null;
+    const payload = await request(url, {
+      ...options,
+      limiter: options.limiter ?? metadataRequestLimiter,
+      responseType: "json",
+      timeoutMs: options.timeoutMs ?? API_CONFIG.metadata.timeoutMs
+    });
+    return pickPostMetadata(payload, id);
+  }
+  async function enrichPostMetadata(posts, options = {}) {
+    if (!Array.isArray(posts) || posts.length === 0) return posts;
+    const credentials = options.credentials || await getStoredCredentials();
+    if (!credentials.apiKey || !credentials.userId) return posts;
+    const candidates = selectEnrichmentCandidates(
+      posts,
+      options.maxItems ?? API_CONFIG.metadata.maxItemsPerScan
+    );
+    for (const post of candidates) {
+      try {
+        const metadata = await fetchPostMetadata(post.id, { ...options, credentials });
+        if (metadata?.score !== null && metadata?.score !== void 0) {
+          post.score = metadata.score;
+        }
+      } catch (error) {
+        if (isAbortError(error)) throw error;
+        console.warn(`Metadata enrichment failed for post ${post.id}: ${error.message}`);
+        if (error.status !== 404) break;
+      }
+    }
+    return posts;
+  }
+
+  // src/fav-drive.js
+  var DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
+  var DRIVE_CLIENT_ID_KEY = "driveClientId";
+  var UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024;
+  var MULTIPART_UPLOAD_LIMIT_BYTES = 4.5 * 1024 * 1024;
+  var DRIVE_API_BASE = "https://www.googleapis.com/drive/v3/files";
+  var DRIVE_UPLOAD_BASE = "https://www.googleapis.com/upload/drive/v3/files";
+  var GIS_SRC = "https://accounts.google.com/gsi/client";
+  var EXPORT_NAME_PREFIX = "r34-favorites-";
+  var LIST_PAGE_SIZE = 1e3;
+  var MAX_LIST_PAGES = 5;
+  var TOKEN_SAFETY_MS = 6e4;
+  var GIS_LOAD_TIMEOUT_MS = 15e3;
+  var TOKEN_WATCHDOG_MS = 9e4;
+  var REQUEST_TIMEOUT_MS = 6e4;
+  var UPLOAD_TIMEOUT_MS = 12e4;
+  var MAX_UPLOAD_RETRIES = 3;
+  var DriveError = class extends Error {
+    constructor(message, kind = "drive", status = 0) {
+      super(message);
+      this.name = "DriveError";
+      this.kind = kind;
+      this.status = status;
+    }
+  };
+  var driveToken = "";
+  var driveTokenExpiresAt = 0;
+  var pendingTokenRequest = null;
+  var gisLoadPromise = null;
+  function isDriveTokenValid() {
+    return Boolean(driveToken) && Date.now() < driveTokenExpiresAt;
+  }
+  function resetDriveToken() {
+    driveToken = "";
+    driveTokenExpiresAt = 0;
+  }
+  function normalizeClientId(value) {
+    const trimmed = String(value ?? "").trim().replace(/^['"]|['"]$/g, "").trim();
+    return /^[A-Za-z0-9._-]+\.apps\.googleusercontent\.com$/.test(trimmed) ? trimmed : "";
+  }
+  function loadDriveClientId() {
+    try {
+      return normalizeClientId(localStorage.getItem(DRIVE_CLIENT_ID_KEY));
+    } catch {
+      return "";
+    }
+  }
+  function saveDriveClientId(value) {
+    const normalized = normalizeClientId(value);
+    try {
+      if (normalized) {
+        localStorage.setItem(DRIVE_CLIENT_ID_KEY, normalized);
+        return normalized;
+      }
+      if (!String(value ?? "").trim()) {
+        localStorage.removeItem(DRIVE_CLIENT_ID_KEY);
+        return "";
+      }
+      return loadDriveClientId();
+    } catch {
+      return "";
+    }
+  }
+  function escapeDriveQueryValue(value) {
+    return String(value ?? "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+  }
+  function clampPageSize(value) {
+    const size = Math.floor(Number(value));
+    if (!Number.isSafeInteger(size) || size < 1) return LIST_PAGE_SIZE;
+    return Math.min(size, 1e3);
+  }
+  function buildDriveListUrl({ name = "", nameContains = "", pageSize = LIST_PAGE_SIZE, pageToken = "" } = {}) {
+    const conditions = ["trashed = false"];
+    if (name) {
+      conditions.push(`name = '${escapeDriveQueryValue(name)}'`);
+    } else if (nameContains) {
+      conditions.push(`name contains '${escapeDriveQueryValue(nameContains)}'`);
+    }
+    const params = new URLSearchParams();
+    params.set("q", conditions.join(" and "));
+    params.set("fields", "files(id,name,modifiedTime,size),nextPageToken");
+    params.set("orderBy", "modifiedTime desc");
+    params.set("pageSize", String(clampPageSize(pageSize)));
+    if (pageToken) params.set("pageToken", String(pageToken));
+    return `${DRIVE_API_BASE}?${params.toString()}`;
+  }
+  function buildDriveDownloadUrl(fileId) {
+    if (!fileId) throw new DriveError("Download ohne Datei-ID.", "config");
+    return `${DRIVE_API_BASE}/${encodeURIComponent(String(fileId))}?alt=media`;
+  }
+  function buildDriveUploadUrl({ fileId = "", uploadType = "multipart" } = {}) {
+    if (!["multipart", "resumable", "media"].includes(uploadType)) {
+      throw new DriveError(`Unbekannter Upload-Typ: ${uploadType}`, "config");
+    }
+    const base = fileId ? `${DRIVE_UPLOAD_BASE}/${encodeURIComponent(String(fileId))}` : DRIVE_UPLOAD_BASE;
+    const params = new URLSearchParams({
+      uploadType,
+      fields: "id,name,size,modifiedTime"
+    });
+    return `${base}?${params.toString()}`;
+  }
+  function buildMultipartBody({ metadata, json, boundary } = {}) {
+    const safeBoundary = String(boundary ?? "").trim();
+    if (!safeBoundary) throw new DriveError("Multipart-Upload ohne Boundary.", "config");
+    const meta = typeof metadata === "string" ? metadata : JSON.stringify(metadata ?? {});
+    const payload = typeof json === "string" ? json : JSON.stringify(json ?? {});
+    const delimiter = `--${safeBoundary}`;
+    const body = [
+      delimiter,
+      "Content-Type: application/json; charset=UTF-8",
+      "",
+      meta,
+      delimiter,
+      "Content-Type: application/json; charset=UTF-8",
+      "",
+      payload,
+      `${delimiter}--`,
+      ""
+    ].join("\r\n");
+    return { body, contentType: `multipart/related; boundary=${safeBoundary}` };
+  }
+  function buildExportFileName(userId, date = /* @__PURE__ */ new Date()) {
+    const safeUser = String(userId ?? "").replace(/[^A-Za-z0-9_-]/g, "") || "export";
+    let day;
+    if (date instanceof Date && !Number.isNaN(date.getTime())) {
+      day = date.toISOString().slice(0, 10);
+    } else {
+      const raw = String(date ?? "");
+      day = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+    }
+    return `${EXPORT_NAME_PREFIX}${safeUser}-${day}.json`;
+  }
+  function normalizeExportName(name) {
+    const base = String(name ?? "").trim().replace(/[\\/:*?"<>|]/g, "-").replace(/\s+/g, " ");
+    if (!base) return "";
+    const withSuffix = /\.json$/i.test(base) ? base : `${base}.json`;
+    return withSuffix.slice(0, 240);
+  }
+  function chunkRanges(total, size = UPLOAD_CHUNK_BYTES) {
+    const count = Math.floor(Number(total));
+    const step = Math.floor(Number(size));
+    if (!Number.isSafeInteger(count) || !Number.isSafeInteger(step) || count <= 0 || step <= 0) return [];
+    const ranges = [];
+    for (let start = 0; start < count; start += step) {
+      ranges.push({ start, end: Math.min(start + step, count) });
+    }
+    return ranges;
+  }
+  function resumeOffsetFromRange(rangeHeader, fallback = 0) {
+    const match = String(rangeHeader ?? "").match(/bytes=(\d+)-(\d+)/);
+    if (!match) return fallback;
+    const end = Number(match[2]);
+    return Number.isSafeInteger(end) && end >= 0 ? end + 1 : fallback;
+  }
+  function getGoogleOAuth2() {
+    const pageWindow = typeof unsafeWindow !== "undefined" ? unsafeWindow : null;
+    const fromPage = pageWindow?.google?.accounts?.oauth2;
+    if (fromPage) return fromPage;
+    const localWindow = typeof window !== "undefined" ? window : null;
+    return localWindow?.google?.accounts?.oauth2 || null;
+  }
+  function tokenErrorMessage(type) {
+    switch (String(type || "")) {
+      case "popup_closed":
+        return "Das Google-Fenster wurde geschlossen, bevor die Anmeldung fertig war.";
+      case "popup_failed_to_open":
+        return "Das Google-Anmeldefenster konnte nicht ge\xF6ffnet werden \u2013 blockiert eine Popup-Sperre oder eine COOP-Regel der Seite?";
+      case "access_denied":
+        return "Der Zugriff auf Google Drive wurde nicht erlaubt.";
+      case "interaction_required":
+      case "immediate_failed":
+        return "Google verlangt eine erneute Best\xE4tigung \u2013 bitte den Dialog noch einmal \xF6ffnen und den Zugriff erlauben.";
+      case "invalid_client":
+        return "Die gespeicherte Google-Client-ID wird nicht akzeptiert.";
+      case "origin_mismatch":
+        return "Die Client-ID passt nicht zu dieser Seite: Trage https://rule34.xxx als autorisierte JavaScript-Quelle ein.";
+      default:
+        return `Google-Anmeldung fehlgeschlagen (${type || "unbekannter Fehler"}).`;
+    }
+  }
+  function loadGoogleIdentity() {
+    const existing = getGoogleOAuth2();
+    if (existing) return Promise.resolve(existing);
+    if (gisLoadPromise) return gisLoadPromise;
+    gisLoadPromise = new Promise((resolve, reject) => {
+      const fail = (message) => {
+        gisLoadPromise = null;
+        reject(new DriveError(message, "csp"));
+      };
+      const timer = setTimeout(
+        () => fail("Das Google-Script wurde nicht innerhalb von 15 s geladen \u2013 blockiert eine CSP-Regel accounts.google.com?"),
+        GIS_LOAD_TIMEOUT_MS
+      );
+      const script = document.createElement("script");
+      script.src = GIS_SRC;
+      script.async = true;
+      script.defer = true;
+      script.onload = () => {
+        clearTimeout(timer);
+        const oauth2 = getGoogleOAuth2();
+        if (oauth2) {
+          resolve(oauth2);
+          return;
+        }
+        fail("Das Google-Script wurde geladen, stellt aber keine Anmeldung bereit \u2013 blockiert eine CSP-/Erweiterungs-Regel die Ausf\xFChrung?");
+      };
+      script.onerror = () => {
+        clearTimeout(timer);
+        script.remove?.();
+        fail("Das Google-Script konnte nicht geladen werden \u2013 blockiert eine CSP-, Adblock- oder Netzwerk-Regel accounts.google.com?");
+      };
+      (document.head || document.documentElement).appendChild(script);
+    });
+    return gisLoadPromise;
+  }
+  function preloadGoogleIdentity() {
+    if (!loadDriveClientId()) return;
+    loadGoogleIdentity().catch(() => {
+    });
+  }
+  function requestDriveToken({ force = false } = {}) {
+    if (!force && isDriveTokenValid()) return Promise.resolve(driveToken);
+    if (pendingTokenRequest) return pendingTokenRequest;
+    const clientId = loadDriveClientId();
+    if (!clientId) {
+      return Promise.reject(new DriveError(
+        "Keine Google-Client-ID gespeichert \u2013 bitte im Dialog unter \u201EGoogle Drive einrichten\u201C eintragen.",
+        "config"
+      ));
+    }
+    pendingTokenRequest = new Promise((resolve, reject) => {
+      let settled = false;
+      const watchdog = setTimeout(() => {
+        finish(() => {
+          resetDriveToken();
+          reject(new DriveError(
+            "Google hat nicht geantwortet (90 s). Blockiert eine COOP-/CSP-Regel der Seite das Anmeldefenster?",
+            "popup"
+          ));
+        });
+      }, TOKEN_WATCHDOG_MS);
+      function finish(callback) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(watchdog);
+        callback();
+      }
+      const failWithType = (type) => finish(() => {
+        resetDriveToken();
+        reject(new DriveError(tokenErrorMessage(type), "auth"));
+      });
+      let consentRetried = false;
+      loadGoogleIdentity().then((oauth2) => {
+        if (settled) return;
+        try {
+          const client = oauth2.initTokenClient({
+            client_id: clientId,
+            scope: DRIVE_SCOPE,
+            // Erlaubt das stille Mitnehmen bereits erteilter Scopes (Default).
+            include_granted_scopes: true,
+            // GIS würde sonst bei JEDEM Token `select_account` zeigen. Der leere
+            // Prompt fragt nur beim ersten Mal und danach still nach einem Token.
+            prompt: "",
+            callback: (response) => finish(() => {
+              const token = String(response?.access_token || "");
+              if (!token) {
+                reject(new DriveError("Google hat kein Zugriffstoken geliefert.", "auth"));
+                return;
+              }
+              const granted = String(response?.scope || "").split(/\s+/).filter(Boolean);
+              if (!granted.includes(DRIVE_SCOPE)) {
+                resetDriveToken();
+                reject(new DriveError(
+                  "Google hat den Drive-Zugriff (Scope drive.file) nicht erteilt. Bitte den Zugriff im Dialog erlauben.",
+                  "scope"
+                ));
+                return;
+              }
+              const expiresIn = Number(response?.expires_in);
+              driveToken = token;
+              driveTokenExpiresAt = Date.now() + Math.max(0, (Number.isFinite(expiresIn) ? expiresIn : 3600) * 1e3 - TOKEN_SAFETY_MS);
+              resolve(token);
+            }),
+            error_callback: (error) => {
+              const type = error?.type || error?.message || "unknown";
+              if (!consentRetried && (type === "interaction_required" || type === "immediate_failed")) {
+                consentRetried = true;
+                try {
+                  client.requestAccessToken({ prompt: "consent" });
+                  return;
+                } catch {
+                }
+              }
+              failWithType(type);
+            }
+          });
+          client.requestAccessToken();
+        } catch (error) {
+          finish(() => reject(new DriveError(
+            `Google-Anmeldung konnte nicht gestartet werden: ${error?.message || error}`,
+            "auth"
+          )));
+        }
+      }).catch((error) => finish(() => reject(error)));
+    }).finally(() => {
+      pendingTokenRequest = null;
+    });
+    return pendingTokenRequest;
+  }
+  function sleep3(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+  function readHeader(response, name) {
+    const headers = response?.headers;
+    if (!headers || typeof headers.get !== "function") return null;
+    return headers.get(name) ?? headers.get(String(name).toLowerCase()) ?? null;
+  }
+  function isDriveNetworkError(error) {
+    return error instanceof DriveError && (error.kind === "network" || error.kind === "timeout");
+  }
+  function isRetryableDriveStatus(status) {
+    return status === 429 || status >= 500;
+  }
+  async function driveErrorFromResponse(response, context = "Google-Drive-Anfrage") {
+    const status = Number(response?.status) || 0;
+    let detail = "";
+    try {
+      const raw = await response?.text?.();
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw);
+          detail = String(parsed?.error?.message || parsed?.error_description || "").slice(0, 200);
+        } catch {
+        }
+      }
+    } catch {
+    }
+    const hints = {
+      400: "Die Anfrage wurde von Google abgelehnt.",
+      401: "Die Google-Anmeldung ist abgelaufen oder ung\xFCltig.",
+      403: "Zugriff verweigert. Ist die Drive API im Google-Cloud-Projekt aktiviert und der Scope drive.file erlaubt?",
+      404: "Die Datei wurde nicht gefunden (evtl. gel\xF6scht).",
+      429: "Google Drive drosselt die Anfragen (Rate-Limit)."
+    };
+    const hint = hints[status] || (status >= 500 ? "Google Drive ist gerade nicht erreichbar." : "Unerwartete Antwort von Google Drive.");
+    const suffix = detail ? ` \u2013 ${detail}` : "";
+    return new DriveError(`${context} fehlgeschlagen (HTTP ${status}): ${hint}${suffix}`, "http", status);
+  }
+  async function driveFetchRaw(url, {
+    method = "GET",
+    headers = {},
+    body,
+    timeoutMs = REQUEST_TIMEOUT_MS,
+    signal
+  } = {}) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const forwardAbort = () => controller.abort();
+    if (signal) {
+      if (signal.aborted) controller.abort();
+      else signal.addEventListener("abort", forwardAbort, { once: true });
+    }
+    try {
+      return await fetch(url, {
+        method,
+        headers,
+        body,
+        // Keine rule34- oder Google-Cookies mitsenden – nur das Bearer-Token.
+        mode: "cors",
+        credentials: "omit",
+        cache: "no-store",
+        signal: controller.signal
+      });
+    } catch (error) {
+      if (controller.signal.aborted) {
+        throw new DriveError(
+          `Google Drive hat nicht innerhalb von ${Math.round(timeoutMs / 1e3)} s geantwortet.`,
+          "timeout"
+        );
+      }
+      throw new DriveError(
+        `Google Drive ist nicht erreichbar (Netzwerk, CORS oder Offline): ${error?.message || error}`,
+        "network"
+      );
+    } finally {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener("abort", forwardAbort);
+    }
+  }
+  async function ensureDriveToken() {
+    return isDriveTokenValid() ? driveToken : requestDriveToken();
+  }
+  async function driveRequest(url, {
+    method = "GET",
+    headers = {},
+    body,
+    retryable = false,
+    retries = 2,
+    context = "Google-Drive-Anfrage",
+    timeoutMs = REQUEST_TIMEOUT_MS
+  } = {}) {
+    let authRetried = false;
+    let attempt = 0;
+    while (attempt <= retries) {
+      const token = await ensureDriveToken();
+      let response;
+      try {
+        response = await driveFetchRaw(url, {
+          method,
+          headers: { ...headers, Authorization: `Bearer ${token}` },
+          body,
+          timeoutMs
+        });
+      } catch (error) {
+        if (!isDriveNetworkError(error) || !retryable || attempt >= retries) throw error;
+        attempt += 1;
+        await sleep3(500 * attempt);
+        continue;
+      }
+      if (response.status === 401 && !authRetried) {
+        authRetried = true;
+        resetDriveToken();
+        continue;
+      }
+      if (response.status === 308 || response.ok) return response;
+      if (retryable && isRetryableDriveStatus(response.status) && attempt < retries) {
+        attempt += 1;
+        await sleep3(500 * attempt);
+        continue;
+      }
+      throw await driveErrorFromResponse(response, context);
+    }
+    throw new DriveError(`${context} fehlgeschlagen: keine Antwort von Google Drive.`, "network");
+  }
+  async function findDriveExportByName(name) {
+    const response = await driveRequest(buildDriveListUrl({ name, pageSize: 10 }), {
+      retryable: true,
+      context: "Vorhandenen Export suchen"
+    });
+    const data = await response.json().catch(() => null);
+    const files = Array.isArray(data?.files) ? data.files : [];
+    return files.length ? files[0] : null;
+  }
+  async function listDriveExports() {
+    const files = [];
+    const seenIds = /* @__PURE__ */ new Set();
+    const seenTokens = /* @__PURE__ */ new Set();
+    let pageToken = "";
+    for (let page = 0; page < MAX_LIST_PAGES; page += 1) {
+      const response = await driveRequest(buildDriveListUrl({
+        nameContains: EXPORT_NAME_PREFIX,
+        pageSize: LIST_PAGE_SIZE,
+        pageToken
+      }), {
+        retryable: true,
+        context: "Exporte auflisten"
+      });
+      const data = await response.json().catch(() => null);
+      if (!data || !Array.isArray(data.files)) {
+        throw new DriveError("Google Drive hat eine unerwartete Dateiliste geliefert.", "format");
+      }
+      for (const file of data.files) {
+        if (!file?.id || seenIds.has(String(file.id))) continue;
+        seenIds.add(String(file.id));
+        const size = Number(file.size);
+        files.push({
+          id: String(file.id),
+          name: String(file.name || ""),
+          modifiedTime: file.modifiedTime || null,
+          size: Number.isFinite(size) ? size : null
+        });
+      }
+      const next = data.nextPageToken ? String(data.nextPageToken) : "";
+      if (!next || seenTokens.has(next)) break;
+      seenTokens.add(next);
+      pageToken = next;
+    }
+    return files;
+  }
+  async function downloadDriveExport(fileId) {
+    const response = await driveRequest(buildDriveDownloadUrl(fileId), {
+      retryable: true,
+      context: "Export herunterladen"
+    });
+    let raw;
+    try {
+      raw = await response.text();
+    } catch (error) {
+      throw new DriveError(`Der Download brach ab: ${error?.message || error}`, "network");
+    }
+    try {
+      return JSON.parse(raw);
+    } catch {
+      throw new DriveError("Die Datei in Google Drive ist kein g\xFCltiges JSON. Wurde sie au\xDFerhalb des Scripts ver\xE4ndert?", "format");
+    }
+  }
+  async function readUploadedFile(response, expectedName = "") {
+    let data = null;
+    try {
+      data = await response.json();
+    } catch {
+    }
+    if (!data || !data.id) {
+      throw new DriveError(
+        "Google Drive hat den Upload nicht best\xE4tigt (keine Datei-ID in der Antwort) \u2013 die Datei ist m\xF6glicherweise unvollst\xE4ndig.",
+        "upload"
+      );
+    }
+    const size = Number(data.size);
+    return {
+      id: String(data.id),
+      name: String(data.name || expectedName || ""),
+      size: Number.isFinite(size) ? size : null
+    };
+  }
+  async function createDriveFile(name, text) {
+    const boundary = `r34fav_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`;
+    const { body, contentType } = buildMultipartBody({
+      metadata: { name, mimeType: "application/json" },
+      json: text,
+      boundary
+    });
+    const response = await driveRequest(buildDriveUploadUrl({ uploadType: "multipart" }), {
+      method: "POST",
+      headers: { "Content-Type": contentType },
+      body,
+      context: "Export hochladen"
+    });
+    return readUploadedFile(response, name);
+  }
+  async function replaceDriveFileContent(fileId, text) {
+    const response = await driveRequest(buildDriveUploadUrl({ fileId, uploadType: "media" }), {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json; charset=UTF-8" },
+      body: text,
+      context: "Export aktualisieren"
+    });
+    return readUploadedFile(response, "");
+  }
+  async function putUploadChunk(sessionUrl, contentRange, body) {
+    let authRetried = false;
+    for (; ; ) {
+      const token = await ensureDriveToken();
+      const response = await driveFetchRaw(sessionUrl, {
+        method: "PUT",
+        headers: {
+          "Content-Range": contentRange,
+          Authorization: `Bearer ${token}`
+        },
+        body,
+        timeoutMs: UPLOAD_TIMEOUT_MS
+      });
+      if (response.status === 401 && !authRetried) {
+        authRetried = true;
+        resetDriveToken();
+        continue;
+      }
+      return response;
+    }
+  }
+  async function queryUploadOffset(sessionUrl, total) {
+    const response = await putUploadChunk(sessionUrl, `bytes */${total}`, void 0);
+    if (response.status === 308) {
+      const offset = resumeOffsetFromRange(readHeader(response, "Range"), 0);
+      return { complete: false, offset: Number.isFinite(offset) ? offset : 0 };
+    }
+    if (response.ok) return { complete: true, response };
+    if (response.status === 404) {
+      throw new DriveError("Die Upload-Session ist abgelaufen \u2013 bitte den Export erneut starten.", "upload");
+    }
+    throw await driveErrorFromResponse(response, "Upload-Status pr\xFCfen");
+  }
+  async function uploadDriveExportResumable(text, { name, fileId = "", onProgress } = {}) {
+    const bytes = new TextEncoder().encode(text);
+    const total = bytes.length;
+    const response = await driveRequest(buildDriveUploadUrl({ fileId, uploadType: "resumable" }), {
+      method: fileId ? "PATCH" : "POST",
+      headers: {
+        "Content-Type": "application/json; charset=UTF-8",
+        "X-Upload-Content-Type": "application/json",
+        "X-Upload-Content-Length": String(total)
+      },
+      body: JSON.stringify({ name, mimeType: "application/json" }),
+      // Die Session allein legt noch keine Datei an; ein erneutes Init ist
+      // gefahrlos, ein erneuter Multipart-Upload wäre es nicht.
+      retryable: true,
+      context: "Upload-Session starten"
+    });
+    const sessionUrl = readHeader(response, "Location");
+    if (!sessionUrl) {
+      throw new DriveError(
+        "Google Drive hat keine Upload-URL geliefert (Location-Header fehlt \u2013 evtl. von CORS verdeckt). Bitte den Export erneut starten.",
+        "upload"
+      );
+    }
+    const chunks = chunkRanges(total, UPLOAD_CHUNK_BYTES);
+    let offset = 0;
+    let cursor = 0;
+    let failures = 0;
+    onProgress?.({ loaded: 0, total });
+    while (offset < total) {
+      while (cursor < chunks.length && chunks[cursor].end <= offset) cursor += 1;
+      if (cursor >= chunks.length) break;
+      const chunk = chunks[cursor];
+      const start = Math.max(offset, chunk.start);
+      const end = chunk.end;
+      const contentRange = `bytes ${start}-${end - 1}/${total}`;
+      let chunkResponse;
+      try {
+        chunkResponse = await putUploadChunk(sessionUrl, contentRange, bytes.subarray(start, end));
+      } catch (error) {
+        if (!isDriveNetworkError(error) || failures >= MAX_UPLOAD_RETRIES) throw error;
+        failures += 1;
+        let status;
+        try {
+          status = await queryUploadOffset(sessionUrl, total);
+        } catch (statusError) {
+          if (!isDriveNetworkError(statusError) || failures >= MAX_UPLOAD_RETRIES) throw statusError;
+          failures += 1;
+          await sleep3(500 * failures);
+          continue;
+        }
+        if (status.complete) return readUploadedFile(status.response, name);
+        if (status.offset < offset) cursor = 0;
+        offset = status.offset;
+        continue;
+      }
+      if (chunkResponse.ok) {
+        onProgress?.({ loaded: total, total });
+        return readUploadedFile(chunkResponse, name);
+      }
+      if (chunkResponse.status === 308) {
+        const rangeHeader = readHeader(chunkResponse, "Range");
+        let next;
+        if (rangeHeader) {
+          next = resumeOffsetFromRange(rangeHeader, end);
+        } else {
+          const status = await queryUploadOffset(sessionUrl, total);
+          if (status.complete) {
+            onProgress?.({ loaded: total, total });
+            return readUploadedFile(status.response, name);
+          }
+          next = status.offset;
+          if (next < offset) cursor = 0;
+        }
+        if (!Number.isFinite(next) || next <= start) {
+          throw new DriveError("Google Drive hat beim Upload keinen Fortschritt best\xE4tigt \u2013 bitte erneut exportieren.", "upload");
+        }
+        offset = next;
+        failures = 0;
+        onProgress?.({ loaded: Math.min(offset, total), total });
+        continue;
+      }
+      if ((chunkResponse.status === 429 || chunkResponse.status >= 500) && failures < MAX_UPLOAD_RETRIES) {
+        failures += 1;
+        await sleep3(500 * failures);
+        let status;
+        try {
+          status = await queryUploadOffset(sessionUrl, total);
+        } catch (statusError) {
+          if (!isDriveNetworkError(statusError) || failures >= MAX_UPLOAD_RETRIES) throw statusError;
+          failures += 1;
+          continue;
+        }
+        if (status.complete) return readUploadedFile(status.response, name);
+        if (status.offset < offset) cursor = 0;
+        offset = status.offset;
+        continue;
+      }
+      if (chunkResponse.status === 404) {
+        throw new DriveError("Die Upload-Session ist abgelaufen \u2013 bitte den Export erneut starten.", "upload");
+      }
+      throw await driveErrorFromResponse(chunkResponse, "Export hochladen");
+    }
+    throw new DriveError(
+      "Der Upload wurde von Google Drive nicht als abgeschlossen best\xE4tigt \u2013 die Datei ist m\xF6glicherweise unvollst\xE4ndig. Bitte erneut exportieren.",
+      "upload"
+    );
+  }
+  async function uploadDriveExport(json, { name, onProgress } = {}) {
+    const text = typeof json === "string" ? json : JSON.stringify(json);
+    if (!text) throw new DriveError("Leerer Export \u2013 nichts hochzuladen.", "config");
+    const fileName = normalizeExportName(name) || buildExportFileName("export");
+    const total = new TextEncoder().encode(text).length;
+    let existing = null;
+    try {
+      existing = await findDriveExportByName(fileName);
+    } catch (error) {
+      console.warn("Drive: vorhandene Datei konnte nicht gepr\xFCft werden:", error?.message || error);
+    }
+    if (total <= MULTIPART_UPLOAD_LIMIT_BYTES) {
+      return existing ? replaceDriveFileContent(String(existing.id), text) : createDriveFile(fileName, text);
+    }
+    return uploadDriveExportResumable(text, {
+      name: fileName,
+      fileId: existing?.id ? String(existing.id) : "",
+      onProgress
+    });
+  }
+
+  // src/fav-ui.js
+  function displayScanStatus(text) {
+    const el = document.getElementById("progress");
+    if (el) el.textContent = text;
+  }
+  function getFilteredResults() {
+    let items = state.results || [];
+    if (state.showOnlyNew && state.newSinceLastScan.size > 0) {
+      items = items.filter((post) => state.newSinceLastScan.has(String(post.id)));
+    }
+    return items;
+  }
+  function applyCurrentFiltersAndRender() {
+    renderResultsToGalleryChunked(getFilteredResults());
+  }
+  function createActionButton({ label, color = "#808080", hoverColor = null, marginRight = "10px", marginLeft = null, display = "inline-block" }) {
+    const btn = document.createElement("button");
+    btn.textContent = label;
+    btn.style.color = "white";
+    btn.style.backgroundColor = color;
+    if (marginRight !== null) btn.style.marginRight = marginRight;
+    if (marginLeft !== null) btn.style.marginLeft = marginLeft;
+    btn.style.padding = "5px 10px";
+    btn.style.border = "1px solid #ccc";
+    btn.style.borderRadius = "3px";
+    btn.style.cursor = "pointer";
+    btn.style.fontSize = "30px";
+    btn.style.display = display;
+    if (hoverColor) {
+      btn.onmouseover = () => {
+        btn.style.backgroundColor = hoverColor;
+      };
+      btn.onmouseout = () => {
+        btn.style.backgroundColor = color;
+      };
+    }
+    return btn;
+  }
+  function shuffleInPlace(arr) {
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+  }
+  var galleryObserver = null;
+  function renderResultsToGalleryChunked(items = state.results, batchSize = 50) {
+    const imageList = document.querySelector("#content > div.image-list");
+    if (!imageList) return;
+    if (galleryObserver) galleryObserver.disconnect();
+    imageList.innerHTML = "";
+    let index = 0;
+    let isRendering = false;
+    const sentinel = document.createElement("div");
+    sentinel.id = "lazy-sentinel";
+    sentinel.style.height = "1px";
+    sentinel.style.margin = "30px auto";
+    imageList.appendChild(sentinel);
+    function renderChunk() {
+      if (isRendering) return;
+      isRendering = true;
+      const fragment = document.createDocumentFragment();
+      for (let i = 0; i < batchSize && index < items.length; i++, index++) {
+        const post = items[index];
+        const outerSpan = document.createElement("span");
+        outerSpan.style.alignSelf = "flex-start";
+        outerSpan.style.display = "grid";
+        outerSpan.style.gridTemplateRows = "auto 10px";
+        outerSpan.style.containIntrinsicSize = "auto 240px";
+        const thumb = document.createElement("span");
+        thumb.className = "thumb";
+        const a = document.createElement("a");
+        a.href = post.link;
+        a.id = `p${post.id}`;
+        a.onclick = function() {
+          document.location = post.link;
+          return false;
+        };
+        const img = document.createElement("img");
+        img.src = post.src;
+        img.alt = "image_thumb";
+        img.title = `Score: ${post.score || 0}`;
+        img.border = "0";
+        img.loading = "lazy";
+        img.decoding = "async";
+        img.referrerPolicy = "no-referrer";
+        a.appendChild(img);
+        thumb.appendChild(a);
+        const remove = document.createElement("a");
+        remove.href = "#";
+        remove.onclick = async function() {
+          try {
+            await removeFavorite(post.id);
+            removeFromAdditionalQueue(post.id);
+            addToRemovalQueue(post.id);
+            const idx = state.results.indexOf(post);
+            if (idx !== -1) state.results.splice(idx, 1);
+            state.resultIds.delete(post.id);
+            outerSpan.remove();
+            state.lastRemoved = post;
+            if (state.undoButton) state.undoButton.style.display = "inline-block";
+          } catch (e) {
+            console.error("Remove failed:", e);
+          }
+          return false;
+        };
+        const removeText = document.createElement("b");
+        removeText.textContent = "Remove";
+        remove.appendChild(removeText);
+        outerSpan.appendChild(thumb);
+        outerSpan.appendChild(document.createElement("br"));
+        outerSpan.appendChild(remove);
+        fragment.appendChild(outerSpan);
+      }
+      imageList.insertBefore(fragment, sentinel);
+      isRendering = false;
+      if (index >= items.length) {
+        galleryObserver.disconnect();
+        sentinel.remove();
+      }
+    }
+    galleryObserver = new IntersectionObserver((entries) => {
+      if (entries[0].isIntersecting && !isRendering) renderChunk();
+    });
+    galleryObserver.observe(sentinel);
+    renderChunk();
+  }
+  function createHeaderUI() {
+    if (document.getElementById("r34-fav-toolbar")) return;
+    const header = document.getElementById("header");
+    const navbar = document.getElementById("navbar");
+    if (!header || !navbar) return;
+    const inputContainer = document.createElement("div");
+    inputContainer.id = "r34-fav-toolbar";
+    inputContainer.style.marginTop = "-50px";
+    inputContainer.style.marginLeft = "0px";
+    inputContainer.style.marginBottom = "-5px";
+    const sortContainer = document.createElement("div");
+    sortContainer.style.display = "inline-block";
+    sortContainer.style.marginRight = "10px";
+    sortContainer.style.marginLeft = "37%";
+    sortContainer.style.position = "sticky";
+    [{ label: "Original", value: "original" }, { label: "Score", value: "score" }, { label: "Random", value: "random" }].forEach((sort) => {
+      const btn = createActionButton({ label: sort.label, marginRight: null, marginLeft: "5px" });
+      btn.addEventListener("click", async () => {
+        if (!state.results || state.results.length === 0) {
+          const payload = await idbGet("allImagesPayload");
+          if (payload && payload.images) {
+            const removed = new Set(getRemovalQueue());
+            state.results = payload.images.filter((img) => img?.id && !removed.has(String(img.id)));
+            state.resultIds = new Set(state.results.map((result) => String(result.id)));
+            state.baseResults = [...state.results];
+          }
+          if (!state.results || state.results.length === 0) {
+            alert("Keine Ergebnisse. Bitte zuerst \xFCber Search-Button laden.");
+            return;
+          }
+        }
+        if (sort.value === "score") {
+          state.results.sort((a, b) => (parseInt(b.score, 10) || 0) - (parseInt(a.score, 10) || 0));
+        } else if (sort.value === "random") {
+          shuffleInPlace(state.results);
+        } else if (state.baseResults) {
+          state.results = [...state.baseResults];
+        }
+        applyCurrentFiltersAndRender();
+      });
+      sortContainer.appendChild(btn);
+    });
+    const searchBtn = createActionButton({ label: "Search", color: "#e26c5e", hoverColor: "#c45a4b", marginLeft: "-5px" });
+    state.searchButton = searchBtn;
+    searchBtn.style.position = "sticky";
+    searchBtn.onclick = () => {
+      scan();
+    };
+    const retryBtn = createActionButton({ label: "Retry", color: "#d08a2c", hoverColor: "#b5741f", display: "none" });
+    state.retryButton = retryBtn;
+    retryBtn.style.position = "sticky";
+    retryBtn.onclick = () => {
+      retryFailedPages();
+    };
+    const undoBtn = createActionButton({ label: "Undo", color: "#2e7d32", hoverColor: "#1b5e20", display: "none" });
+    state.undoButton = undoBtn;
+    undoBtn.onclick = () => {
+      undoLastRemoved();
+    };
+    const cancelBtn = createActionButton({ label: "Cancel", color: "#8a3a3a", hoverColor: "#6e2e2e", display: "none" });
+    state.cancelButton = cancelBtn;
+    cancelBtn.title = "Laufenden Scan abbrechen (bereits geladene Seiten bleiben im Cache unangetastet)";
+    cancelBtn.style.fontSize = "14px";
+    cancelBtn.style.padding = "2px 6px";
+    cancelBtn.style.verticalAlign = "middle";
+    cancelBtn.onclick = () => {
+      cancelScan();
+    };
+    const progress = document.createElement("span");
+    progress.id = "progress";
+    progress.style.marginLeft = "0px";
+    progress.style.fontSize = "25px";
+    const newBtn = createActionButton({ label: "New", color: "#6b5a8a", hoverColor: "#584873", marginRight: null, marginLeft: "8px", display: "none" });
+    state.newButton = newBtn;
+    newBtn.title = "Nur Favoriten anzeigen, die beim letzten Scan neu hinzukamen (Ein/Aus)";
+    newBtn.style.fontSize = "14px";
+    newBtn.style.padding = "2px 6px";
+    newBtn.style.verticalAlign = "middle";
+    newBtn.onclick = () => {
+      state.showOnlyNew = !state.showOnlyNew;
+      updateNewButtonState();
+      applyCurrentFiltersAndRender();
+    };
+    inputContainer.appendChild(sortContainer);
+    inputContainer.appendChild(searchBtn);
+    inputContainer.appendChild(retryBtn);
+    inputContainer.appendChild(cancelBtn);
+    inputContainer.appendChild(undoBtn);
+    inputContainer.appendChild(progress);
+    inputContainer.appendChild(newBtn);
+    const secondRow = document.createElement("div");
+    secondRow.id = "r34-fav-toolbar-actions";
+    secondRow.style.marginLeft = "37%";
+    secondRow.style.marginTop = "4px";
+    const exportBtn = createActionButton({ label: "Export", color: "#3f8a54", hoverColor: "#336e44", marginRight: null, marginLeft: "0", display: "inline-block" });
+    exportBtn.title = "Favoriten-Cache als JSON exportieren \u2013 lokal herunterladen oder in Google Drive speichern";
+    exportBtn.style.fontSize = "14px";
+    exportBtn.style.padding = "2px 6px";
+    exportBtn.onclick = () => {
+      openExportDialog().catch((error) => alert("Export fehlgeschlagen: " + (error?.message || error)));
+    };
+    const importBtn = createActionButton({ label: "Import", color: "#3f8a54", hoverColor: "#336e44", marginRight: null, marginLeft: "6px", display: "inline-block" });
+    importBtn.title = "Favoriten-Cache importieren \u2013 aus einer lokalen Datei oder aus Google Drive (ersetzt den Cache)";
+    importBtn.style.fontSize = "14px";
+    importBtn.style.padding = "2px 6px";
+    importBtn.onclick = () => {
+      openImportDialog();
+    };
+    const cacheInfoBtn = createActionButton({ label: "\u24D8 Cache", color: "#666", hoverColor: "#555", marginRight: null, marginLeft: "6px", display: "inline-block" });
+    cacheInfoBtn.title = "Cache-Status anzeigen";
+    cacheInfoBtn.style.fontSize = "14px";
+    cacheInfoBtn.style.padding = "2px 6px";
+    cacheInfoBtn.onclick = () => {
+      toggleCachePanel();
+    };
+    secondRow.appendChild(exportBtn);
+    secondRow.appendChild(importBtn);
+    secondRow.appendChild(cacheInfoBtn);
+    inputContainer.appendChild(secondRow);
+    const cachePanel = document.createElement("div");
+    cachePanel.id = "r34-cache-panel";
+    cachePanel.style.cssText = "display:none;padding:6px 10px;border:1px solid #888;border-radius:4px;font-size:14px;background:rgb(0 0 0);max-width:640px;margin-left:37%;margin-top:6px";
+    inputContainer.appendChild(cachePanel);
+    header.insertBefore(inputContainer, navbar.nextSibling);
+  }
+  async function undoLastRemoved() {
+    const post = state.lastRemoved;
+    if (!post) return;
+    const ok = await addFavorite(post.id);
+    if (!ok) {
+      console.error("Undo failed: Server-Add fehlgeschlagen");
+      return;
+    }
+    removeFromRemovalQueue(post.id);
+    state.lastRemoved = null;
+    if (state.undoButton) state.undoButton.style.display = "none";
+    if (!state.resultIds.has(post.id)) {
+      state.resultIds.add(post.id);
+      state.results.unshift(post);
+      if (state.baseResults) state.baseResults.unshift(post);
+    }
+    applyCurrentFiltersAndRender();
+  }
+  function toggleCachePanel() {
+    const panel = document.getElementById("r34-cache-panel");
+    if (!panel) return;
+    const visible = panel.style.display !== "none";
+    panel.style.display = visible ? "none" : "block";
+    if (!visible) buildCachePanelContent(panel);
+  }
+  async function buildCachePanelContent(panel) {
+    panel.textContent = "Lade Cache-Info\u2026";
+    let payload = null;
+    try {
+      payload = await idbGet("allImagesPayload");
+    } catch {
+    }
+    panel.textContent = "";
+    const lines = document.createElement("div");
+    const count = payload?.images?.length ?? 0;
+    const updated = payload?.updatedAt ? new Date(payload.updatedAt).toLocaleString() : "nie";
+    const line1 = document.createElement("div");
+    line1.textContent = `Cache: ${count} Bilder \xB7 letzter Scan: ${updated}`;
+    lines.appendChild(line1);
+    const countLine = document.createElement("div");
+    if (state.favCountEstimated && Number.isFinite(state.actualFavCount) && state.actualFavCount > 0) {
+      countLine.textContent = `Favoriten: ${Math.round(state.actualFavCount / 50)} Seiten (Count gesch\xE4tzt aus Pagination)`;
+    } else {
+      countLine.textContent = `Favoriten: ${Number.isFinite(state.actualFavCount) ? state.actualFavCount : "\u2013"} (exakt)`;
+    }
+    lines.appendChild(countLine);
+    const progressLine = document.createElement("div");
+    if (state.scanProgress) {
+      progressLine.textContent = `Scan l\xE4uft: ${state.scanProgress.loaded} / ${state.scanProgress.total} Seiten`;
+    } else if (state.partialScanInfo) {
+      progressLine.textContent = `Unterbrochen: ${state.partialScanInfo.loaded} / ${state.partialScanInfo.total} Seiten (Search setzt fort)`;
+    } else {
+      progressLine.textContent = "Scan: bereit";
+    }
+    lines.appendChild(progressLine);
+    if (state.lastScanError) {
+      const errorLine = document.createElement("div");
+      errorLine.textContent = `Letzter Fehler: ${state.lastScanError}`;
+      lines.appendChild(errorLine);
+    }
+    const line2 = document.createElement("div");
+    line2.style.marginTop = "4px";
+    const label = document.createElement("span");
+    label.textContent = "Auto-Scan: ";
+    line2.appendChild(label);
+    const sel = document.createElement("select");
+    sel.style.cssText = "font-size:14px;vertical-align:middle";
+    [["off", "Aus"], ["5min", "Alle 5 Minuten"], ["15min", "Alle 15 Minuten"]].forEach(([v, text]) => {
+      const opt = document.createElement("option");
+      opt.value = v;
+      opt.textContent = text;
+      sel.appendChild(opt);
+    });
+    sel.value = state.autoScanInterval || "off";
+    sel.onchange = () => {
+      state.autoScanInterval = sel.value;
+      localStorage.setItem("autoScan", sel.value);
+      applyAutoScanSetting();
+    };
+    line2.appendChild(sel);
+    lines.appendChild(line2);
+    const line3 = document.createElement("div");
+    line3.style.marginTop = "6px";
+    const mkSmall = (labelText, title, onClick) => {
+      const b = document.createElement("button");
+      b.textContent = labelText;
+      b.title = title;
+      b.style.cssText = "font-size:13px;padding:2px 8px;margin-right:6px;cursor:pointer";
+      b.onclick = onClick;
+      return b;
+    };
+    line3.appendChild(mkSmall("Cache neu scannen", "Erzwingt einen Voll-Scan (Search)", () => {
+      state.needScan = true;
+      state.fullScan = true;
+      scan();
+    }));
+    line3.appendChild(mkSmall("Cache l\xF6schen", "Leert den Favoriten-Cache und l\xE4dt die Seite neu", async () => {
+      if (!confirm("Cache wirklich l\xF6schen? Alle gespeicherten Favoriten-Daten gehen verloren.")) return;
+      try {
+        await idbDelete("allImagesPayload");
+        await clearPartialScan();
+      } catch (e) {
+        console.error("Cache l\xF6schen fehlgeschlagen:", e);
+      }
+      ["prevFavCount", "userId", "fromBack", "removalQueue", "additionalQueue"].forEach((k) => localStorage.removeItem(k));
+      state.indexedDbImagesPromise = null;
+      location.reload();
+    }));
+    lines.appendChild(line3);
+    panel.appendChild(lines);
+  }
+  function refreshCacheInfo() {
+    const panel = document.getElementById("r34-cache-panel");
+    if (panel && panel.style.display !== "none") buildCachePanelContent(panel);
+  }
+  function updateNewButtonState() {
+    const btn = state.newButton;
+    if (!btn) return;
+    const count = state.newSinceLastScan.size;
+    if (count === 0 && !state.showOnlyNew) {
+      btn.style.display = "none";
+      return;
+    }
+    btn.style.display = "inline-block";
+    btn.textContent = state.showOnlyNew ? `New (${count}) \u2715` : `New (${count})`;
+    btn.style.backgroundColor = state.showOnlyNew ? "#4a3d63" : "#6b5a8a";
+  }
+  function createModal({ title }) {
+    const overlay = document.createElement("div");
+    overlay.className = "r34-fav-modal-overlay";
+    overlay.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:16px;";
+    const box = document.createElement("div");
+    box.style.cssText = "background:#1b1b1b;color:#eee;border:1px solid #666;border-radius:6px;padding:16px 18px;width:100%;max-width:560px;max-height:85vh;overflow:auto;font-size:15px;box-sizing:border-box;";
+    const heading = document.createElement("h3");
+    heading.textContent = title;
+    heading.style.cssText = "margin:0 0 12px;font-size:18px;";
+    box.appendChild(heading);
+    overlay.appendChild(box);
+    let closed = false;
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+        window.removeEventListener("keydown", onKeyDown);
+      }
+      overlay.remove();
+    };
+    function onKeyDown(event) {
+      if (event.key !== "Escape") return;
+      if (typeof event.stopPropagation === "function") event.stopPropagation();
+      close();
+    }
+    overlay.onclick = (event) => {
+      if (event.target === overlay) close();
+    };
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      window.addEventListener("keydown", onKeyDown);
+    }
+    document.body.appendChild(overlay);
+    return { overlay, box, close };
+  }
+  function modalButton(label, { color = "#3f8a54", hoverColor = null, title = "", onClick = null } = {}) {
+    const button = document.createElement("button");
+    button.textContent = label;
+    button.style.cssText = `color:#fff;background:${color};border:1px solid #bbb;border-radius:3px;padding:7px 12px;font-size:14px;cursor:pointer;`;
+    if (title) button.title = title;
+    if (hoverColor) {
+      button.onmouseover = () => {
+        button.style.background = hoverColor;
+      };
+      button.onmouseout = () => {
+        button.style.background = color;
+      };
+    }
+    if (onClick) button.onclick = onClick;
+    return button;
+  }
+  function downloadJsonFile(text, fileName) {
+    const blob = new Blob([text], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = fileName;
+    link.click();
+    setTimeout(() => {
+      try {
+        URL.revokeObjectURL(url);
+      } catch {
+      }
+    }, 5e3);
+  }
+  function formatFileSize(bytes) {
+    const value = Number(bytes);
+    if (!Number.isFinite(value) || value < 0) return "?";
+    if (value < 1024) return `${value} B`;
+    const units = ["KB", "MB", "GB"];
+    let size = value / 1024;
+    let unit = 0;
+    while (size >= 1024 && unit < units.length - 1) {
+      size /= 1024;
+      unit += 1;
+    }
+    return `${size.toFixed(size >= 100 ? 0 : 1).replace(".", ",")} ${units[unit]}`;
+  }
+  function createStatusLine() {
+    const element = document.createElement("div");
+    element.style.cssText = "font-size:13px;min-height:18px;margin-top:10px;color:#cfcfcf;";
+    const setStatus = (message, isError = false) => {
+      element.textContent = message;
+      element.style.color = isError ? "#ff9a9a" : "#cfcfcf";
+    };
+    return { element, setStatus };
+  }
+  function formatDriveDate(value) {
+    if (!value) return "";
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? "" : date.toLocaleString();
+  }
+  function appendDriveSetup(container, { onSaved } = {}) {
+    const details = document.createElement("details");
+    details.style.cssText = "margin-top:14px;border-top:1px solid #444;padding-top:10px;";
+    const summary = document.createElement("summary");
+    summary.textContent = "Google Drive einrichten (einmalig)";
+    summary.style.cssText = "cursor:pointer;font-weight:bold;font-size:14px;";
+    details.appendChild(summary);
+    const steps = document.createElement("div");
+    steps.style.cssText = "font-size:13px;line-height:1.5;opacity:.85;margin:8px 0;";
+    steps.innerHTML = [
+      '<ol style="margin:0;padding-left:18px">',
+      "<li>In der Google Cloud Console ein Projekt ausw\xE4hlen oder anlegen.</li>",
+      "<li>\u201EAPIs &amp; Dienste\u201C \u2192 \u201EBibliothek\u201C \u2192 <b>Google Drive API</b> aktivieren.</li>",
+      "<li>\u201EOAuth consent screen\u201C einrichten (External) und den Scope <code>\u2026/auth/drive.file</code> eintragen. Eigenes Konto als Testnutzer hinzuf\xFCgen.</li>",
+      "<li>\u201ECredentials\u201C \u2192 <b>OAuth-Client-ID</b> (Typ \u201EWebanwendung\u201C) anlegen und <code>https://rule34.xxx</code> als autorisierte JavaScript-Quelle eintragen.</li>",
+      "<li>Die angezeigte Client-ID hier einf\xFCgen und speichern.</li>",
+      "</ol>"
+    ].join("");
+    details.appendChild(steps);
+    const note = document.createElement("div");
+    note.textContent = "Die Client-ID ist \xF6ffentlich. Ein Client-Secret wird nicht gebraucht und darf hier nicht eingetragen werden. Das Script sieht nur Dateien, die es selbst angelegt hat (Scope drive.file).";
+    note.style.cssText = "font-size:12px;opacity:.7;margin:6px 0 8px;";
+    details.appendChild(note);
+    const input = document.createElement("input");
+    input.type = "text";
+    input.placeholder = "1234567890-abc.apps.googleusercontent.com";
+    input.value = loadDriveClientId();
+    input.style.cssText = "width:100%;box-sizing:border-box;margin:2px 0 8px;padding:6px;font-size:13px;background:#111;color:#eee;border:1px solid #555;border-radius:3px;";
+    details.appendChild(input);
+    const error = document.createElement("div");
+    error.style.cssText = "font-size:12px;color:#ff9a9a;min-height:16px;margin-bottom:6px;";
+    details.appendChild(error);
+    const save = modalButton("Client-ID speichern", { color: "#555", hoverColor: "#444" });
+    save.style.fontSize = "12px";
+    save.style.padding = "3px 8px";
+    save.onclick = () => {
+      const normalized = normalizeClientId(input.value);
+      if (!normalized) {
+        error.textContent = "Ung\xFCltige Client-ID \u2013 sie muss auf \u201E.apps.googleusercontent.com\u201C enden.";
+        return;
+      }
+      saveDriveClientId(normalized);
+      input.value = normalized;
+      error.textContent = "";
+      if (onSaved) onSaved(normalized);
+    };
+    details.appendChild(save);
+    container.appendChild(details);
+    return details;
+  }
+  async function openExportDialog() {
+    let payload;
+    try {
+      payload = await idbGet("allImagesPayload");
+    } catch (error) {
+      alert("Cache konnte nicht gelesen werden: " + (error?.message || error));
+      return;
+    }
+    if (!payload || !Array.isArray(payload.images) || payload.images.length === 0) {
+      alert("Cache ist leer \u2013 nichts zu exportieren.");
+      return;
+    }
+    preloadGoogleIdentity();
+    const data = { ...payload, storage: collectStorageSnapshot() };
+    const text = JSON.stringify(data, null, 2);
+    const fileName = buildExportFileName(payload.userId || state.userId, /* @__PURE__ */ new Date());
+    const modal = createModal({ title: "Favoriten exportieren" });
+    const intro = document.createElement("p");
+    intro.textContent = `${payload.images.length} Favoriten \xB7 ${fileName}`;
+    intro.style.cssText = "margin:0 0 12px;opacity:.8;font-size:13px;word-break:break-all;";
+    modal.box.appendChild(intro);
+    const { element: status, setStatus } = createStatusLine();
+    let setup = null;
+    const actions = document.createElement("div");
+    actions.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;";
+    const localButton = modalButton("Lokal herunterladen", {
+      color: "#3f8a54",
+      hoverColor: "#336e44",
+      title: "JSON-Datei wie bisher im Browser herunterladen",
+      onClick: () => {
+        downloadJsonFile(text, fileName);
+        setStatus(`Heruntergeladen: ${fileName}`);
+      }
+    });
+    const driveButton = modalButton("In Google Drive speichern", {
+      color: "#2a6fb0",
+      hoverColor: "#23598f",
+      title: "Export in Google Drive ablegen (aktualisiert den Export desselben Tages)",
+      onClick: async () => {
+        if (!loadDriveClientId()) {
+          setup.open = true;
+          setStatus("Bitte zuerst die Google-Client-ID eintragen und speichern (siehe unten).", true);
+          return;
+        }
+        driveButton.disabled = true;
+        localButton.disabled = true;
+        setStatus("Verbinde mit Google \u2026");
+        try {
+          const result = await uploadDriveExport(text, {
+            name: fileName,
+            onProgress: ({ loaded, total }) => setStatus(`Lade hoch: ${formatFileSize(loaded)} / ${formatFileSize(total)}`)
+          });
+          setStatus(`In Google Drive gespeichert: ${result.name} (${formatFileSize(result.size)})`);
+        } catch (error) {
+          setStatus(`Drive-Export fehlgeschlagen: ${error?.message || error}`, true);
+        } finally {
+          driveButton.disabled = false;
+          localButton.disabled = false;
+        }
+      }
+    });
+    actions.appendChild(localButton);
+    actions.appendChild(driveButton);
+    modal.box.appendChild(actions);
+    modal.box.appendChild(status);
+    setup = appendDriveSetup(modal.box, {
+      onSaved: () => setStatus("Client-ID gespeichert \u2013 \u201EIn Google Drive speichern\u201C ist jetzt verf\xFCgbar.")
+    });
+    const footer = document.createElement("div");
+    footer.style.cssText = "margin-top:14px;text-align:right;";
+    footer.appendChild(modalButton("Schlie\xDFen", { color: "#555", hoverColor: "#444", onClick: modal.close }));
+    modal.box.appendChild(footer);
+  }
+  function openImportDialog() {
+    preloadGoogleIdentity();
+    const modal = createModal({ title: "Favoriten importieren" });
+    const intro = document.createElement("p");
+    intro.textContent = "Der Import ersetzt den bestehenden Cache. Lokale Datei und Google Drive verhalten sich identisch.";
+    intro.style.cssText = "margin:0 0 6px;opacity:.8;font-size:13px;";
+    modal.box.appendChild(intro);
+    const scopeHint = document.createElement("p");
+    scopeHint.textContent = "Aus Google Drive erscheinen nur Exporte, die dieses Script selbst angelegt hat (Scope drive.file).";
+    scopeHint.style.cssText = "margin:0 0 12px;opacity:.6;font-size:12px;";
+    modal.box.appendChild(scopeHint);
+    const { element: status, setStatus } = createStatusLine();
+    const driveBox = document.createElement("div");
+    driveBox.style.display = "none";
+    driveBox.style.marginTop = "12px";
+    const actions = document.createElement("div");
+    actions.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;";
+    const localButton = modalButton("Lokale Datei", {
+      color: "#3f8a54",
+      hoverColor: "#336e44",
+      title: "Export-Datei vom Computer ausw\xE4hlen"
+    });
+    localButton.onclick = () => pickLocalImportFile(async (content, name) => {
+      setStatus(`Lese \u201E${name}\u201C \u2026`);
+      let data;
+      try {
+        data = JSON.parse(content);
+      } catch {
+        setStatus(`\u201E${name}\u201C ist keine g\xFCltige JSON-Datei.`, true);
+        return;
+      }
+      try {
+        const imported = await importFavoritesData(data);
+        if (imported === null) setStatus("Import abgebrochen.");
+        else setStatus(`Importiert: ${imported} Favoriten aus \u201E${name}\u201C.`);
+      } catch (error) {
+        setStatus(`Import fehlgeschlagen: ${error?.message || error}`, true);
+      }
+    });
+    const driveButton = modalButton("Aus Google Drive", {
+      color: "#2a6fb0",
+      hoverColor: "#23598f",
+      title: "Exporte aus Google Drive auflisten und importieren",
+      onClick: () => {
+        driveBox.style.display = "block";
+        renderDriveFileList(driveBox, { setStatus });
+      }
+    });
+    actions.appendChild(localButton);
+    actions.appendChild(driveButton);
+    modal.box.appendChild(actions);
+    modal.box.appendChild(status);
+    modal.box.appendChild(driveBox);
+    appendDriveSetup(modal.box, {
+      onSaved: () => setStatus("Client-ID gespeichert \u2013 \u201EAus Google Drive\u201C ist jetzt verf\xFCgbar.")
+    });
+    const footer = document.createElement("div");
+    footer.style.cssText = "margin-top:14px;text-align:right;";
+    footer.appendChild(modalButton("Schlie\xDFen", { color: "#555", hoverColor: "#444", onClick: modal.close }));
+    modal.box.appendChild(footer);
+  }
+  function pickLocalImportFile(onFile) {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "application/json,.json";
+    input.style.display = "none";
+    input.onchange = async () => {
+      try {
+        const file = input.files && input.files[0];
+        if (!file) return;
+        let content;
+        try {
+          content = await file.text();
+        } catch (error) {
+          alert("Datei konnte nicht gelesen werden: " + (error?.message || error));
+          return;
+        }
+        await onFile(content, file.name || "Export");
+      } finally {
+        input.remove();
+      }
+    };
+    document.body.appendChild(input);
+    input.click();
+  }
+  async function renderDriveFileList(container, { setStatus } = {}) {
+    container.textContent = "";
+    if (!loadDriveClientId()) {
+      const note = document.createElement("div");
+      note.textContent = "Google Drive ist noch nicht eingerichtet: Client-ID unten eintragen, speichern und \u201EAus Google Drive\u201C erneut \xF6ffnen.";
+      note.style.cssText = "font-size:13px;color:#ffcf7a;";
+      container.appendChild(note);
+      return;
+    }
+    const loading = document.createElement("div");
+    loading.textContent = "Lade Exporte aus Google Drive \u2026";
+    loading.style.cssText = "font-size:13px;opacity:.8;";
+    container.appendChild(loading);
+    const refresh = () => {
+      const button = modalButton("Aktualisieren", {
+        color: "#555",
+        hoverColor: "#444",
+        onClick: () => renderDriveFileList(container, { setStatus })
+      });
+      button.style.fontSize = "12px";
+      button.style.padding = "3px 8px";
+      return button;
+    };
+    let files;
+    try {
+      files = await listDriveExports();
+    } catch (error) {
+      container.textContent = "";
+      const failure = document.createElement("div");
+      failure.textContent = `Drive-Liste fehlgeschlagen: ${error?.message || error}`;
+      failure.style.cssText = "font-size:13px;color:#ff9a9a;margin-bottom:8px;";
+      container.appendChild(failure);
+      container.appendChild(refresh());
+      return;
+    }
+    container.textContent = "";
+    const toolbar = document.createElement("div");
+    toolbar.style.cssText = "display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;";
+    const caption = document.createElement("span");
+    caption.textContent = files.length ? `${files.length} Export${files.length === 1 ? "" : "e"} in Google Drive` : "Keine Exporte in Google Drive gefunden";
+    caption.style.cssText = "font-size:13px;opacity:.8;";
+    toolbar.appendChild(caption);
+    toolbar.appendChild(refresh());
+    container.appendChild(toolbar);
+    for (const file of files) {
+      const row = document.createElement("div");
+      row.style.cssText = "display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px solid #333;";
+      const info = document.createElement("div");
+      info.style.cssText = "flex:1;min-width:0;";
+      const title = document.createElement("div");
+      title.textContent = file.name;
+      title.style.cssText = "font-size:13px;word-break:break-all;";
+      const meta = document.createElement("div");
+      meta.textContent = [formatDriveDate(file.modifiedTime), formatFileSize(file.size)].filter(Boolean).join(" \xB7 ");
+      meta.style.cssText = "font-size:12px;opacity:.65;";
+      info.appendChild(title);
+      info.appendChild(meta);
+      const importButton = modalButton("Importieren", { color: "#3f8a54", hoverColor: "#336e44" });
+      importButton.style.fontSize = "12px";
+      importButton.style.padding = "3px 8px";
+      importButton.onclick = async () => {
+        const original = importButton.textContent;
+        importButton.disabled = true;
+        importButton.textContent = "Lade \u2026";
+        try {
+          const data = await downloadDriveExport(file.id);
+          const imported = await importFavoritesData(data);
+          if (imported === null) {
+            importButton.textContent = original;
+            if (setStatus) setStatus("Import abgebrochen.");
+          } else {
+            importButton.textContent = "Importiert \u2713";
+            if (setStatus) setStatus(`Importiert: ${imported} Favoriten aus \u201E${file.name}\u201C.`);
+          }
+        } catch (error) {
+          importButton.textContent = original;
+          if (setStatus) setStatus(`Drive-Import fehlgeschlagen: ${error?.message || error}`, true);
+        } finally {
+          importButton.disabled = false;
+        }
+      };
+      row.appendChild(info);
+      row.appendChild(importButton);
+      container.appendChild(row);
+    }
+  }
+  async function importFavoritesData(data) {
+    const images = Array.isArray(data) ? data : data?.images;
+    if (!Array.isArray(images) || images.length === 0 || !images.every((img) => img && img.id)) {
+      throw new Error("Ung\xFCltige Datei: erwartet wird ein Export mit einem nicht-leeren images-Array.");
+    }
+    if (!confirm(`${images.length} Favoriten importieren? Der bestehende Cache wird ersetzt.`)) return null;
+    if (state.scanInProgress) {
+      displayScanStatus("stopping scan \u2026");
+      cancelScan();
+      const deadline = Date.now() + 5e3;
+      while (state.scanInProgress && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      if (state.scanInProgress) {
+        throw new Error("Ein Scan l\xE4uft noch und lie\xDF sich nicht beenden. Bitte \xFCber \u201ECancel\u201C abbrechen und den Import erneut starten.");
+      }
+    }
+    state.scanIncomplete = false;
+    state.failedScanPages = /* @__PURE__ */ new Set();
+    state.partialScanInfo = null;
+    state.lastScanError = null;
+    state.scanProgress = null;
+    if (state.retryButton) state.retryButton.style.display = "none";
+    await clearPartialScan();
+    const normalized = images.filter((img) => img && img.id).map((img) => ({ ...img, id: String(img.id) }));
+    const payload = {
+      version: CACHE_VERSION,
+      userId: (Array.isArray(data) ? null : data?.userId) || state.userId,
+      updatedAt: Date.now(),
+      images: normalized
+    };
+    await idbSet("allImagesPayload", payload);
+    state.indexedDbImagesPromise = null;
+    restoreStorageSnapshot(Array.isArray(data) ? null : data?.storage);
+    state.loadedImages = normalized;
+    state.allImages = normalized;
+    state.allImageIds = new Set(normalized.map((img) => img.id));
+    state.results = normalized.map((img) => ({ ...img }));
+    state.resultIds = new Set(state.results.map((p) => p.id));
+    state.baseResults = [...state.results];
+    state.showOnlyNew = false;
+    state.newSinceLastScan = /* @__PURE__ */ new Set();
+    const removalSet2 = new Set(getRemovalQueue());
+    const stored = parseStoredJson(localStorage.getItem("prevFavCount"), null);
+    state.actualFavCount = Number.isFinite(stored) ? stored : normalized.length;
+    state.needScan = false;
+    state.fullScan = false;
+    localStorage.setItem("prevFavCount", JSON.stringify(state.actualFavCount));
+    if (state.userId) localStorage.setItem("userId", JSON.stringify(state.userId));
+    state.results = state.results.filter((p) => !removalSet2.has(p.id));
+    state.baseResults = state.baseResults.filter((p) => !removalSet2.has(p.id));
+    state.resultIds = new Set(state.results.map((p) => p.id));
+    displayScanStatus(`imported ${normalized.length} favorites`);
+    updateNewButtonState();
+    refreshCacheInfo();
+    applyCurrentFiltersAndRender();
+    return normalized.length;
+  }
+
+  // src/fav-highlight.js
+  var BORDER_COLOR = "#ff0000";
+  var BORDER_WIDTH = "2.5px";
+  var STYLE_BOXSHADOW = `0 0 0 ${BORDER_WIDTH} ${BORDER_COLOR}`;
+  var idSet = null;
+  var additionalSet = null;
+  var removalSet = null;
+  var cachesReady = false;
+  var processedImgs = /* @__PURE__ */ new WeakSet();
+  function markImage(img) {
+    img.style.boxShadow = STYLE_BOXSHADOW;
+    img.style.opacity = "0.3";
+    processedImgs.add(img);
+  }
+  function unmarkImage(img) {
+    img.style.boxShadow = "";
+    img.style.opacity = "";
+    processedImgs.delete(img);
+  }
+  function shouldHighlight(imgId) {
+    return additionalSet.has(imgId) || idSet.has(imgId) && !removalSet.has(imgId);
+  }
+  function processImg(img) {
+    if (processedImgs.has(img)) return;
+    const imgId = String(getThumbImgId(img));
+    if (shouldHighlight(imgId)) markImage(img);
+    else processedImgs.add(img);
+  }
+  function processThumbBatch(root = document) {
+    if (!cachesReady) return;
+    root.querySelectorAll("div.image-list span.thumb img").forEach(processImg);
+  }
+  function addImageBorderById(id) {
+    const el = document.getElementById(`s${id}`) || document.getElementById(`p${id}`);
+    const img = el?.querySelector("img");
+    if (img) markImage(img);
+  }
+  function removeImageHighlightById(id) {
+    const el = document.getElementById(`s${id}`) || document.getElementById(`p${id}`);
+    const img = el?.querySelector("img");
+    if (img) unmarkImage(img);
+  }
+  function syncAdditionalSet() {
+    additionalSet = new Set(getAdditionalQueue());
+  }
+  function handleUserReturn() {
+    if (!cachesReady) return;
+    const prevRemovalSet = removalSet;
+    syncAdditionalSet();
+    removalSet = new Set(getRemovalQueue());
+    additionalSet.forEach((id) => addImageBorderById(id));
+    if (prevRemovalSet) {
+      removalSet.forEach((id) => {
+        if (!prevRemovalSet.has(id)) removeImageHighlightById(id);
+      });
+    }
+  }
+  var thumbObserver = null;
+  function observeNewThumbs() {
+    if (thumbObserver) {
+      try {
+        thumbObserver.disconnect();
+      } catch {
+      }
+    }
+    const container = document.querySelector("#content > div.image-list") || document.body;
+    const mo = new MutationObserver((mutations) => {
+      if (!cachesReady) return;
+      for (const mutation of mutations) {
+        mutation.addedNodes.forEach((node) => {
+          if (node.nodeType !== 1) return;
+          if (node.matches?.("span.thumb img")) {
+            processImg(node);
+          } else {
+            node.querySelectorAll?.("span.thumb img").forEach(processImg);
+          }
+        });
+      }
+    });
+    mo.observe(container, { childList: true, subtree: true });
+    thumbObserver = mo;
+    return mo;
+  }
+  function refreshFavoriteHighlights() {
+    if (!cachesReady) return;
+    observeNewThumbs();
+    processThumbBatch();
+  }
+  var ADD_FAV_HOOK_MAX_RETRIES = 20;
+  var ADD_FAV_HOOK_RETRY_MS = 500;
+  function getPageWindow() {
+    if (typeof unsafeWindow !== "undefined" && unsafeWindow) return unsafeWindow;
+    if (typeof window !== "undefined" && window) return window;
+    return null;
+  }
+  function hookAddFav(attempt = 0) {
+    const pageWindow = getPageWindow();
+    if (!pageWindow) return;
+    if (typeof pageWindow.addFav !== "function") {
+      if (attempt < ADD_FAV_HOOK_MAX_RETRIES) {
+        setTimeout(() => hookAddFav(attempt + 1), ADD_FAV_HOOK_RETRY_MS);
+      }
+      return;
+    }
+    const orig = pageWindow.addFav;
+    pageWindow.addFav = function(postId) {
+      const cleanId = String(postId).replace(/[^0-9]/g, "");
+      if (cleanId) {
+        addToAdditionalQueue(cleanId);
+        additionalSet?.add(cleanId);
+      }
+      orig.apply(this, arguments);
+      if (state.borderFavs && cleanId) addImageBorderById(cleanId);
+    };
+  }
+  function highlightFavs() {
+    hookAddFav();
+    const saved = localStorage.getItem("borderFavs");
+    state.borderFavs = parseStoredJson(saved, true) === true;
+    if (!state.borderFavs) return;
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") handleUserReturn();
+    });
+    loadAllImagesFromIndexedDB((loadedImgs) => {
+      idSet = new Set(loadedImgs.map((img) => String(img.id)));
+      additionalSet = new Set(getAdditionalQueue());
+      removalSet = new Set(getRemovalQueue());
+      cachesReady = true;
+      observeNewThumbs();
+      processThumbBatch();
+    });
+  }
+
+  // src/fav-scan.js
+  var FAVORITES_PER_PAGE = 50;
+  var PARTIAL_SAVE_EVERY = 25;
+  function extractImagesAndTags(doc, loadedImgs, pageNumber = null) {
+    const postScores = /* @__PURE__ */ new Map();
+    if (loadedImgs) {
+      state.images = loadedImgs;
+    } else {
+      doc.querySelectorAll("script").forEach((script) => {
+        if (!script.textContent.includes("score:")) return;
+        const re = /posts\[(\d+)\]\s*=\s*{[\s\S]*?score:\s*['"](-?\d+)['"]/g;
+        let m;
+        while ((m = re.exec(script.textContent)) !== null) postScores.set(m[1], m[2]);
+      });
+      state.images = doc.querySelectorAll(".thumb img[src]");
+    }
+    state.images.forEach((image) => {
+      const imageId = getImageId(image);
+      if (!imageId) return;
+      if (!loadedImgs) {
+        if (pageNumber !== null) image.__r34Page = pageNumber;
+        image.score = postScores.get(imageId) ?? null;
+        if (!state.allImageIds.has(imageId)) {
+          state.allImageIds.add(imageId);
+          state.allImages.push(image);
+        }
+      }
+      const post = {
+        link: loadedImgs && image.link || `index.php?page=post&s=view&id=${imageId}`,
+        src: image.src,
+        id: imageId,
+        score: image.score,
+        page: pageNumber
+      };
+      if (!state.resultIds.has(post.id)) {
+        state.resultIds.add(post.id);
+        state.results.push(post);
+      }
+    });
+    if (!loadedImgs && state.images.length) {
+      state.lastImageId = getImageId(state.images[state.images.length - 1]);
+    }
+  }
+  function sortScanResultsByPage() {
+    const pageOf = (value) => Number.isFinite(value?.__r34Page) ? value.__r34Page : Number.MAX_SAFE_INTEGER;
+    const resultPageOf = (value) => Number.isFinite(value?.page) ? value.page : Number.MAX_SAFE_INTEGER;
+    state.allImages.sort((a, b) => pageOf(a) - pageOf(b));
+    state.results.sort((a, b) => resultPageOf(a) - resultPageOf(b));
+    if (state.allImages.length) state.lastImageId = getImageId(state.allImages[state.allImages.length - 1]);
+  }
+  function syncScoresToScanImages() {
+    const scoresById = new Map(state.results.map((post) => [String(post.id), post.score]));
+    const apply = (image) => {
+      if (image?.score !== null && image?.score !== void 0) return;
+      const score = scoresById.get(String(getImageId(image)));
+      if (score !== null && score !== void 0) image.score = score;
+    };
+    state.allImages.forEach(apply);
+    state.loadedImages.forEach(apply);
+  }
+  async function enrichScannedResults(signal) {
+    if (state.results.length === 0) return;
+    try {
+      await enrichPostMetadata(state.results, { signal });
+      syncScoresToScanImages();
+    } catch (error) {
+      if (isAbortError(error)) throw error;
+      console.warn("Post-Metadaten konnten nicht vollst\xE4ndig geladen werden:", error.message);
+    }
+  }
+  function setScanInProgress(value) {
+    state.scanInProgress = value;
+    if (state.searchButton) {
+      state.searchButton.disabled = value;
+      state.searchButton.style.opacity = value ? "0.6" : "1";
+      state.searchButton.style.cursor = value ? "wait" : "pointer";
+    }
+    if (state.cancelButton) state.cancelButton.style.display = value ? "inline-block" : "none";
+  }
+  function resetScanStatus() {
+    state.scanIncomplete = false;
+    state.failedScanPages = /* @__PURE__ */ new Set();
+    updateRetryButtonVisibility();
+  }
+  function markScanIncomplete(page, error) {
+    state.scanIncomplete = true;
+    state.failedScanPages.add(page);
+    console.error(`Scan page ${page} incomplete:`, error || "page could not be loaded");
+  }
+  function updateRetryButtonVisibility() {
+    if (state.retryButton) {
+      state.retryButton.style.display = state.scanIncomplete && state.failedScanPages.size > 0 ? "inline-block" : "none";
+    }
+  }
+  async function retryFailedPages() {
+    if (state.scanInProgress) return;
+    const failedPages = [...state.failedScanPages];
+    if (failedPages.length === 0) return;
+    const controller = new AbortController();
+    state.scanAbortController = controller;
+    setScanInProgress(true);
+    try {
+      let done = 0;
+      for (const page of failedPages) {
+        try {
+          const doc = await fetchFavoritesPage(page, { signal: controller.signal });
+          if (!doc) {
+            markScanIncomplete(page);
+          } else {
+            extractImagesAndTags(doc, void 0, page);
+            state.failedScanPages.delete(page);
+          }
+        } catch (err) {
+          if (isAbortError(err)) throw err;
+          markScanIncomplete(page, err);
+        }
+        done++;
+        displayScanStatus(`retrying: ${done} / ${failedPages.length}`);
+      }
+      state.scanIncomplete = state.failedScanPages.size > 0;
+      sortScanResultsByPage();
+      await finishScanAndDisplay(controller.signal);
+    } catch (error) {
+      if (isAbortError(error)) {
+        displayScanStatus("scan cancelled");
+      } else {
+        state.scanIncomplete = true;
+        displayScanStatus("scan failed");
+        console.error("Retry scan failed:", error);
+      }
+    } finally {
+      if (state.scanAbortController === controller) state.scanAbortController = null;
+      setScanInProgress(false);
+    }
+  }
+  function favoritePageCountFromDocument() {
+    let maxPid = 0;
+    document.querySelectorAll('a[onclick], a[href*="pid="]').forEach((anchor) => {
+      const raw = `${anchor.getAttribute("onclick") || ""} ${anchor.getAttribute("href") || ""}`;
+      for (const match of raw.matchAll(/pid=(\d+)/g)) {
+        maxPid = Math.max(maxPid, Number(match[1]));
+      }
+    });
+    const pages = maxPid > 0 ? favoritePageCountFromPid(maxPid, FAVORITES_PER_PAGE) : null;
+    if (pages) return pages;
+    return document.querySelectorAll(".thumb img[src]").length > 0 ? 1 : null;
+  }
+  function formatDuration(ms) {
+    const total = Math.max(0, Math.round(ms / 1e3));
+    return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+  }
+  function scanEtaSuffix(loaded, total, startedAt) {
+    if (!Number.isFinite(total) || total <= 0 || loaded <= 0 || !startedAt) return "";
+    const elapsed = Date.now() - startedAt;
+    if (elapsed < 3e3) return "";
+    return ` \xB7 ETA ${formatDuration(elapsed / loaded * (total - loaded))}`;
+  }
+  async function scan() {
+    if (state.scanInProgress) return;
+    const controller = new AbortController();
+    state.scanAbortController = controller;
+    setScanInProgress(true);
+    resetScanStatus();
+    try {
+      state.lastScanError = null;
+      if (state.needScan) {
+        const pageCount = favoritePageCountFromDocument();
+        if (pageCount && (state.fullScan || !Number.isFinite(state.actualFavCount))) {
+          state.actualFavCount = pageCount * FAVORITES_PER_PAGE;
+          state.favCountEstimated = true;
+        } else if (!Number.isFinite(state.actualFavCount)) {
+          const count = await getFavoritesCount(state.userId, { force: true });
+          if (!Number.isFinite(count)) {
+            displayScanStatus("favorites count unavailable");
+            return;
+          }
+          state.actualFavCount = count;
+          state.favCountOnLastUpdate = count;
+          state.favCountEstimated = false;
+        }
+      }
+      state.results = [];
+      state.resultIds = /* @__PURE__ */ new Set();
+      if (state.needScan) {
+        if (state.fullScan) {
+          state.allImages = [];
+          state.allImageIds = /* @__PURE__ */ new Set();
+          state.appendLoadedSave = false;
+        }
+        if (state.fullScan) await searchAllPages(0, controller.signal);
+        else await searchNewPages(controller.signal);
+      } else {
+        await loadAllPages(controller.signal);
+      }
+    } catch (error) {
+      if (isAbortError(error) || controller.signal.aborted) {
+        displayScanStatus("scan cancelled");
+      } else {
+        state.scanIncomplete = true;
+        displayScanStatus("scan failed");
+        console.error("Scan failed:", error);
+      }
+    } finally {
+      if (state.scanAbortController === controller) state.scanAbortController = null;
+      updateRetryButtonVisibility();
+      setScanInProgress(false);
+    }
+  }
+  function cancelScan() {
+    const controller = state.scanAbortController;
+    if (!controller || controller.signal.aborted) return false;
+    controller.abort();
+    displayScanStatus("scan cancelled");
+    return true;
+  }
+  async function loadAllPages(signal) {
+    state.results = [];
+    state.resultIds = /* @__PURE__ */ new Set();
+    extractImagesAndTags(false, state.loadedImages);
+    await finishScanAndDisplay(signal);
+  }
+  async function pagedFetch({ startPage = 0, maxPages = Infinity, statusSuffix = "", signal, skipPages = null, trackProgress = false } = {}) {
+    const totalPages = Math.min(maxPages, Math.ceil((Number(state.actualFavCount) || 0) / FAVORITES_PER_PAGE));
+    const skipped = new Set([...skipPages || []].filter((p) => Number.isInteger(p) && p >= 0 && p < totalPages));
+    const loadedPages = new Set(skipped);
+    const startedAt = Date.now();
+    state.scanProgress = { loaded: loadedPages.size, total: totalPages, startedAt };
+    const pages = [];
+    for (let page = Math.max(0, startPage); page < totalPages; page++) {
+      if (!skipped.has(page)) pages.push(page);
+    }
+    let partialInFlight = false;
+    const savePartialIfDue = () => {
+      if (!trackProgress || partialInFlight || loadedPages.size === 0) return;
+      if (loadedPages.size % PARTIAL_SAVE_EVERY !== 0) return;
+      partialInFlight = true;
+      savePartialScan({ totalPages, loadedPages }).catch((err) => console.warn("Teilfortschritt nicht gespeichert:", err?.message || err)).finally(() => {
+        partialInFlight = false;
+      });
+    };
+    await Promise.all(pages.map(async (page) => {
+      try {
+        const doc = await fetchFavoritesPage(page, { signal });
+        if (!doc) {
+          markScanIncomplete(page);
+          return;
+        }
+        extractImagesAndTags(doc, void 0, page);
+        loadedPages.add(page);
+        state.scanProgress = { loaded: loadedPages.size, total: totalPages, startedAt };
+        displayScanStatus(`scanning: ${loadedPages.size} / ${totalPages}${statusSuffix}${scanEtaSuffix(loadedPages.size, totalPages, startedAt)}`);
+        savePartialIfDue();
+      } catch (err) {
+        if (isAbortError(err)) throw err;
+        markScanIncomplete(page, err);
+      }
+    }));
+    state.scanProgress = null;
+    return totalPages;
+  }
+  async function prepareResume() {
+    const partial = await loadPartialScan();
+    if (!partial || String(partial.userId) !== String(state.userId)) return null;
+    const totalPages = Math.ceil((Number(state.actualFavCount) || 0) / FAVORITES_PER_PAGE);
+    const loadedPages = new Set(
+      (Array.isArray(partial.loadedPages) ? partial.loadedPages : []).filter((page) => Number.isInteger(page) && page >= 0 && page < totalPages)
+    );
+    if (loadedPages.size === 0) return null;
+    const images = Array.isArray(partial.images) ? partial.images : [];
+    for (const img of images) {
+      if (!Number.isFinite(img?.page) || img.page >= totalPages) continue;
+      const id = getImageId(img);
+      if (!id || state.allImageIds.has(id)) continue;
+      state.allImageIds.add(id);
+      state.allImages.push({ ...img, __r34Page: img.page });
+      if (!state.resultIds.has(String(id))) {
+        state.resultIds.add(String(id));
+        state.results.push({ link: img.link, src: img.src, id: String(id), score: img.score, page: img.page });
+      }
+    }
+    state.partialScanInfo = { loaded: loadedPages.size, total: partial.totalPages };
+    displayScanStatus(`resuming: ${loadedPages.size} / ${totalPages} pages cached`);
+    return loadedPages;
+  }
+  async function searchAllPages(startPage = 0, signal) {
+    let resumePages = null;
+    if (startPage === 0) {
+      state.allImages = [];
+      state.allImageIds = /* @__PURE__ */ new Set();
+      state.results = [];
+      state.resultIds = /* @__PURE__ */ new Set();
+      state.appendLoadedSave = false;
+      resumePages = await prepareResume();
+    }
+    await pagedFetch({ startPage, statusSuffix: "  (full)", signal, skipPages: resumePages, trackProgress: true });
+    sortScanResultsByPage();
+    await finishScanAndDisplay(signal);
+  }
+  async function searchNewPages(signal) {
+    state.allImages = [];
+    state.results = [];
+    state.allImageIds = /* @__PURE__ */ new Set();
+    state.resultIds = /* @__PURE__ */ new Set();
+    const totalPages = Math.ceil((Number(state.actualFavCount) || 0) / FAVORITES_PER_PAGE);
+    const cachedIds = new Set(
+      (state.loadedImages || []).map((img) => String(img?.id ?? getPostIdFromLink(img?.link))).filter(Boolean)
+    );
+    let boundaryId = null;
+    for (let page = 0; page < totalPages; page++) {
+      const doc = await fetchFavoritesPage(page, { signal });
+      if (!doc) {
+        markScanIncomplete(page);
+        break;
+      }
+      const pageIds = Array.from(doc.querySelectorAll(".thumb img[src]")).map((img) => getImageId(img)).filter(Boolean);
+      extractImagesAndTags(doc, void 0, page);
+      displayScanStatus(`scanning: page ${page + 1} / ${totalPages} (new)`);
+      const hit = pageIds.find((id) => cachedIds.has(String(id)));
+      if (hit) {
+        boundaryId = hit;
+        break;
+      }
+      if (pageIds.length === 0) break;
+    }
+    sortScanResultsByPage();
+    if (boundaryId) {
+      const boundaryIndex = indexOfCachedId(state.loadedImages, boundaryId);
+      if (boundaryIndex !== -1) {
+        state.loadedImages.splice(0, boundaryIndex + 1);
+        extractImagesAndTags(false, state.loadedImages);
+        state.appendLoadedSave = true;
+        await finishScanAndDisplay(signal);
+        return;
+      }
+    }
+    if (state.failedScanPages.size === 0) {
+      state.loadedImages = [];
+      state.appendLoadedSave = false;
+    } else {
+      state.scanIncomplete = true;
+    }
+    await finishScanAndDisplay(signal);
+  }
+  async function finishScanAndDisplay(signal) {
+    const willSave = state.needScan && !state.scanIncomplete;
+    if (willSave) {
+      if (state.appendLoadedSave) {
+        state.newSinceLastScan = new Set(state.allImages.map((img) => String(getImageId(img))).filter(Boolean));
+      } else {
+        const oldIds = new Set((state.loadedImages || []).map((img) => String(img.id)));
+        state.newSinceLastScan = new Set(state.results.map((p) => String(p.id)).filter((id) => !oldIds.has(id)));
+      }
+    }
+    state.fullScan = false;
+    state.baseResults = [...state.results];
+    updateNewButtonState();
+    applyCurrentFiltersAndRender();
+    if (willSave) {
+      try {
+        await enrichScannedResults(signal);
+        const savedCount = await saveAllImagesToIndexedDB();
+        const baselineCount = state.favCountEstimated ? savedCount : state.actualFavCount;
+        localStorage.setItem("prevFavCount", JSON.stringify(baselineCount));
+        localStorage.setItem("userId", JSON.stringify(state.userId));
+        clearRemovalQueue();
+        clearAdditionalQueue();
+        await clearPartialScan();
+        state.partialScanInfo = null;
+        displayScanStatus(state.newSinceLastScan.size ? `scanned (new ${state.newSinceLastScan.size})` : "scanned");
+      } catch {
+        displayScanStatus("scan saved failed");
+      }
+    } else if (state.scanIncomplete) {
+      displayScanStatus(`scan incomplete (${state.failedScanPages.size} page(s) failed)`);
+    }
+    updateRetryButtonVisibility();
+    refreshCacheInfo();
+  }
+  async function fastCheckForScanIsNeeded() {
+    const savedUserId = loadSavedUserId();
+    if (!savedUserId) return false;
+    if (String(getIdFromUrl()) !== String(savedUserId)) {
+      return document.getElementById("progress")?.textContent !== "new user";
+    }
+    const favCount = await getFavoritesCount(state.userId);
+    if (!Number.isFinite(favCount)) return false;
+    state.actualFavCount = favCount;
+    state.favCountEstimated = false;
+    if (!Number.isFinite(state.favCountOnLastUpdate)) {
+      state.favCountOnLastUpdate = favCount;
+      return false;
+    }
+    if (favCount === state.favCountOnLastUpdate) return false;
+    state.favCountOnLastUpdate = favCount;
+    return true;
+  }
+  var VISIBILITY_CHECK_MIN_INTERVAL_MS = 12e3;
+  var lastVisibilityCheckAt = 0;
+  var visibilityCheckInFlight = null;
+  function switchedToFavPage() {
+    const now = Date.now();
+    if (visibilityCheckInFlight) return;
+    if (state.scanInProgress) return;
+    if (now - lastVisibilityCheckAt < VISIBILITY_CHECK_MIN_INTERVAL_MS) return;
+    lastVisibilityCheckAt = now;
+    visibilityCheckInFlight = fastCheckForScanIsNeeded().then((result) => {
+      if (result) location.reload();
+    }).catch((err) => console.error("Visibility-Check fehlgeschlagen:", err)).finally(() => {
+      visibilityCheckInFlight = null;
+    });
+  }
+  function visibilityChangeHandler() {
+    if (document.visibilityState === "visible") switchedToFavPage();
+  }
+  var AUTO_SCAN_INTERVALS = { "5min": 5 * 60 * 1e3, "15min": 15 * 60 * 1e3 };
+  async function autoScanCheck() {
+    if (document.visibilityState !== "visible") return;
+    if (state.scanInProgress) return;
+    try {
+      const hasNew = await fastCheckForScanIsNeeded();
+      if (hasNew && !state.scanInProgress) {
+        state.needScan = true;
+        state.fullScan = false;
+        await scan();
+      }
+    } catch (err) {
+      console.error("Auto-Scan fehlgeschlagen:", err);
+    }
+  }
+  function applyAutoScanSetting() {
+    if (state.autoScanTimer) {
+      clearInterval(state.autoScanTimer);
+      state.autoScanTimer = null;
+    }
+    const ms = AUTO_SCAN_INTERVALS[state.autoScanInterval];
+    if (ms) state.autoScanTimer = setInterval(autoScanCheck, ms);
+  }
+  function initAutoScan() {
+    const saved = localStorage.getItem("autoScan");
+    state.autoScanInterval = saved && AUTO_SCAN_INTERVALS[saved.replace(/"/g, "")] ? saved.replace(/"/g, "") : "off";
+    applyAutoScanSetting();
+  }
+  async function init() {
+    createHeaderUI();
+    initAutoScan();
+    document.addEventListener("click", function(e) {
+      const target = e.target.closest("a");
+      if (target?.getAttribute("onclick")?.includes("favorites&s=delete")) {
+        const m = target.getAttribute("onclick").match(/id=(\d+)/);
+        if (m) {
+          removeFromAdditionalQueue(m[1]);
+          addToRemovalQueue(m[1]);
+        }
+      }
+    }, true);
+    document.addEventListener("visibilitychange", visibilityChangeHandler);
+    try {
+      const pageCount = favoritePageCountFromDocument();
+      let favoritesCount = null;
+      state.favCountEstimated = false;
+      if (pageCount) {
+        favoritesCount = pageCount * FAVORITES_PER_PAGE;
+        state.favCountEstimated = true;
+      } else {
+        favoritesCount = await getFavoritesCount(state.userId);
+        if (!Number.isFinite(favoritesCount) || favoritesCount < 0) {
+          state.actualFavCount = null;
+          state.needScan = true;
+          state.fullScan = true;
+          displayScanStatus("favorites count unavailable \u2013 click Search");
+          return;
+        }
+      }
+      state.actualFavCount = favoritesCount;
+      if (!state.favCountEstimated) state.favCountOnLastUpdate = favoritesCount;
+      const loadedImgs = await new Promise((resolve) => loadAllImagesFromIndexedDB(resolve));
+      const removalSet2 = new Set(getRemovalQueue());
+      state.loadedImages = loadedImgs.filter((img) => !removalSet2.has(img.id));
+      const partial = await loadPartialScan();
+      const partialPages = Array.isArray(partial?.loadedPages) ? partial.loadedPages.length : 0;
+      if (partial && String(partial.userId) === String(state.userId) && partialPages > 0) {
+        state.partialScanInfo = { loaded: partialPages, total: partial.totalPages };
+        state.needScan = true;
+        state.fullScan = true;
+        displayScanStatus(`scan incomplete (${partialPages}/${partial.totalPages}) \u2013 click Search to resume`);
+        refreshCacheInfo();
+        return;
+      }
+      state.needScan = true;
+      state.fullScan = true;
+      if (state.prevUserId) {
+        if (state.userId === state.prevUserId) {
+          if (state.prevFavCount > 0 && state.loadedImages.length > 0) {
+            state.fullScan = false;
+            const loadedFirstId = state.loadedImages[0].id;
+            async function getFirstIdCheck() {
+              const pid = new URLSearchParams(window.location.search).get("pid");
+              return pid === "0" || pid === null ? document : await fetchFavoritesPage(0);
+            }
+            const pageDoc = await getFirstIdCheck();
+            const firstThumb = pageDoc?.querySelector(".thumb img");
+            const actualFirstId = getPostIdFromLink(firstThumb?.parentElement?.href);
+            if (!actualFirstId) {
+              displayScanStatus("need scan");
+              return;
+            }
+            const countDiffers = !state.favCountEstimated && favoritesCount !== state.prevFavCount;
+            if (loadedFirstId !== actualFirstId && !state.fromBack || countDiffers) {
+              displayScanStatus("scanned (new)");
+              refreshCacheInfo();
+            } else {
+              state.needScan = false;
+              state.allImages = state.loadedImages;
+              state.allImageIds = new Set(state.loadedImages.map((img) => img.id));
+              displayScanStatus("scanned");
+              refreshCacheInfo();
+            }
+          } else {
+            displayScanStatus("need scan");
+          }
+        } else {
+          displayScanStatus("new user");
+        }
+      } else {
+        displayScanStatus("need scan");
+      }
+    } catch (e) {
+      console.error("Fehler w\xE4hrend der Initialisierung:", e);
+    }
+  }
+  var favListenersBound = false;
+  var initializedFavUserId = null;
+  async function initFavoritesPage() {
+    if (getPageType() !== PageType.FAVORITE_VIEW) return;
+    const uid = getIdFromUrl();
+    if (!uid) return;
+    if (!document.getElementById("r34-fav-toolbar")) createHeaderUI();
+    if (initializedFavUserId === String(uid) && state.userId === String(uid)) return;
+    initializedFavUserId = String(uid);
+    state.userId = uid;
+    loadSavedData();
+    initAutoScan();
+    await init();
+  }
+  function refreshFavoritesRoute() {
+    initFavoritesPage().catch((error) => console.error("Favorites-Init fehlgeschlagen:", error));
+  }
+  function setAutoScanInterval(value) {
+    const normalized = AUTO_SCAN_INTERVALS[value] ? value : "off";
+    state.autoScanInterval = normalized;
+    localStorage.setItem("autoScan", normalized);
+    applyAutoScanSetting();
+    return normalized;
+  }
+  function getAutoScanInterval() {
+    const saved = localStorage.getItem("autoScan");
+    const clean = saved ? saved.replace(/"/g, "") : "";
+    return AUTO_SCAN_INTERVALS[clean] ? clean : "off";
+  }
+  function setupFavoritesEnhancer({ highlight = true, gallery = true } = {}) {
+    const type = getPageType();
+    if (highlight && type !== PageType.UNKNOWN) {
+      try {
+        highlightFavs();
+      } catch (error) {
+        console.error("Favorites-Highlight fehlgeschlagen:", error);
+      }
+    }
+    if (!gallery) return;
+    if (!favListenersBound) {
+      favListenersBound = true;
+      document.addEventListener("click", function(e) {
+        const target = e.target.closest("a");
+        if (target?.getAttribute("onclick")?.includes("favorites&s=delete")) {
+          const m = target.getAttribute("onclick").match(/id=(\d+)/);
+          if (m) {
+            removeFromAdditionalQueue(m[1]);
+            addToRemovalQueue(m[1]);
+          }
+        }
+      }, true);
+      document.addEventListener("visibilitychange", visibilityChangeHandler);
+    }
+    refreshFavoritesRoute();
+  }
 
   // src/panel.js
   var PANEL_TAB_KEY = "r34_panel_tab";
@@ -2137,6 +5248,8 @@
     saved: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6 3h12v18l-6-4-6 4z"/></svg>',
     scroll: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v14"/><path d="M6 12l6 6 6-6"/></svg>',
     eye: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+    favorites: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>',
+    drive: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 5h7L21 15l-3.5 6h-11L3 15z"/><path d="M8.5 5l6.5 11M15.5 5L9 16M3 15h13.5"/></svg>',
     key: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l2.5 2.5M14 9l2 2"/></svg>',
     help: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.4"/><circle cx="12" cy="17" r=".8" fill="currentColor"/></svg>',
     lock: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>'
@@ -2165,6 +5278,13 @@
       title: "Viewed & downloaded",
       icon: ICONS.eye,
       keys: ["trackViewed", "trackDownloaded", "thumbMarks"]
+    },
+    {
+      id: "favorites",
+      title: "Favorites",
+      icon: ICONS.favorites,
+      custom: true,
+      keys: ["favoritesEnhancer", "favHighlight", "favGallery"]
     }
   ];
   var DESCRIPTIONS = {
@@ -2188,13 +5308,19 @@
     fastView: "\xD6ffnet Posts per Rechtsklick sofort im Overlay (Pfeiltasten, Mausrad)",
     trackViewed: "Merkt sich ge\xF6ffnete Posts lokal und markiert sie mit einem Auge",
     trackDownloaded: "Merkt sich heruntergeladene Posts lokal und markiert sie mit \u2713",
-    thumbMarks: "Zeigt die Viewed-/Downloaded-Markierung auf Thumbnails"
+    thumbMarks: "Zeigt die Viewed-/Downloaded-Markierung auf Thumbnails",
+    favoritesEnhancer: "Rule34 Favorites Enhancer: highlights favorites, loads all favorites and sorts them in the gallery",
+    favHighlight: "Red frame around favorited posts; updates live when you add a favorite",
+    favGallery: "Favorites toolbar on your favorites page: sort (Original/Score/Random), scan, search, retry, diff, export/import, cache info"
   };
   var LABELS = {
     fastView: "FastView++ (instant viewer)",
     trackViewed: "Remember viewed posts",
     trackDownloaded: "Remember downloaded posts",
-    thumbMarks: "Viewed / downloaded marks on thumbnails"
+    thumbMarks: "Viewed / downloaded marks on thumbnails",
+    favoritesEnhancer: "Favorites Enhancer",
+    favHighlight: "Highlight favorites (red frame)",
+    favGallery: "Favorites toolbar & gallery scan"
   };
   var featureLabel = (key) => LABELS[key] || key.replace(/([A-Z])/g, " $1").replace(/^./, (str) => str.toUpperCase());
   var setClass = (el, cls, on) => {
@@ -2278,6 +5404,11 @@
     let apiStatusEl = null;
     let apiTestBtn = null;
     let apiRemoveBtn = null;
+    let driveInput = null;
+    let driveStatusEl = null;
+    let driveRemoveBtn = null;
+    let favStatusEl = null;
+    let favAutoScanSel = null;
     let dirty = false;
     let discardArmed = 0;
     let dirtyTimer = null;
@@ -2498,6 +5629,19 @@
       if (on) setApiStatus("\u2713 A key is saved in this browser (user ID " + creds.userId + ").", "ok");
       else setApiStatus("No key \u2013 the script uses the normal pages, as always.", "");
     };
+    const setDriveStatus = (text, kind) => {
+      if (!driveStatusEl) return;
+      driveStatusEl.textContent = text;
+      driveStatusEl.className = "r34-panel-apikey-status r34-panel-drive-status" + (kind ? " r34-panel-apikey-" + kind : "");
+    };
+    const renderDriveState = () => {
+      if (!driveInput) return;
+      const id = loadDriveClientId();
+      driveInput.value = id;
+      if (driveRemoveBtn) driveRemoveBtn.disabled = !id;
+      if (id) setDriveStatus("\u2713 A client ID is saved in this browser (" + id + ").", "ok");
+      else setDriveStatus("No client ID \u2013 export and import work locally without it.", "");
+    };
     const makeApiPage = () => {
       const page = document.createElement("div");
       page.className = "r34-panel-page";
@@ -2573,6 +5717,205 @@
         setApiStatus("Key removed. The script uses the normal pages again.", "");
       });
       page.appendChild(card);
+      const driveCard = document.createElement("div");
+      driveCard.className = "r34-panel-card r34-panel-plain r34-panel-api";
+      driveCard.id = "r34-panel-drive-card";
+      driveCard.innerHTML = [
+        '<div class="r34-panel-apihero">',
+        `<div class="r34-panel-apiicon">${ICONS.drive}</div>`,
+        "<div><b>Optional.</b> Export and import of your favorites cache work locally without Google Drive. A client ID adds Google Drive as a second place to keep the export.</div>",
+        "</div>",
+        `<div class="r34-panel-cardhead">What it's for</div>`,
+        "<p>The Favorites Enhancer can save the favorites cache (JSON export) to your Google Drive and load it back on another computer. No server is involved; the script uses Google Identity Services with your own public OAuth client ID. A client secret is not used and must never be entered here.</p>",
+        '<div class="r34-panel-cardhead">Setup (one-time)</div>',
+        '<ol class="r34-panel-steps">',
+        '<li>Open the <a href="https://console.cloud.google.com/" target="_blank" rel="noopener noreferrer">Google Cloud Console</a> and select or create a project.</li>',
+        "<li>Enable <b>Google Drive API</b> under APIs &amp; Services \u2192 Library.</li>",
+        "<li>Configure the OAuth consent screen (External), add the scope <code>\u2026/auth/drive.file</code> and add your account as a test user.</li>",
+        "<li>Create an <b>OAuth client ID</b> (type \u201CWeb application\u201D) and add <code>https://rule34.xxx</code> as an authorized JavaScript origin.</li>",
+        "<li>Paste the client ID (ends with <code>.apps.googleusercontent.com</code>) below and save it.</li>",
+        "</ol>",
+        '<div class="r34-panel-cardhead">Your Google Drive client ID</div>',
+        '<div class="r34-panel-apikey-row">',
+        '<input type="text" class="r34-panel-apikey-input r34-panel-drive-input" placeholder="1234567890-abc.apps.googleusercontent.com" autocomplete="off" spellcheck="false" aria-label="Google Drive OAuth client ID">',
+        '<button type="button" class="r34-panel-action r34-primary r34-panel-drive-save">Save client ID</button>',
+        "</div>",
+        '<div class="r34-panel-apikey-status r34-panel-drive-status" role="status"></div>',
+        '<div class="r34-panel-apikey-actions">',
+        '<button type="button" class="r34-panel-pillbtn r34-panel-drive-remove">Remove client ID</button>',
+        "</div>",
+        "<p>The client ID is public and stays in this browser (localStorage <code>driveClientId</code>). The access token lives in memory only. Scope <code>drive.file</code> lets the script see only exports it created itself (<code>r34-favorites-*.json</code>).</p>"
+      ].join("");
+      driveInput = driveCard.querySelector(".r34-panel-drive-input");
+      driveStatusEl = driveCard.querySelector(".r34-panel-drive-status");
+      driveRemoveBtn = driveCard.querySelector(".r34-panel-drive-remove");
+      const saveDriveBtn = driveCard.querySelector(".r34-panel-drive-save");
+      saveDriveBtn.addEventListener("click", () => {
+        const normalized = normalizeClientId(driveInput.value);
+        if (!normalized) {
+          setDriveStatus("That does not look like a Google OAuth client ID \u2013 it must end with .apps.googleusercontent.com.", "bad");
+          return;
+        }
+        saveDriveClientId(normalized);
+        driveInput.value = normalized;
+        renderDriveState();
+        setDriveStatus("\u2713 Saved in this browser. \u201CExport favorites\u201D and \u201CImport favorites\u201D can now use Google Drive.", "ok");
+      });
+      driveInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          saveDriveBtn.click();
+        }
+      });
+      driveRemoveBtn.addEventListener("click", () => {
+        saveDriveClientId("");
+        driveInput.value = "";
+        renderDriveState();
+        setDriveStatus("Client ID removed. Google Drive is off; local export and import still work.", "");
+      });
+      page.appendChild(driveCard);
+      return page;
+    };
+    const setFavStatus = (text, kind) => {
+      if (!favStatusEl) return;
+      favStatusEl.textContent = text;
+      favStatusEl.className = "r34-panel-apikey-status r34-panel-fav-status" + (kind ? " r34-panel-apikey-" + kind : "");
+    };
+    const setSelectValue = (sel, value) => {
+      if (!sel) return;
+      Array.from(sel.querySelectorAll("option")).forEach((opt) => {
+        if (opt.value === value) opt.setAttribute("selected", "");
+        else opt.removeAttribute("selected");
+      });
+    };
+    const renderFavoritesState = async () => {
+      if (!favStatusEl) return;
+      if (favAutoScanSel) setSelectValue(favAutoScanSel, getAutoScanInterval());
+      try {
+        const payload = await idbGet("allImagesPayload");
+        const count = Array.isArray(payload?.images) ? payload.images.length : 0;
+        const when = payload?.updatedAt ? new Date(payload.updatedAt).toLocaleString() : "never";
+        if (state.scanInProgress && state.scanProgress) {
+          setFavStatus(`Scanning: ${state.scanProgress.loaded} / ${state.scanProgress.total} pages`, "");
+        } else if (state.partialScanInfo) {
+          setFavStatus(`Cache: ${count} favorites \xB7 last scan: ${when} \xB7 interrupted scan (${state.partialScanInfo.loaded}/${state.partialScanInfo.total}) \u2013 Scan resumes it`, "");
+        } else if (count > 0) {
+          setFavStatus(`Cache: ${count} favorites \xB7 last scan: ${when}`, "ok");
+        } else {
+          setFavStatus("No favorites in the cache yet. Open your favorites page and click \u201CScan all favorites\u201D.", "");
+        }
+      } catch {
+        setFavStatus("Cache: IndexedDB is not available in this browser.", "bad");
+      }
+    };
+    const requireFavPage = () => {
+      if (state.userId) return true;
+      setFavStatus("Open your favorites page first (page=favorites&s=view&id=\u2026), then scan.", "bad");
+      return false;
+    };
+    const makeFavoritesPage = (group) => {
+      const page = document.createElement("div");
+      page.className = "r34-panel-page";
+      const card = document.createElement("div");
+      card.className = "r34-panel-card";
+      group.keys.forEach((key) => card.appendChild(makeFeatureRow(key)));
+      page.appendChild(card);
+      const actionCard = document.createElement("div");
+      actionCard.className = "r34-panel-card";
+      favStatusEl = document.createElement("div");
+      favStatusEl.className = "r34-panel-apikey-status r34-panel-fav-status";
+      favStatusEl.setAttribute("role", "status");
+      actionCard.appendChild(favStatusEl);
+      actionCard.appendChild(makeActionRow(
+        "favScan",
+        "Scan all favorites",
+        "Loads every favorites page of the user into the local cache (Search button). Needs an open favorites page.",
+        "r34-panel-fav-scan",
+        "Scan",
+        () => {
+          if (!requireFavPage()) return;
+          setFavStatus("Scan started \u2026", "");
+          Promise.resolve(scan()).then(renderFavoritesState).catch(() => setFavStatus("Scan failed.", "bad"));
+        }
+      ));
+      actionCard.appendChild(makeActionRow(
+        "favRetry",
+        "Retry failed pages",
+        "Loads only the pages that failed during the last scan.",
+        "r34-panel-fav-retry",
+        "Retry",
+        () => {
+          if (!requireFavPage()) return;
+          Promise.resolve(retryFailedPages()).then(renderFavoritesState).catch(() => setFavStatus("Retry failed.", "bad"));
+        }
+      ));
+      actionCard.appendChild(makeActionRow(
+        "favCancel",
+        "Cancel scan",
+        "Stops a running scan. Pages already loaded stay in the cache.",
+        "r34-panel-fav-cancel",
+        "Cancel",
+        () => {
+          cancelScan();
+          setFavStatus("Scan cancelled.", "");
+        }
+      ));
+      actionCard.appendChild(makeActionRow(
+        "favExport",
+        "Export favorites",
+        "Save the favorites cache as JSON \u2013 locally or to Google Drive.",
+        "r34-panel-fav-export",
+        "Export",
+        () => {
+          openExportDialog().catch((error) => setFavStatus("Export failed: " + (error?.message || error), "bad"));
+        }
+      ));
+      actionCard.appendChild(makeActionRow(
+        "favImport",
+        "Import favorites",
+        "Restore the favorites cache from a local file or from Google Drive.",
+        "r34-panel-fav-import",
+        "Import",
+        () => {
+          openImportDialog();
+        }
+      ));
+      const autoRow = document.createElement("div");
+      autoRow.className = "r34-panel-row";
+      autoRow.dataset.key = "favAutoScan";
+      const autoLabel = document.createElement("label");
+      autoLabel.className = "r34-panel-label";
+      autoLabel.htmlFor = "r34-panel-fav-autoscan";
+      const autoTitle = document.createElement("span");
+      autoTitle.textContent = "Auto-scan";
+      autoLabel.appendChild(autoTitle);
+      const autoHint = document.createElement("small");
+      autoHint.textContent = "Checks in the background for new favorites while a favorites page is open.";
+      autoLabel.appendChild(autoHint);
+      const autoCtl = document.createElement("div");
+      autoCtl.className = "r34-panel-ctl";
+      const sel = document.createElement("select");
+      sel.id = "r34-panel-fav-autoscan";
+      sel.className = "r34-panel-select";
+      sel.setAttribute("aria-label", "Auto-scan interval");
+      [["off", "Off"], ["5min", "Every 5 minutes"], ["15min", "Every 15 minutes"]].forEach(([value, text]) => {
+        const opt = document.createElement("option");
+        opt.value = value;
+        opt.textContent = text;
+        sel.appendChild(opt);
+      });
+      const autoLabels = { off: "off", "5min": "every 5 minutes", "15min": "every 15 minutes" };
+      sel.addEventListener("change", () => {
+        const picked = typeof sel.value === "string" && sel.value ? sel.value : Array.from(sel.querySelectorAll("option")).find((opt) => opt.hasAttribute("selected"))?.value || "off";
+        const value = setAutoScanInterval(picked);
+        setFavStatus(value === "off" ? "Auto-scan off." : `Auto-scan saved: ${autoLabels[value]}.`, "ok");
+      });
+      autoCtl.appendChild(sel);
+      autoRow.appendChild(autoLabel);
+      autoRow.appendChild(autoCtl);
+      actionCard.appendChild(autoRow);
+      favAutoScanSel = sel;
+      page.appendChild(actionCard);
       return page;
     };
     const makeSmartSkipPage = () => {
@@ -2684,6 +6027,10 @@
         "<p>Right-click a thumbnail to open the post in the overlay. Use the arrow keys or the mouse wheel to move on; right-click or Esc closes it. The Download button marks the post as downloaded.</p>",
         '<div class="r34-panel-cardhead">Viewed &amp; downloaded</div>',
         "<p>Opened posts get an eye mark, downloaded posts a green check on the thumbnail. Both lists stay in this browser.</p>",
+        '<div class="r34-panel-cardhead">Favorites</div>',
+        "<p>The integrated Rule34 Favorites Enhancer highlights favorited posts with a red frame and adds a toolbar on your favorites page: sort by Original, Score or Random, scan all favorites pages into the local cache, show only new favorites, export or import the cache (local file or Google Drive) and open the cache info with auto-scan.</p>",
+        '<div class="r34-panel-cardhead">API key &amp; Google Drive</div>',
+        "<p>In \u201CAPI key &amp; Drive\u201D you can paste your rule34 API access line (optional; used for FastView++, restoring deleted posts and filling in missing scores) and your own Google OAuth client ID for Drive export/import. Both stay in this browser. The rule34 key is only sent to api.rule34.xxx.</p>",
         '<p class="r34-panel-ver">All settings stay in this browser.</p>'
       ].join("");
       page.appendChild(card);
@@ -2693,10 +6040,10 @@
       id: group.id,
       title: group.title,
       icon: group.icon,
-      build: () => makeFeaturePage(group)
+      build: () => group.custom ? makeFavoritesPage(group) : makeFeaturePage(group)
     })).concat([
       { id: "scroll", title: "Infinite scroll", icon: ICONS.scroll, build: makeScrollPage },
-      { id: "api", title: "API key", icon: ICONS.key, build: makeApiPage },
+      { id: "api", title: "API key & Drive", icon: ICONS.key, build: makeApiPage },
       { id: "smartskip", title: "SmartSkip+", icon: ICONS.smartskip, build: makeSmartSkipPage },
       { id: "saved", title: "Saved searches", icon: ICONS.saved, build: makeSavedPage },
       { id: "help", title: "Help", icon: ICONS.help, build: makeHelpPage }
@@ -2729,7 +6076,11 @@
       } catch {
       }
       if (id === "saved") renderSavedSearches();
-      if (id === "api") renderApiState();
+      if (id === "favorites") renderFavoritesState();
+      if (id === "api") {
+        renderApiState();
+        renderDriveState();
+      }
       TAG.updatePanelState();
     }
     const searchIndex = [];
@@ -2755,7 +6106,15 @@
       { sec: "scroll", key: "parkEnabled", label: "Unload far-away pages", hint: "Park pages far outside the window to save memory" },
       { sec: "scroll", key: "parkDistance", label: "Unload distance", hint: "Distance outside the window before a page is unloaded (px)" },
       { sec: "scroll", key: "pageDividers", label: "Page N dividers", hint: "Show a small Page N line between the loaded pages" },
+      { sec: "favorites", key: "favScan", label: "Scan all favorites", hint: "Load all favorites pages into the cache (favorites page)" },
+      { sec: "favorites", key: "favRetry", label: "Retry failed pages", hint: "Load only the favorites pages that failed" },
+      { sec: "favorites", key: "favCancel", label: "Cancel scan", hint: "Stop a running favorites scan" },
+      { sec: "favorites", key: "favExport", label: "Export favorites", hint: "Save the favorites cache locally or to Google Drive" },
+      { sec: "favorites", key: "favImport", label: "Import favorites", hint: "Restore the favorites cache from a file or Google Drive" },
+      { sec: "favorites", key: "favAutoScan", label: "Auto-scan favorites", hint: "Check for new favorites every 5 or 15 minutes" },
+      { sec: "favorites", key: "favCache", label: "Favorites cache", hint: "Cache size and last scan status" },
       { sec: "api", key: null, label: "API key (optional)", hint: "Save, test or remove your rule34 API key \u2013 only sent to rule34" },
+      { sec: "api", key: "driveClientId", label: "Google Drive client ID", hint: "OAuth client ID for Drive export and import (optional)" },
       { sec: "saved", key: null, label: "Saved searches", hint: "Open or remove saved searches" },
       { sec: "help", key: null, label: "Help", hint: "Shortcuts and about this panel" }
     ].forEach((item) => {
@@ -2840,6 +6199,7 @@
         else input.value = String(tuning[key]);
       });
       if (apiInput) apiInput.value = "";
+      if (driveInput) driveInput.value = loadDriveClientId();
       resetDirtyState();
       searchBox.value = "";
     };
@@ -2995,7 +6355,7 @@
         return;
       }
       if (key === "Escape" && isOpen()) {
-        if (document.querySelector(".r34-modal-overlay") || document.querySelector("#r34th-cf-overlay")) return;
+        if (document.querySelector(".r34-modal-overlay") || document.querySelector("#r34th-cf-overlay") || document.querySelector(".r34-fav-modal-overlay")) return;
         if (typeof e.stopPropagation === "function") e.stopPropagation();
         const active = document.activeElement;
         if (active && active.classList && active.classList.contains("r34-panel-search") && active.value) {
@@ -3015,7 +6375,7 @@
   };
 
   // src/page-queue.js
-  var REQUEST_TIMEOUT_MS = 12e3;
+  var REQUEST_TIMEOUT_MS2 = 12e3;
   var BG_PER_MINUTE = 20;
   var CF_PAUSE_MS = 3 * 60 * 1e3;
   var CF_SLOW_MS = 10 * 60 * 1e3;
@@ -3041,7 +6401,7 @@
   };
   var requestHtml = async (url, {
     signal,
-    timeoutMs = REQUEST_TIMEOUT_MS,
+    timeoutMs = REQUEST_TIMEOUT_MS2,
     fetchImpl = (...args) => fetch(...args)
   } = {}) => {
     const controller = new AbortController();
@@ -3127,7 +6487,7 @@
   };
   var PageQueue = class {
     constructor({
-      request = requestHtml,
+      request: request2 = requestHtml,
       frameLoader = loadViaFrame,
       fetchImpl,
       kinds = PAGE_KINDS,
@@ -3140,7 +6500,7 @@
       clearTimeout: cancel = clearTimeout,
       onCloudflare = null
     } = {}) {
-      this.request = fetchImpl ? (url, opts) => request(url, { ...opts, fetchImpl }) : request;
+      this.request = fetchImpl ? (url, opts) => request2(url, { ...opts, fetchImpl }) : request2;
       this.frameLoader = frameLoader;
       this.kinds = kinds;
       this.bgPerMinute = bgPerMinute;
@@ -3227,7 +6587,7 @@
           existing.kind = kind;
         }
         if (!opts.wanted) existing.wanted = null;
-        const ms = opts.timeoutMs || opts.ms || REQUEST_TIMEOUT_MS;
+        const ms = opts.timeoutMs || opts.ms || REQUEST_TIMEOUT_MS2;
         if (ms > existing.ms) existing.ms = ms;
         if (!existing.signal && opts.signal) existing.signal = opts.signal;
         this._kick();
@@ -3242,7 +6602,7 @@
           n: ++this._jobSeq,
           wanted: opts.wanted || null,
           signal: opts.signal || null,
-          ms: opts.timeoutMs || opts.ms || REQUEST_TIMEOUT_MS,
+          ms: opts.timeoutMs || opts.ms || REQUEST_TIMEOUT_MS2,
           resolve,
           reject
         };
@@ -4090,7 +7450,7 @@
   var setupInfiniteScroll = () => {
     GM_addStyle(INFINITE_SCROLL_CSS);
     const tuning = loadTuning();
-    const state = {
+    const state2 = {
       baseUrl: null,
       currentPage: 0,
       hasMore: true,
@@ -4138,7 +7498,7 @@
       };
     };
     const getImageList = () => {
-      const existing = state.layout && state.layout.firstBlock;
+      const existing = state2.layout && state2.layout.firstBlock;
       if (existing && existing.isConnected) return existing;
       return document.querySelector("#content > div.image-list") || document.querySelector("div.image-list");
     };
@@ -4158,7 +7518,7 @@
       return el;
     };
     const getStatusEl = () => {
-      if (state.layout && state.layout.statusEl && state.layout.statusEl.isConnected) return state.layout.statusEl;
+      if (state2.layout && state2.layout.statusEl && state2.layout.statusEl.isConnected) return state2.layout.statusEl;
       let el = document.getElementById("r34-inf-scroll-status");
       if (!el) {
         el = createStatusEl();
@@ -4167,7 +7527,7 @@
         else document.body.appendChild(el);
       }
       if (el.dataset) el.dataset.r34thInfAppended = "1";
-      if (state.layout) state.layout.statusEl = el;
+      if (state2.layout) state2.layout.statusEl = el;
       return el;
     };
     const setStatus = (text, cls) => {
@@ -4178,7 +7538,7 @@
       if (text) el.textContent = text;
     };
     const clearStatus = () => {
-      const el = state.layout && state.layout.statusEl || document.getElementById("r34-inf-scroll-status");
+      const el = state2.layout && state2.layout.statusEl || document.getElementById("r34-inf-scroll-status");
       if (!el) return;
       clearElement(el);
       el.className = "";
@@ -4186,38 +7546,38 @@
     };
     const broadcast = () => {
       window.dispatchEvent(new CustomEvent("r34th:inf-state", {
-        detail: { page: state.currentPage + 1, paused: state.paused }
+        detail: { page: state2.currentPage + 1, paused: state2.paused }
       }));
     };
-    const isCurrent = (token) => token === state.routeToken;
+    const isCurrent = (token) => token === state2.routeToken;
     const clearTimers = () => {
-      if (state.fetchTimer) {
-        clearTimeout(state.fetchTimer);
-        state.fetchTimer = null;
+      if (state2.fetchTimer) {
+        clearTimeout(state2.fetchTimer);
+        state2.fetchTimer = null;
       }
-      if (state.autoContinueTimer) {
-        clearTimeout(state.autoContinueTimer);
-        state.autoContinueTimer = null;
+      if (state2.autoContinueTimer) {
+        clearTimeout(state2.autoContinueTimer);
+        state2.autoContinueTimer = null;
       }
-      if (state.retryTimer) {
-        clearTimeout(state.retryTimer);
-        state.retryTimer = null;
+      if (state2.retryTimer) {
+        clearTimeout(state2.retryTimer);
+        state2.retryTimer = null;
       }
-      if (state.cfRetryTimer) {
-        clearTimeout(state.cfRetryTimer);
-        state.cfRetryTimer = null;
+      if (state2.cfRetryTimer) {
+        clearTimeout(state2.cfRetryTimer);
+        state2.cfRetryTimer = null;
       }
     };
     const clearChallengeWait = () => {
-      if (state.cfPassedHandler) {
-        window.removeEventListener("r34th:cf-passed", state.cfPassedHandler);
-        state.cfPassedHandler = null;
+      if (state2.cfPassedHandler) {
+        window.removeEventListener("r34th:cf-passed", state2.cfPassedHandler);
+        state2.cfPassedHandler = null;
       }
-      if (state.cfRetryTimer) {
-        clearTimeout(state.cfRetryTimer);
-        state.cfRetryTimer = null;
+      if (state2.cfRetryTimer) {
+        clearTimeout(state2.cfRetryTimer);
+        state2.cfRetryTimer = null;
       }
-      state.challengePending = false;
+      state2.challengePending = false;
     };
     const makeDivider = (pageNumber, first = false) => {
       const div = document.createElement("div");
@@ -4229,7 +7589,7 @@
       return div;
     };
     const teardownPageLayout = () => {
-      const layout = state.layout;
+      const layout = state2.layout;
       if (!layout) return;
       if (layout.observer) {
         try {
@@ -4259,15 +7619,15 @@
           delete first.dataset.r34thBlock;
         }
       }
-      state.layout = null;
+      state2.layout = null;
     };
     const ensurePageLayout = () => {
       const list = getImageList();
       if (!list) return null;
-      if (state.layout && state.layout.firstBlock === list && list.isConnected) {
-        if (!state.layout.statusEl || !state.layout.statusEl.isConnected) {
+      if (state2.layout && state2.layout.firstBlock === list && list.isConnected) {
+        if (!state2.layout.statusEl || !state2.layout.statusEl.isConnected) {
           const status = createStatusEl();
-          const lastBlock = Array.from(state.layout.blocks).pop();
+          const lastBlock = Array.from(state2.layout.blocks).pop();
           const parent2 = lastBlock && lastBlock.parentNode || list.parentNode;
           if (parent2) {
             if (lastBlock && lastBlock.parentNode === parent2) parent2.insertBefore(status, lastBlock.nextSibling);
@@ -4275,9 +7635,9 @@
           } else {
             document.body.appendChild(status);
           }
-          state.layout.statusEl = status;
+          state2.layout.statusEl = status;
         }
-        return state.layout;
+        return state2.layout;
       }
       teardownPageLayout();
       const info2 = getRouteInfo();
@@ -4319,7 +7679,7 @@
         }, { rootMargin: `${tuning.parkDistance}px 0px ${tuning.parkDistance}px 0px` });
         layout.blocks.forEach((block) => layout.observer.observe(block));
       }
-      state.layout = layout;
+      state2.layout = layout;
       return layout;
     };
     const collectLoadedIds = () => {
@@ -4329,8 +7689,8 @@
         if (id) ids.add(id);
       };
       document.querySelectorAll("span.thumb").forEach(addThumb);
-      if (state.layout) {
-        state.layout.parked.forEach((fragment) => fragment.querySelectorAll?.("span.thumb").forEach(addThumb));
+      if (state2.layout) {
+        state2.layout.parked.forEach((fragment) => fragment.querySelectorAll?.("span.thumb").forEach(addThumb));
       }
       return ids;
     };
@@ -4341,22 +7701,22 @@
         count++;
       };
       document.querySelectorAll("span.thumb").forEach(addVisible);
-      if (state.layout) {
-        state.layout.parked.forEach((fragment) => fragment.querySelectorAll?.("span.thumb").forEach(addVisible));
+      if (state2.layout) {
+        state2.layout.parked.forEach((fragment) => fragment.querySelectorAll?.("span.thumb").forEach(addVisible));
       }
       return count;
     };
     const abortRouteWork = () => {
-      state.routeToken++;
-      if (state.routeAbort) {
-        state.routeAbort.abort();
-        state.routeAbort = null;
+      state2.routeToken++;
+      if (state2.routeAbort) {
+        state2.routeAbort.abort();
+        state2.routeAbort = null;
       }
-      state.isLoading = false;
-      state.preloading = false;
-      state.preloadPromise = null;
-      state.prefetched = null;
-      state.retryBlocked = false;
+      state2.isLoading = false;
+      state2.preloading = false;
+      state2.preloadPromise = null;
+      state2.prefetched = null;
+      state2.retryBlocked = false;
       clearTimers();
       clearChallengeWait();
       if (scrollThrottle) scrollThrottle.cancel();
@@ -4364,14 +7724,14 @@
     };
     const resetForRoute = (info2) => {
       abortRouteWork();
-      state.routeAbort = new AbortController();
-      state.baseUrl = info2.baseUrl;
-      state.currentPage = info2.page;
-      state.hasMore = true;
-      state.paused = false;
-      state.retryCount = 0;
-      state.retryBlocked = false;
-      state.challengePending = false;
+      state2.routeAbort = new AbortController();
+      state2.baseUrl = info2.baseUrl;
+      state2.currentPage = info2.page;
+      state2.hasMore = true;
+      state2.paused = false;
+      state2.retryCount = 0;
+      state2.retryBlocked = false;
+      state2.challengePending = false;
       broadcast();
     };
     const canRunPostScripts = () => {
@@ -4413,7 +7773,7 @@
     };
     const pageUrl = (page) => {
       const pid = page * getPerPage();
-      return state.baseUrl + (state.baseUrl.includes("?") ? "&" : "?") + "pid=" + pid;
+      return state2.baseUrl + (state2.baseUrl.includes("?") ? "&" : "?") + "pid=" + pid;
     };
     const showEndCard = () => {
       const el = getStatusEl();
@@ -4465,11 +7825,11 @@
       el.appendChild(card);
     };
     const markEndOfResults = () => {
-      state.hasMore = false;
-      state.prefetched = null;
-      state.retryCount = 0;
-      state.retryBlocked = false;
-      state.challengePending = false;
+      state2.hasMore = false;
+      state2.prefetched = null;
+      state2.retryCount = 0;
+      state2.retryBlocked = false;
+      state2.challengePending = false;
       showEndCard();
     };
     const showRetryStatus = (reason) => {
@@ -4486,8 +7846,8 @@
       retry.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
-        state.retryBlocked = false;
-        state.retryCount = 0;
+        state2.retryBlocked = false;
+        state2.retryCount = 0;
         clearStatus();
         loadMore();
       });
@@ -4496,31 +7856,31 @@
     };
     const handleChallenge = (token) => {
       clearChallengeWait();
-      state.retryCount = 0;
-      state.challengePending = true;
+      state2.retryCount = 0;
+      state2.challengePending = true;
       const el = getStatusEl();
       clearElement(el);
       el.className = "r34-inf-error r34-inf-cf";
       el.style.display = "block";
       el.appendChild(cloudflareInline("Loading more waits for a quick Cloudflare check."));
       const resume = () => {
-        if (!isCurrent(token) || !state.challengePending) return;
+        if (!isCurrent(token) || !state2.challengePending) return;
         clearChallengeWait();
         clearStatus();
         loadMore();
       };
-      state.cfPassedHandler = resume;
+      state2.cfPassedHandler = resume;
       window.addEventListener("r34th:cf-passed", resume, { once: true });
       const queue = getPageQueue();
       const wait = Math.max(1e3, queue.pauseRemaining() + 1e3);
-      state.cfRetryTimer = setTimeout(() => {
-        state.cfRetryTimer = null;
+      state2.cfRetryTimer = setTimeout(() => {
+        state2.cfRetryTimer = null;
         resume();
       }, wait);
     };
     const requestPageHtml = async (page, kind, token, timeoutMs) => {
       const result = await loadPage(pageUrl(page), kind, {
-        signal: state.routeAbort?.signal,
+        signal: state2.routeAbort?.signal,
         timeoutMs,
         wanted: () => isCurrent(token)
       });
@@ -4529,14 +7889,14 @@
       return result.html;
     };
     const preloadNext = () => {
-      if (state.isLoading || state.preloading || !state.hasMore || state.paused || state.retryTimer || state.retryBlocked || state.challengePending || getPageQueue().isPaused()) return Promise.resolve();
+      if (state2.isLoading || state2.preloading || !state2.hasMore || state2.paused || state2.retryTimer || state2.retryBlocked || state2.challengePending || getPageQueue().isPaused()) return Promise.resolve();
       const info2 = getRouteInfo();
       if (!info2.scrollable) return Promise.resolve();
-      if (info2.baseUrl !== state.baseUrl) resetForRoute(info2);
-      const page = state.currentPage + 1;
-      if (state.prefetched && state.prefetched.page === page) return Promise.resolve();
-      const token = state.routeToken;
-      state.preloading = true;
+      if (info2.baseUrl !== state2.baseUrl) resetForRoute(info2);
+      const page = state2.currentPage + 1;
+      if (state2.prefetched && state2.prefetched.page === page) return Promise.resolve();
+      const token = state2.routeToken;
+      state2.preloading = true;
       const preloadPromise = (async () => {
         try {
           const html = await requestPageHtml(page, "preload", token, PRELOAD_TIMEOUT_MS);
@@ -4544,7 +7904,7 @@
           parseFavoritesScripts(html);
           const parsed = parseThumbs(html, location.href);
           if (!isCurrent(token)) return;
-          state.prefetched = {
+          state2.prefetched = {
             page,
             thumbs: parsed.thumbs,
             nodes: parsed.nodes,
@@ -4559,49 +7919,49 @@
             console.debug("[InfiniteScroll] Preload fehlgeschlagen:", e);
           }
         } finally {
-          if (state.preloadPromise === preloadPromise) {
-            state.preloadPromise = null;
-            if (isCurrent(token)) state.preloading = false;
+          if (state2.preloadPromise === preloadPromise) {
+            state2.preloadPromise = null;
+            if (isCurrent(token)) state2.preloading = false;
           }
         }
       })();
-      state.preloadPromise = preloadPromise;
+      state2.preloadPromise = preloadPromise;
       return preloadPromise;
     };
     const loadMore = async () => {
-      if (state.isLoading || !state.hasMore || state.paused || state.retryBlocked || state.challengePending) return;
+      if (state2.isLoading || !state2.hasMore || state2.paused || state2.retryBlocked || state2.challengePending) return;
       const info2 = getRouteInfo();
       if (!info2.scrollable) return;
-      if (info2.baseUrl !== state.baseUrl) resetForRoute(info2);
+      if (info2.baseUrl !== state2.baseUrl) resetForRoute(info2);
       const layout = ensurePageLayout();
       if (!layout) return;
-      const token = state.routeToken;
-      state.isLoading = true;
+      const token = state2.routeToken;
+      state2.isLoading = true;
       if (getPageQueue().isPaused()) {
-        state.isLoading = false;
+        state2.isLoading = false;
         handleChallenge(token);
         return;
       }
       setStatus("Loading\u2026", "r34-inf-loading");
       let loaded = false;
       try {
-        if (state.preloading && state.preloadPromise) {
-          await state.preloadPromise;
+        if (state2.preloading && state2.preloadPromise) {
+          await state2.preloadPromise;
           if (!isCurrent(token)) return;
-          if (state.paused || !state.hasMore) {
+          if (state2.paused || !state2.hasMore) {
             clearStatus();
             return;
           }
-          if (state.challengePending || getPageQueue().isPaused()) {
-            if (!state.challengePending) handleChallenge(token);
+          if (state2.challengePending || getPageQueue().isPaused()) {
+            if (!state2.challengePending) handleChallenge(token);
             return;
           }
         }
-        const page = state.currentPage + 1;
+        const page = state2.currentPage + 1;
         let parsed;
-        if (state.prefetched && state.prefetched.page === page) {
-          parsed = state.prefetched;
-          state.prefetched = null;
+        if (state2.prefetched && state2.prefetched.page === page) {
+          parsed = state2.prefetched;
+          state2.prefetched = null;
         } else {
           const html = await requestPageHtml(page, "scroll", token, FETCH_TIMEOUT_MS);
           if (!isCurrent(token)) return;
@@ -4620,7 +7980,7 @@
         }
         const imageList = getImageList();
         if (!imageList) {
-          state.hasMore = false;
+          state2.hasMore = false;
           clearStatus();
           return;
         }
@@ -4656,10 +8016,10 @@
         } else {
           appendPostNodes(layout.firstBlock, fresh.nodes);
         }
-        state.currentPage = page;
-        state.retryCount = 0;
-        state.retryBlocked = false;
-        state.challengePending = false;
+        state2.currentPage = page;
+        state2.retryCount = 0;
+        state2.retryBlocked = false;
+        state2.challengePending = false;
         broadcast();
         clearStatus();
         loaded = true;
@@ -4671,21 +8031,21 @@
         }
         console.debug("[InfiniteScroll] Fehler beim Laden:", e);
         const reason = String(e && e.message || e).slice(0, 60);
-        if (state.retryCount < MAX_RETRIES) {
-          const delay = backoffDelay(state.retryCount);
-          state.retryCount++;
+        if (state2.retryCount < MAX_RETRIES) {
+          const delay = backoffDelay(state2.retryCount);
+          state2.retryCount++;
           setStatus(`Site is busy (${reason}) \u2013 retry in ${Math.round(delay / 1e3)}s\u2026`, "r34-inf-error");
-          state.retryTimer = setTimeout(() => {
-            state.retryTimer = null;
+          state2.retryTimer = setTimeout(() => {
+            state2.retryTimer = null;
             loadMore();
           }, delay);
         } else {
-          state.retryCount = 0;
-          state.retryBlocked = true;
+          state2.retryCount = 0;
+          state2.retryBlocked = true;
           showRetryStatus(reason);
         }
       } finally {
-        if (isCurrent(token)) state.isLoading = false;
+        if (isCurrent(token)) state2.isLoading = false;
       }
       if (loaded && isCurrent(token)) {
         preloadNext();
@@ -4695,15 +8055,15 @@
     const checkScrollPosition = () => {
       const info2 = getRouteInfo();
       if (!info2.scrollable) return;
-      if (info2.baseUrl !== state.baseUrl) resetForRoute(info2);
+      if (info2.baseUrl !== state2.baseUrl) resetForRoute(info2);
       ensurePageLayout();
-      if (!state.hasMore || state.isLoading || state.paused || state.retryTimer || state.retryBlocked || state.challengePending) return;
+      if (!state2.hasMore || state2.isLoading || state2.paused || state2.retryTimer || state2.retryBlocked || state2.challengePending) return;
       const docEl = document.documentElement;
       const remaining = docEl.scrollHeight - (window.innerHeight + window.scrollY);
       if (remaining <= tuning.loadDistance) {
-        if (state.fetchTimer) clearTimeout(state.fetchTimer);
-        state.fetchTimer = setTimeout(() => {
-          state.fetchTimer = null;
+        if (state2.fetchTimer) clearTimeout(state2.fetchTimer);
+        state2.fetchTimer = setTimeout(() => {
+          state2.fetchTimer = null;
           loadMore();
         }, FETCH_DELAY_MS);
       } else if (remaining <= tuning.preloadDistance) {
@@ -4719,9 +8079,9 @@
       scrollThrottle();
     };
     const scheduleAutoContinue = () => {
-      if (state.autoContinueTimer) clearTimeout(state.autoContinueTimer);
-      state.autoContinueTimer = setTimeout(() => {
-        state.autoContinueTimer = null;
+      if (state2.autoContinueTimer) clearTimeout(state2.autoContinueTimer);
+      state2.autoContinueTimer = setTimeout(() => {
+        state2.autoContinueTimer = null;
         measureNow();
       }, AUTO_CONTINUE_DELAY_MS);
     };
@@ -4788,8 +8148,8 @@
       }
     };
     const showPagetualHint = () => {
-      if (state.pagetualHinted) return;
-      state.pagetualHinted = true;
+      if (state2.pagetualHinted) return;
+      state2.pagetualHinted = true;
       const toast = document.createElement("div");
       toast.id = "r34-inf-pagetual-hint";
       toast.textContent = "\u26A0\uFE0F Built-in Infinite Scroll is active \u2013 please disable the Pagetual extension to avoid double-loading.";
@@ -4804,7 +8164,7 @@
         watchContentSwap();
       } else {
         abortRouteWork();
-        state.retryCount = 0;
+        state2.retryCount = 0;
         stopRouteCheck();
       }
     };
@@ -4824,15 +8184,15 @@
       layoutObserver.observe(document.body);
     }
     window.addEventListener("r34th:inf-toggle", () => {
-      state.paused = !state.paused;
-      if (state.paused) {
+      state2.paused = !state2.paused;
+      if (state2.paused) {
         clearTimers();
-        state.retryCount = 0;
-        state.retryBlocked = false;
+        state2.retryCount = 0;
+        state2.retryBlocked = false;
         if (scrollThrottle) scrollThrottle.cancel();
       }
       broadcast();
-      if (!state.paused) measureNow();
+      if (!state2.paused) measureNow();
     });
   };
 
@@ -4856,24 +8216,24 @@
     perf = typeof performance !== "undefined" ? performance : null
   } = {}) => {
     if (!win || !doc) return { check: () => "" };
-    const state = { stalls: [], warned: false, longTasks: 0, longest: 0 };
+    const state2 = { stalls: [], warned: false, longTasks: 0, longest: 0 };
     try {
       if (typeof PerformanceObserver === "function" && (PerformanceObserver.supportedEntryTypes || []).includes("longtask")) {
         new PerformanceObserver((list) => {
           list.getEntries().forEach((entry) => {
-            state.longTasks++;
-            state.longest = Math.max(state.longest, Math.round(entry.duration));
-            state.stalls.push(Date.now());
-            if (state.stalls.length > 200) state.stalls.shift();
+            state2.longTasks++;
+            state2.longest = Math.max(state2.longest, Math.round(entry.duration));
+            state2.stalls.push(Date.now());
+            if (state2.stalls.length > 200) state2.stalls.shift();
           });
         }).observe({ type: "longtask", buffered: true });
       }
     } catch {
     }
     const perfCheck = () => {
-      if (state.warned) return "";
+      if (state2.warned) return "";
       const now = Date.now();
-      state.stalls = state.stalls.filter((t) => now - t < 12e4);
+      state2.stalls = state2.stalls.filter((t) => now - t < 12e4);
       let heap = 0;
       try {
         heap = perf && perf.memory && perf.memory.usedJSHeapSize || 0;
@@ -4885,9 +8245,9 @@
         else if (typeof doc.querySelectorAll === "function") nodes = doc.querySelectorAll("*").length;
       } catch {
       }
-      const why = evaluateHealth({ heap, nodes, stalls: state.stalls.length }, limits);
+      const why = evaluateHealth({ heap, nodes, stalls: state2.stalls.length }, limits);
       if (!why) return "";
-      state.warned = true;
+      state2.warned = true;
       const what = why === "stalls" ? "keeps freezing for a moment" : "is getting heavy";
       const toast = doc.createElement("div");
       toast.className = "r34th-health-toast";
@@ -5241,7 +8601,7 @@
   var SELECTORS = {
     thumb: "span.thumb, .post-preview img, .thumbnail-preview img, .preview"
   };
-  var sleep2 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  var sleep4 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   var LRUCache = class {
     constructor(limit = 200) {
       this.limit = limit;
@@ -5293,7 +8653,7 @@
         lastErr = err;
         if (!isRetryable(err) || attempt === MAX_RETRIES2) break;
         log(`Fetch failed (${err.message}), retry ${attempt + 1}/${MAX_RETRIES2}:`, scrub(url));
-        await sleep2(RETRY_DELAY_MS);
+        await sleep4(RETRY_DELAY_MS);
       }
     }
     throw lastErr;
@@ -5936,7 +9296,7 @@
     });
     observers.length = 0;
   };
-  var init = async () => {
+  var init2 = async () => {
     TAG.initObservers();
     TAG.processAll();
     await handleOptionsPage();
@@ -5952,6 +9312,10 @@
     if (CONFIG.fastView) setupFastView();
     if (CONFIG.thumbOverlay) setupThumbOverlay();
     if (CONFIG.infiniteScroll) setupInfiniteScroll();
+    const favHighlightOn = CONFIG.favoritesEnhancer && CONFIG.favHighlight;
+    if (CONFIG.favoritesEnhancer && (CONFIG.favHighlight || CONFIG.favGallery)) {
+      setupFavoritesEnhancer({ highlight: CONFIG.favHighlight, gallery: CONFIG.favGallery });
+    }
     if (CONFIG.restoreDeletedPost && canRestore && getRoute().isPostView) setTimeout(restoreDeletedPost, 500);
     const runAll = (contexts = [document]) => {
       const unique = dedupeContexts(contexts);
@@ -5964,7 +9328,7 @@
         if (CONFIG.removePidParameter) removePidParameter(ctx);
         if (CONFIG.nativeLazyLoading) setNativeLazyLoading(ctx);
         if (CONFIG.removeThumbTitles) removeThumbTitle(ctx);
-        if (CONFIG.favoriteMarker) markFavoritedThumbs(ctx);
+        if (CONFIG.favoriteMarker && !favHighlightOn) markFavoritedThumbs(ctx);
         if (CONFIG.trackViewed || CONFIG.trackDownloaded) markThumbs(ctx);
       });
       trackCurrentPost();
@@ -6126,6 +9490,8 @@
       const isPageChange = newUrl.pathname !== oldUrl.pathname || newUrl.search !== oldUrl.search;
       lastHref = newUrl.href;
       TAG.reloadForRoute();
+      if (CONFIG.favoritesEnhancer && CONFIG.favHighlight) refreshFavoriteHighlights();
+      if (CONFIG.favoritesEnhancer && CONFIG.favGallery) refreshFavoritesRoute();
       if (CONFIG.removeDuplicates && typeof removeDuplicateThumbnails.reset === "function") {
         removeDuplicateThumbnails.reset();
       }
@@ -6161,8 +9527,8 @@
     history.pushState = wrapHistoryMethod("pushState");
     history.replaceState = wrapHistoryMethod("replaceState");
   };
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
-  else init();
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init2);
+  else init2();
 })();
 
 })();

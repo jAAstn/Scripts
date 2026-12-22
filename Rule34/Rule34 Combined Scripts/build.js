@@ -48,8 +48,9 @@ const VERSION = readVersion();
 
 // Neue Minor-Version vor dem Bundling bestimmen (bewusst als String-Parsing,
 // NICHT als Float-Arithmetik – 5.27 + 0.01 ergäbe 5.2800000000000002).
-// Wichtig: Banner und eingebettete VERSION tragen den NEUEN Stand; in
-// src/version.js geschrieben wird er erst nach erfolgreichem Build.
+// Wichtig: Banner UND eingebettete VERSION (src/version.js wird von esbuild
+// gebündelt) müssen den NEUEN Stand tragen – deshalb wird die Datei vor dem
+// Build geschrieben und bei einem Build-Fehler wieder zurückgesetzt.
 const WATCH = process.argv.includes('--watch');
 const NO_BUMP = process.argv.includes('--no-bump');
 const nextVersion = () => {
@@ -57,11 +58,16 @@ const nextVersion = () => {
     return major + '.' + (minor + 1);
 };
 const TARGET_VERSION = NO_BUMP ? VERSION : nextVersion();
+const ORIGINAL_VERSION_FILE = fs.readFileSync(VERSION_FILE, 'utf8');
 const commitVersion = () => {
     if (NO_BUMP) return;
     fs.writeFileSync(VERSION_FILE,
         "// Eine Quelle für die Versionsnummer (@version im Build, Dateinamen-Konvention [vX.Y]...)\nexport const VERSION = '" + TARGET_VERSION + "';\n");
 };
+const restoreVersionFile = () => {
+    if (!NO_BUMP) fs.writeFileSync(VERSION_FILE, ORIGINAL_VERSION_FILE);
+};
+commitVersion();
 
 // Banner = Userscript-Metadaten + äußerer IIFE-Rahmen mit Duplicate-Guard
 // (identisch zur bisherigen Einzeldatei).
@@ -81,7 +87,14 @@ const banner = `// ==UserScript==
 // @grant        GM.setValue
 // @grant        GM.xmlHttpRequest
 // @grant        unsafeWindow
-// @connect      *
+// @connect      rule34.xxx
+// @connect      api.rule34.xxx
+// @connect      api-cdn.rule34.xxx
+// @connect      api-cdn-mp4.rule34.xxx
+// @connect      wimg.rule34.xxx
+// @connect      ws-cdn-video.rule34.xxx
+// @connect      www.googleapis.com
+// @connect      accounts.google.com
 // @run-at       document-end
 // @tag          Eigene Scripts
 // @noframes
@@ -114,7 +127,6 @@ const logBuild = () => {
     if (NO_BUMP) {
         console.log(`Build OK → Rule34 Combined Scripts.js (v${TARGET_VERSION}) – Version NICHT erhöht (--no-bump)`);
     } else {
-        commitVersion();
         console.log(`Build OK → Rule34 Combined Scripts.js (v${TARGET_VERSION}) – Version erhöht: v${VERSION} → v${TARGET_VERSION}`);
     }
 };
@@ -127,7 +139,7 @@ if (WATCH) {
         logBuild();
         console.log('Watch aktiv – warte auf Änderungen unter src/ (Strg+C zum Beenden)…');
         await ctx.watch();
-    }).catch(() => process.exit(1));
+    }).catch(() => { restoreVersionFile(); process.exit(1); });
 } else {
-    esbuild.build(options).then(logBuild).catch(() => process.exit(1));
+    esbuild.build(options).then(logBuild).catch(() => { restoreVersionFile(); process.exit(1); });
 }

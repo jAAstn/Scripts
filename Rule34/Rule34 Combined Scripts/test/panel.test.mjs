@@ -110,7 +110,7 @@ console.log('Panel-Aufbau (Steamy34-Stil):');
     check('Overlay ist fest positioniert (CSS injiziert)', lastStyle.includes('.r34-panel-overlay{position:fixed'), true);
     check('Fenster als Dialog markiert', document.querySelector('.r34-panel')?.getAttribute('role'), 'dialog');
     const navTitles = [...document.querySelectorAll('.r34-panel-nav nav button')].map(b => b.textContent.trim());
-    check('Sektionen in der Navigation', navTitles, ['Core', 'Performance', 'Visual', 'Viewed & downloaded', 'Infinite scroll', 'API key', 'SmartSkip+', 'Saved searches', 'Help']);
+    check('Sektionen in der Navigation', navTitles, ['Core', 'Performance', 'Visual', 'Viewed & downloaded', 'Favorites', 'Infinite scroll', 'API key & Drive', 'SmartSkip+', 'Saved searches', 'Help']);
     check('Marke zeigt Version v' + VERSION, document.querySelector('.r34-panel-brand span')?.textContent.includes('Settings · v' + VERSION), true);
     check('Datenschutz-Hinweis in der Navigation', document.querySelector('.r34-panel-safe')?.textContent.includes('stays in this browser'), true);
 }
@@ -142,6 +142,43 @@ console.log('\nÖffnen + Sektionen:');
     check('Remember viewed posts vorhanden', !!document.getElementById('r34-panel-set-trackViewed'), true);
     check('Remember downloaded posts vorhanden', !!document.getElementById('r34-panel-set-trackDownloaded'), true);
     check('Thumbnail-Markierung vorhanden', !!document.getElementById('r34-panel-set-thumbMarks'), true);
+
+    navButton('Favorites').click();
+    check('Sektion Favorites', heading(), 'Favorites');
+    check('3 Favorites-Schalter', document.querySelectorAll('.r34-panel-body input[type="checkbox"]').length, 3);
+    check('Favorites Enhancer vorhanden', !!document.getElementById('r34-panel-set-favoritesEnhancer'), true);
+    check('Favorites Enhancer ist an', document.getElementById('r34-panel-set-favoritesEnhancer')?.checked, true);
+    check('Highlight-Schalter vorhanden', !!document.getElementById('r34-panel-set-favHighlight'), true);
+    check('Toolbar-Schalter vorhanden', !!document.getElementById('r34-panel-set-favGallery'), true);
+    check('Scan-Knopf vorhanden', !!document.getElementById('r34-panel-fav-scan'), true);
+    check('Retry-Knopf vorhanden', !!document.getElementById('r34-panel-fav-retry'), true);
+    check('Cancel-Knopf vorhanden', !!document.getElementById('r34-panel-fav-cancel'), true);
+    check('Export-Knopf vorhanden', !!document.getElementById('r34-panel-fav-export'), true);
+    check('Import-Knopf vorhanden', !!document.getElementById('r34-panel-fav-import'), true);
+    const autoSel = document.getElementById('r34-panel-fav-autoscan');
+    check('Auto-Scan-Auswahl vorhanden', !!autoSel, true);
+    const selectOption = (sel, value) => {
+        [...sel.querySelectorAll('option')].forEach(opt => {
+            if (opt.value === value) opt.setAttribute('selected', '');
+            else opt.removeAttribute('selected');
+        });
+    };
+    await tick();
+    check('Auto-Scan default off', autoSel?.value, 'off');
+    check('Cache-Status (ohne IndexedDB) sichtbar', document.querySelector('.r34-panel-fav-status')?.textContent.length > 0, true);
+    // Ohne Favoriten-Seite (state.userId leer): Scan zeigt Hinweis.
+    document.getElementById('r34-panel-fav-scan').click();
+    check('Scan ohne Favoriten-Seite → Hinweis', document.querySelector('.r34-panel-fav-status')?.textContent.includes('favorites page first'), true);
+    selectOption(autoSel, '5min');
+    fire(autoSel, 'change');
+    check('Auto-Scan speichert autoScan', store.get('autoScan'), '5min');
+    check('Auto-Scan Statusmeldung', document.querySelector('.r34-panel-fav-status')?.textContent.includes('every 5 minutes'), true);
+    selectOption(autoSel, 'off');
+    fire(autoSel, 'change');
+    check('Auto-Scan aus speichert off', store.get('autoScan'), 'off');
+    // Erneutes Öffnen zeigt den gespeicherten Auto-Scan-Wert.
+    store.set('autoScan', '15min');
+    store.delete('autoScan');
 }
 
 console.log('\nSmartSkip+-Sektion:');
@@ -253,8 +290,9 @@ console.log('\nEntwurf, Cancel und Save:');
     document.querySelector('.r34-save').click();
     const saved = JSON.parse(store.get('r34_feature_flags') || '{}');
     check('Save schreibt r34_feature_flags', store.has('r34_feature_flags'), true);
-    check('Save speichert alle 21 Flags', Object.keys(saved).length, 21);
+    check('Save speichert alle 24 Flags', Object.keys(saved).length, 24);
     check('neue Flags standardmäßig an', saved.fastView && saved.trackViewed && saved.trackDownloaded && saved.thumbMarks, true);
+    check('Favorites-Flags standardmäßig an', saved.favoritesEnhancer && saved.favHighlight && saved.favGallery, true);
     check('infiniteScroll = false gespeichert', saved.infiniteScroll, false);
     check('nativeLazyLoading = false gespeichert', saved.nativeLazyLoading, false);
     check('übrige Flags bleiben an', saved.thumbOverlay, true);
@@ -318,8 +356,8 @@ console.log('\nInfinite scroll: Tuning-Werte + Trenner:');
 console.log('\nAPI-Key-Sektion:');
 {
     openPanel();
-    navButton('API key').click();
-    check('Sektion API key', heading(), 'API key');
+    navButton('API key & Drive').click();
+    check('Sektion API key & Drive', heading(), 'API key & Drive');
     const input = document.querySelector('.r34-panel-apikey-input');
     const status = () => document.querySelector('.r34-panel-apikey-status');
     const testBtn = () => document.querySelector('.r34-panel-apikey-test');
@@ -358,6 +396,33 @@ console.log('\nAPI-Key-Sektion:');
     check('Remove löscht die User-ID', 'r34_user_id' in gmStore, false);
     check('Remove deaktiviert Test', testBtn()?.disabled, true);
     check('Status nach Remove', status()?.textContent.includes('Key removed'), true);
+
+    // Google Drive Client-ID im selben Bereich
+    const driveInput = document.querySelector('.r34-panel-drive-input');
+    const driveStatus = () => document.querySelector('.r34-panel-drive-status');
+    const driveRemove = () => document.querySelector('.r34-panel-drive-remove');
+    check('Google-Drive-Karte vorhanden', !!document.getElementById('r34-panel-drive-card'), true);
+    check('Drive-Eingabefeld vorhanden', !!driveInput, true);
+    check('Ohne Client-ID: Statusmeldung', driveStatus()?.textContent.includes('No client ID'), true);
+    check('Ohne Client-ID: Remove deaktiviert', driveRemove()?.disabled, true);
+
+    driveInput.value = 'nicht-gueltig';
+    document.querySelector('.r34-panel-drive-save').click();
+    check('Ungültige Client-ID → Fehlermeldung', driveStatus()?.textContent.includes('does not look like'), true);
+    check('Ungültige Client-ID wird nicht gespeichert', store.has('driveClientId'), false);
+
+    const clientId = '1234567890-abc.apps.googleusercontent.com';
+    driveInput.value = `  ${clientId}  `;
+    document.querySelector('.r34-panel-drive-save').click();
+    check('Gültige Client-ID gespeichert', store.get('driveClientId'), clientId);
+    check('Eingabefeld normalisiert', driveInput.value, clientId);
+    check('Status nach Speichern', driveStatus()?.textContent.includes('Saved in this browser'), true);
+    check('Remove nach Speichern aktiv', driveRemove()?.disabled, false);
+
+    driveRemove().click();
+    check('Remove löscht driveClientId', store.has('driveClientId'), false);
+    check('Remove leert das Eingabefeld', driveInput.value, '');
+    check('Status nach Remove', driveStatus()?.textContent.includes('Client ID removed'), true);
     document.querySelector('.r34-cancel').click();
 }
 
@@ -375,6 +440,15 @@ console.log('\nSuche findet neue Einstellungen:');
     search.value = 'api';
     fire(search, 'input');
     check('Suche findet API key', [...document.querySelectorAll('.r34-panel-hit b')].some(b => b.textContent === 'API key (optional)'), true);
+    search.value = 'drive';
+    fire(search, 'input');
+    check('Suche findet Google Drive client ID', [...document.querySelectorAll('.r34-panel-hit b')].some(b => b.textContent === 'Google Drive client ID'), true);
+    search.value = 'favorites';
+    fire(search, 'input');
+    check('Suche findet Favorites Enhancer', [...document.querySelectorAll('.r34-panel-hit b')].some(b => b.textContent === 'Favorites Enhancer'), true);
+    search.value = 'export';
+    fire(search, 'input');
+    check('Suche findet Export favorites', [...document.querySelectorAll('.r34-panel-hit b')].some(b => b.textContent === 'Export favorites'), true);
     search.value = '';
     fire(search, 'input');
     document.querySelector('.r34-cancel').click();

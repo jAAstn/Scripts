@@ -5,7 +5,7 @@
 // Lauf: npm run test:brave   (Brave-Pfad per BRAVE_PATH überschreibbar)
 // Blockiert eine System-Policy Brave-remote-debugging, fällt das Skript auf
 // das Playwright-Chromium zurück (gleiche Engine, gleiche Prüfungen).
-/* global window, document */
+/* global window, document, indexedDB */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -134,9 +134,32 @@ const inject = async () => {
     await page.addScriptTag({ path: BUNDLE });
     await page.waitForSelector('.r34-panel-btn', { timeout: 10000 });
 };
-const statusText = () => page.locator('.r34-panel-apikey-status').textContent();
+const seedFavoritesCache = async (targetPage, images) => {
+    await targetPage.evaluate((imgs) => new Promise((resolve, reject) => {
+        const req = indexedDB.open('R34FavDB', 1);
+        req.onupgradeneeded = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains('favoritesStore')) db.createObjectStore('favoritesStore');
+        };
+        req.onsuccess = () => {
+            const db = req.result;
+            const tx = db.transaction('favoritesStore', 'readwrite');
+            tx.objectStore('favoritesStore').put({ version: 4, userId: '12345', updatedAt: Date.now(), images: imgs }, 'allImagesPayload');
+            tx.oncomplete = () => { db.close(); resolve(); };
+            tx.onerror = () => reject(tx.error);
+        };
+        req.onerror = () => reject(req.error);
+    }), images);
+};
+const FAV_URL = 'https://rule34.xxx/index.php?page=favorites&s=view&id=12345';
+const favoritesPage = (ids) => `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Rule 34</title>
+<style>html,body{min-height:1200px}body{margin:0;font-family:sans-serif}#header{height:140px;padding-top:60px;box-sizing:border-box;background:#111;color:#fff}#navbar{height:20px}.thumb{display:inline-block}.thumb img{width:120px;height:120px;display:block}</style>
+</head><body><div id="header"><div id="navbar"></div></div><div id="content"><div class="image-list">${ids.map(thumb).join('')}</div></div>
+<script>var posts = {}; ${ids.map((id, i) => `posts[${id}] = {score: '${i + 3}'};`).join(' ')}</script></body></html>`;
+const API_STATUS_SELECTOR = '.r34-panel-apikey-status:not(.r34-panel-drive-status)';
+const statusText = () => page.locator(API_STATUS_SELECTOR).textContent();
 const waitStatus = (part) => page.waitForFunction((text) => {
-    const el = document.querySelector('.r34-panel-apikey-status');
+    const el = document.querySelector('.r34-panel-apikey-status:not(.r34-panel-drive-status)');
     return !!el && el.textContent.includes(text);
 }, part, { timeout: 5000 });
 const navTitles = () => page.locator('.r34-panel-nav nav button').allTextContents();
@@ -146,7 +169,16 @@ try {
     const bundleText = fs.readFileSync(BUNDLE, 'utf8');
     check('Bundle @version entspricht src/version.js (v' + SRC_VERSION + ')', bundleText.includes('// @version      ' + SRC_VERSION));
     await page.goto(LIST_URL, { waitUntil: 'load' });
+    await seedFavoritesCache(page, [{ id: '1003', src: '//img.rule34.xxx/1003.jpg', link: 'index.php?page=post&s=view&id=1003', score: 1 }]);
     await inject();
+    // 0. Favorites Enhancer: Highlight aus dem IndexedDB-Cache
+    await page.waitForFunction(() => {
+        const img = document.querySelector('#p1003 img');
+        return !!img && img.style.boxShadow.includes('255, 0, 0');
+    }, null, { timeout: 5000 });
+    check('Favorites-Highlight markiert p1003 (roter Rahmen)', true);
+    const spanShadow = await page.locator('#p1003').evaluate((el) => el.style.boxShadow);
+    check('favoriteMarker überspringt bei aktivem Fav-Highlight (kein Doppelrahmen)', spanShadow === '', spanShadow);
     const brand = await page.locator('.r34-panel-brand span').textContent();
     check('Panel zeigt Version v' + SRC_VERSION, brand.includes('Settings · v' + SRC_VERSION), brand);
 
@@ -200,7 +232,24 @@ try {
     await page.waitForSelector('.r34-panel-overlay');
     const titles = (await navTitles()).map((t) => t.trim());
     check('Panel-Navigation enthält neue Sektionen',
-        ['Viewed & downloaded', 'Infinite scroll', 'API key'].every((t) => titles.includes(t)), titles);
+        ['Viewed & downloaded', 'Favorites', 'Infinite scroll', 'API key & Drive'].every((t) => titles.includes(t)), titles);
+
+    // Favorites-Sektion: Schalter, Aktionen, Auto-Scan
+    await page.locator('.r34-panel-nav nav button', { hasText: 'Favorites' }).click();
+    check('Favorites: 3 Schalter', await page.locator('.r34-panel-body input[type="checkbox"]').count() === 3);
+    check('Favorites Enhancer-Schalter an', await page.isChecked('#r34-panel-set-favoritesEnhancer')
+        && await page.isChecked('#r34-panel-set-favHighlight') && await page.isChecked('#r34-panel-set-favGallery'));
+    check('Favorites-Aktionen vorhanden',
+        await page.locator('#r34-panel-fav-scan, #r34-panel-fav-retry, #r34-panel-fav-cancel, #r34-panel-fav-export, #r34-panel-fav-import').count() === 5);
+    await page.waitForFunction(() => (document.querySelector('.r34-panel-fav-status')?.textContent || '').includes('1 favorites'), null, { timeout: 5000 });
+    check('Favorites-Status zeigt Cache (1 favorites)', true);
+    await page.selectOption('#r34-panel-fav-autoscan', '15min');
+    await page.waitForFunction(() => localStorage.getItem('autoScan') === '15min', null, { timeout: 3000 });
+    check('Auto-Scan speichert 15min', true);
+    await page.selectOption('#r34-panel-fav-autoscan', 'off');
+    await page.waitForFunction(() => localStorage.getItem('autoScan') === 'off', null, { timeout: 3000 });
+    check('Auto-Scan aus speichert off', true);
+
     await page.locator('.r34-panel-nav nav button', { hasText: 'Infinite scroll' }).click();
     check('Tuning-Defaults im Panel',
         await page.inputValue('#r34-panel-num-loadDistance') === '600'
@@ -224,6 +273,9 @@ try {
     const tuning = await page.evaluate(() => JSON.parse(localStorage.getItem('r34_scroll_tuning') || '{}'));
     check('Save speichert r34_scroll_tuning', tuning.loadDistance === 900 && tuning.preloadDistance === 3200 && tuning.parkDistance === 6000, tuning);
     check('Save speichert Schalter aus', tuning.parkEnabled === false && tuning.pageDividers === false, tuning);
+    const savedFlags = await page.evaluate(() => JSON.parse(localStorage.getItem('r34_feature_flags') || '{}'));
+    check('Save speichert 24 Flags inkl. Favorites',
+        Object.keys(savedFlags).length === 24 && savedFlags.favoritesEnhancer === true && savedFlags.favHighlight === true && savedFlags.favGallery === true, savedFlags);
 
     // 6. Nach Reload: Werte bleiben, Stats bleiben, Dividers aus, Custom-Distanz lädt Seite 2
     await inject();
@@ -269,12 +321,86 @@ try {
     check('Eingabefeld nach Save geleert', await page.inputValue('.r34-panel-apikey-input') === '');
 
     await page.click('.r34-panel-apikey-test');
-    await page.waitForFunction(() => /It works|did not accept/.test(document.querySelector('.r34-panel-apikey-status')?.textContent || ''), null, { timeout: 5000 });
+    await page.waitForFunction(() => /It works|did not accept/.test(document.querySelector('.r34-panel-apikey-status:not(.r34-panel-drive-status)')?.textContent || ''), null, { timeout: 5000 });
     check('„Test the key“ meldet Erfolg', (await statusText()).includes('It works'), await statusText());
     const gmRequests = await page.evaluate(() => window.__e2eGmRequests || []);
     check('Test fragt api.rule34.xxx mit Key', gmRequests.some((u) => u.startsWith('https://api.rule34.xxx/') && u.includes('api_key=' + API_KEY)));
 
+    // 8. Google Drive Client-ID im selben Bereich („API key & Drive“)
+    check('Google-Drive-Karte im API-Bereich', await page.locator('#r34-panel-drive-card').count() === 1);
+    await page.fill('.r34-panel-drive-input', 'kaputt');
+    await page.click('.r34-panel-drive-save');
+    await page.waitForFunction(() => (document.querySelector('.r34-panel-drive-status')?.textContent || '').includes('does not look like'), null, { timeout: 3000 });
+    check('Ungültige Drive-Client-ID → Fehlermeldung', true);
+    check('Ungültige Drive-Client-ID wird nicht gespeichert', await page.evaluate(() => localStorage.getItem('driveClientId') === null));
+    const CLIENT_ID = '1234567890-abc.apps.googleusercontent.com';
+    await page.fill('.r34-panel-drive-input', CLIENT_ID);
+    await page.click('.r34-panel-drive-save');
+    await page.waitForFunction(() => (document.querySelector('.r34-panel-drive-status')?.textContent || '').includes('Saved in this browser'), null, { timeout: 3000 });
+    const storedClientId = await page.evaluate(() => localStorage.getItem('driveClientId'));
+    check('Drive-Client-ID gespeichert', storedClientId === CLIENT_ID, storedClientId);
+    await page.click('.r34-panel-drive-remove');
+    await page.waitForFunction(() => (document.querySelector('.r34-panel-drive-status')?.textContent || '').includes('Client ID removed'), null, { timeout: 3000 });
+    check('Drive-Client-ID entfernt', await page.evaluate(() => localStorage.getItem('driveClientId') === null));
+    await page.click('.r34-cancel');
+
     check('Keine ungefangenen JS-Fehler im Browser', pageErrors.length === 0, pageErrors.slice(0, 3));
+
+    // 9. Favoriten-Seite: Toolbar, Scan mit gemockten Seiten, Export-Dialog
+    const favPage = await context.newPage();
+    const favErrors = [];
+    favPage.on('pageerror', (err) => favErrors.push(String(err)));
+    await favPage.route('**/*', async (route) => {
+        const url = new URL(route.request().url());
+        if (url.hostname === 'rule34.xxx' && url.pathname === '/index.php'
+            && url.searchParams.get('page') === 'favorites' && url.searchParams.get('s') === 'view') {
+            return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: favoritesPage([1001, 1002, 1003]) });
+        }
+        if (['img.rule34.xxx', 'wimg.rule34.xxx', 'api-cdn.rule34.xxx'].includes(url.hostname)) {
+            return route.fulfill({ status: 200, contentType: 'image/png', body: PNG });
+        }
+        return route.abort();
+    });
+    await favPage.goto(FAV_URL, { waitUntil: 'load' });
+    await seedFavoritesCache(favPage, [{ id: '1003', src: '//img.rule34.xxx/1003.jpg', link: 'index.php?page=post&s=view&id=1003', score: 1 }]);
+    await favPage.addScriptTag({ path: BUNDLE });
+    await favPage.waitForSelector('#r34-fav-toolbar', { timeout: 10000 });
+    check('Favoriten-Toolbar auf der Favoriten-Seite eingehängt', await favPage.locator('#r34-fav-toolbar').count() === 1);
+    const toolbarLabels = (await favPage.locator('#r34-fav-toolbar button').allTextContents()).map((t) => t.trim());
+    check('Toolbar hat Search, Export, Import',
+        ['Search', 'Export', 'Import'].every((label) => toolbarLabels.includes(label)), toolbarLabels);
+
+    await favPage.locator('#r34-fav-toolbar button', { hasText: 'Search' }).click();
+    await favPage.waitForFunction(() => (document.getElementById('progress')?.textContent || '').includes('scanned'), null, { timeout: 15000 });
+    check('Scan meldet scanned', true);
+    const cachedCount = await favPage.evaluate(() => new Promise((resolve, reject) => {
+        const req = indexedDB.open('R34FavDB', 1);
+        req.onsuccess = () => {
+            const db = req.result;
+            const get = db.transaction('favoritesStore', 'readonly').objectStore('favoritesStore').get('allImagesPayload');
+            get.onsuccess = () => { db.close(); resolve(get.result?.images?.length || 0); };
+            get.onerror = () => reject(get.error);
+        };
+        req.onerror = () => reject(req.error);
+    }));
+    check('Scan speichert 3 Favoriten in IndexedDB', cachedCount === 3, cachedCount);
+    check('Scan rendert 3 Thumbs in die Galerie', await favPage.locator('#content > div.image-list span.thumb').count() === 3);
+
+    await favPage.click('.r34-panel-btn');
+    await favPage.waitForSelector('.r34-panel-overlay');
+    await favPage.locator('.r34-panel-nav nav button', { hasText: 'Favorites' }).click();
+    await favPage.waitForFunction(() => (document.querySelector('.r34-panel-fav-status')?.textContent || '').includes('3 favorites'), null, { timeout: 5000 });
+    check('Panel Favorites zeigt Cache-Status (3 favorites)', true);
+    await favPage.click('#r34-panel-fav-export');
+    await favPage.waitForSelector('.r34-fav-modal-overlay', { timeout: 5000 });
+    check('Export-Dialog öffnet über dem Panel',
+        (await favPage.locator('.r34-fav-modal-overlay h3').textContent()) === 'Favoriten exportieren');
+    await favPage.keyboard.press('Escape');
+    await favPage.waitForFunction(() => !document.querySelector('.r34-fav-modal-overlay'), null, { timeout: 3000 });
+    check('Esc schließt den Export-Dialog, Panel bleibt offen',
+        await favPage.locator('.r34-panel-overlay').evaluate((el) => el.style.display === 'flex'));
+    check('Keine ungefangenen JS-Fehler auf der Favoriten-Seite', favErrors.length === 0, favErrors.slice(0, 3));
+    await favPage.close();
 } catch (error) {
     fail++;
     console.log('  ✗ E2E abgebrochen: ' + (error && error.message ? error.message : error));

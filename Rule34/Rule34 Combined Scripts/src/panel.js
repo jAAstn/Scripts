@@ -5,6 +5,11 @@ import { getSavedSearches, removeSavedSearch, labelForSavedSearch } from './save
 import { parseApiKeyInput, getStoredCredentials, getStoredCredentialsSync, saveApiCredentials, removeApiCredentials, validateCredentials } from './api.js';
 import { loadTuning, saveTuning, TUNING_LIMITS } from './tuning.js';
 import { VERSION } from './version.js';
+import { state as favState } from './fav-core.js';
+import { idbGet } from './fav-storage.js';
+import { scan as scanFavorites, retryFailedPages as retryFavFailedPages, cancelScan as cancelFavScan, setAutoScanInterval, getAutoScanInterval } from './fav-scan.js';
+import { openExportDialog as openFavExportDialog, openImportDialog as openFavImportDialog } from './fav-ui.js';
+import { loadDriveClientId, saveDriveClientId, normalizeClientId } from './fav-drive.js';
 
 // Control panel in the style of steamy34's settings window:
 // sections on the left, one section at a time on the right, switches instead
@@ -23,6 +28,8 @@ const ICONS = {
     saved: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6 3h12v18l-6-4-6 4z"/></svg>',
     scroll: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v14"/><path d="M6 12l6 6 6-6"/></svg>',
     eye: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+    favorites: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>',
+    drive: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 5h7L21 15l-3.5 6h-11L3 15z"/><path d="M8.5 5l6.5 11M15.5 5L9 16M3 15h13.5"/></svg>',
     key: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l2.5 2.5M14 9l2 2"/></svg>',
     help: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.4"/><circle cx="12" cy="17" r=".8" fill="currentColor"/></svg>',
     lock: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
@@ -44,6 +51,10 @@ const FEATURE_GROUPS = [
     {
         id: 'tracking', title: 'Viewed & downloaded', icon: ICONS.eye,
         keys: ['trackViewed', 'trackDownloaded', 'thumbMarks'],
+    },
+    {
+        id: 'favorites', title: 'Favorites', icon: ICONS.favorites, custom: true,
+        keys: ['favoritesEnhancer', 'favHighlight', 'favGallery'],
     },
 ];
 
@@ -69,6 +80,9 @@ const DESCRIPTIONS = {
     trackViewed: 'Merkt sich geöffnete Posts lokal und markiert sie mit einem Auge',
     trackDownloaded: 'Merkt sich heruntergeladene Posts lokal und markiert sie mit ✓',
     thumbMarks: 'Zeigt die Viewed-/Downloaded-Markierung auf Thumbnails',
+    favoritesEnhancer: 'Rule34 Favorites Enhancer: highlights favorites, loads all favorites and sorts them in the gallery',
+    favHighlight: 'Red frame around favorited posts; updates live when you add a favorite',
+    favGallery: 'Favorites toolbar on your favorites page: sort (Original/Score/Random), scan, search, retry, diff, export/import, cache info',
 };
 
 const LABELS = {
@@ -76,6 +90,9 @@ const LABELS = {
     trackViewed: 'Remember viewed posts',
     trackDownloaded: 'Remember downloaded posts',
     thumbMarks: 'Viewed / downloaded marks on thumbnails',
+    favoritesEnhancer: 'Favorites Enhancer',
+    favHighlight: 'Highlight favorites (red frame)',
+    favGallery: 'Favorites toolbar & gallery scan',
 };
 
 const featureLabel = (key) => LABELS[key] || key.replace(/([A-Z])/g, ' $1').replace(/^./, str => str.toUpperCase());
@@ -174,6 +191,11 @@ const setupControlPanel = () => {
     let apiStatusEl = null;
     let apiTestBtn = null;
     let apiRemoveBtn = null;
+    let driveInput = null;
+    let driveStatusEl = null;
+    let driveRemoveBtn = null;
+    let favStatusEl = null;
+    let favAutoScanSel = null;
     let dirty = false;
     let discardArmed = 0;
     let dirtyTimer = null;
@@ -393,6 +415,21 @@ const setupControlPanel = () => {
         else setApiStatus('No key – the script uses the normal pages, as always.', '');
     };
 
+    const setDriveStatus = (text, kind) => {
+        if (!driveStatusEl) return;
+        driveStatusEl.textContent = text;
+        driveStatusEl.className = 'r34-panel-apikey-status r34-panel-drive-status' + (kind ? ' r34-panel-apikey-' + kind : '');
+    };
+
+    const renderDriveState = () => {
+        if (!driveInput) return;
+        const id = loadDriveClientId();
+        driveInput.value = id;
+        if (driveRemoveBtn) driveRemoveBtn.disabled = !id;
+        if (id) setDriveStatus('✓ A client ID is saved in this browser (' + id + ').', 'ok');
+        else setDriveStatus('No client ID – export and import work locally without it.', '');
+    };
+
     const makeApiPage = () => {
         const page = document.createElement('div');
         page.className = 'r34-panel-page';
@@ -471,6 +508,197 @@ const setupControlPanel = () => {
             setApiStatus('Key removed. The script uses the normal pages again.', '');
         });
         page.appendChild(card);
+
+        // --- Google Drive (optional): Client-ID für Export/Import ---
+        const driveCard = document.createElement('div');
+        driveCard.className = 'r34-panel-card r34-panel-plain r34-panel-api';
+        driveCard.id = 'r34-panel-drive-card';
+        driveCard.innerHTML = [
+            '<div class="r34-panel-apihero">',
+            `<div class="r34-panel-apiicon">${ICONS.drive}</div>`,
+            '<div><b>Optional.</b> Export and import of your favorites cache work locally without Google Drive. A client ID adds Google Drive as a second place to keep the export.</div>',
+            '</div>',
+            '<div class="r34-panel-cardhead">What it\'s for</div>',
+            '<p>The Favorites Enhancer can save the favorites cache (JSON export) to your Google Drive and load it back on another computer. No server is involved; the script uses Google Identity Services with your own public OAuth client ID. A client secret is not used and must never be entered here.</p>',
+            '<div class="r34-panel-cardhead">Setup (one-time)</div>',
+            '<ol class="r34-panel-steps">',
+            '<li>Open the <a href="https://console.cloud.google.com/" target="_blank" rel="noopener noreferrer">Google Cloud Console</a> and select or create a project.</li>',
+            '<li>Enable <b>Google Drive API</b> under APIs &amp; Services → Library.</li>',
+            '<li>Configure the OAuth consent screen (External), add the scope <code>…/auth/drive.file</code> and add your account as a test user.</li>',
+            '<li>Create an <b>OAuth client ID</b> (type “Web application”) and add <code>https://rule34.xxx</code> as an authorized JavaScript origin.</li>',
+            '<li>Paste the client ID (ends with <code>.apps.googleusercontent.com</code>) below and save it.</li>',
+            '</ol>',
+            '<div class="r34-panel-cardhead">Your Google Drive client ID</div>',
+            '<div class="r34-panel-apikey-row">',
+            '<input type="text" class="r34-panel-apikey-input r34-panel-drive-input" placeholder="1234567890-abc.apps.googleusercontent.com" autocomplete="off" spellcheck="false" aria-label="Google Drive OAuth client ID">',
+            '<button type="button" class="r34-panel-action r34-primary r34-panel-drive-save">Save client ID</button>',
+            '</div>',
+            '<div class="r34-panel-apikey-status r34-panel-drive-status" role="status"></div>',
+            '<div class="r34-panel-apikey-actions">',
+            '<button type="button" class="r34-panel-pillbtn r34-panel-drive-remove">Remove client ID</button>',
+            '</div>',
+            '<p>The client ID is public and stays in this browser (localStorage <code>driveClientId</code>). The access token lives in memory only. Scope <code>drive.file</code> lets the script see only exports it created itself (<code>r34-favorites-*.json</code>).</p>',
+        ].join('');
+        driveInput = driveCard.querySelector('.r34-panel-drive-input');
+        driveStatusEl = driveCard.querySelector('.r34-panel-drive-status');
+        driveRemoveBtn = driveCard.querySelector('.r34-panel-drive-remove');
+        const saveDriveBtn = driveCard.querySelector('.r34-panel-drive-save');
+        saveDriveBtn.addEventListener('click', () => {
+            const normalized = normalizeClientId(driveInput.value);
+            if (!normalized) {
+                setDriveStatus('That does not look like a Google OAuth client ID – it must end with .apps.googleusercontent.com.', 'bad');
+                return;
+            }
+            saveDriveClientId(normalized);
+            driveInput.value = normalized;
+            renderDriveState();
+            setDriveStatus('✓ Saved in this browser. “Export favorites” and “Import favorites” can now use Google Drive.', 'ok');
+        });
+        driveInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                saveDriveBtn.click();
+            }
+        });
+        driveRemoveBtn.addEventListener('click', () => {
+            saveDriveClientId('');
+            driveInput.value = '';
+            renderDriveState();
+            setDriveStatus('Client ID removed. Google Drive is off; local export and import still work.', '');
+        });
+        page.appendChild(driveCard);
+        return page;
+    };
+
+    const setFavStatus = (text, kind) => {
+        if (!favStatusEl) return;
+        favStatusEl.textContent = text;
+        favStatusEl.className = 'r34-panel-apikey-status r34-panel-fav-status' + (kind ? ' r34-panel-apikey-' + kind : '');
+    };
+
+    // setzt die Auswahl über das selected-Attribut (funktioniert auch in
+    // DOM-Mocks, in denen select.value nur lesbar ist).
+    const setSelectValue = (sel, value) => {
+        if (!sel) return;
+        Array.from(sel.querySelectorAll('option')).forEach(opt => {
+            if (opt.value === value) opt.setAttribute('selected', '');
+            else opt.removeAttribute('selected');
+        });
+    };
+
+    const renderFavoritesState = async () => {
+        if (!favStatusEl) return;
+        if (favAutoScanSel) setSelectValue(favAutoScanSel, getAutoScanInterval());
+        try {
+            const payload = await idbGet('allImagesPayload');
+            const count = Array.isArray(payload?.images) ? payload.images.length : 0;
+            const when = payload?.updatedAt ? new Date(payload.updatedAt).toLocaleString() : 'never';
+            if (favState.scanInProgress && favState.scanProgress) {
+                setFavStatus(`Scanning: ${favState.scanProgress.loaded} / ${favState.scanProgress.total} pages`, '');
+            } else if (favState.partialScanInfo) {
+                setFavStatus(`Cache: ${count} favorites · last scan: ${when} · interrupted scan (${favState.partialScanInfo.loaded}/${favState.partialScanInfo.total}) – Scan resumes it`, '');
+            } else if (count > 0) {
+                setFavStatus(`Cache: ${count} favorites · last scan: ${when}`, 'ok');
+            } else {
+                setFavStatus('No favorites in the cache yet. Open your favorites page and click “Scan all favorites”.', '');
+            }
+        } catch {
+            setFavStatus('Cache: IndexedDB is not available in this browser.', 'bad');
+        }
+    };
+
+    const requireFavPage = () => {
+        if (favState.userId) return true;
+        setFavStatus('Open your favorites page first (page=favorites&s=view&id=…), then scan.', 'bad');
+        return false;
+    };
+
+    const makeFavoritesPage = (group) => {
+        const page = document.createElement('div');
+        page.className = 'r34-panel-page';
+        const card = document.createElement('div');
+        card.className = 'r34-panel-card';
+        group.keys.forEach(key => card.appendChild(makeFeatureRow(key)));
+        page.appendChild(card);
+
+        const actionCard = document.createElement('div');
+        actionCard.className = 'r34-panel-card';
+        favStatusEl = document.createElement('div');
+        favStatusEl.className = 'r34-panel-apikey-status r34-panel-fav-status';
+        favStatusEl.setAttribute('role', 'status');
+        actionCard.appendChild(favStatusEl);
+        actionCard.appendChild(makeActionRow('favScan', 'Scan all favorites',
+            'Loads every favorites page of the user into the local cache (Search button). Needs an open favorites page.',
+            'r34-panel-fav-scan', 'Scan', () => {
+                if (!requireFavPage()) return;
+                setFavStatus('Scan started …', '');
+                Promise.resolve(scanFavorites())
+                    .then(renderFavoritesState)
+                    .catch(() => setFavStatus('Scan failed.', 'bad'));
+            }));
+        actionCard.appendChild(makeActionRow('favRetry', 'Retry failed pages',
+            'Loads only the pages that failed during the last scan.',
+            'r34-panel-fav-retry', 'Retry', () => {
+                if (!requireFavPage()) return;
+                Promise.resolve(retryFavFailedPages())
+                    .then(renderFavoritesState)
+                    .catch(() => setFavStatus('Retry failed.', 'bad'));
+            }));
+        actionCard.appendChild(makeActionRow('favCancel', 'Cancel scan',
+            'Stops a running scan. Pages already loaded stay in the cache.',
+            'r34-panel-fav-cancel', 'Cancel', () => {
+                cancelFavScan();
+                setFavStatus('Scan cancelled.', '');
+            }));
+        actionCard.appendChild(makeActionRow('favExport', 'Export favorites',
+            'Save the favorites cache as JSON – locally or to Google Drive.',
+            'r34-panel-fav-export', 'Export', () => {
+                openFavExportDialog().catch(error => setFavStatus('Export failed: ' + (error?.message || error), 'bad'));
+            }));
+        actionCard.appendChild(makeActionRow('favImport', 'Import favorites',
+            'Restore the favorites cache from a local file or from Google Drive.',
+            'r34-panel-fav-import', 'Import', () => {
+                openFavImportDialog();
+            }));
+
+        const autoRow = document.createElement('div');
+        autoRow.className = 'r34-panel-row';
+        autoRow.dataset.key = 'favAutoScan';
+        const autoLabel = document.createElement('label');
+        autoLabel.className = 'r34-panel-label';
+        autoLabel.htmlFor = 'r34-panel-fav-autoscan';
+        const autoTitle = document.createElement('span');
+        autoTitle.textContent = 'Auto-scan';
+        autoLabel.appendChild(autoTitle);
+        const autoHint = document.createElement('small');
+        autoHint.textContent = 'Checks in the background for new favorites while a favorites page is open.';
+        autoLabel.appendChild(autoHint);
+        const autoCtl = document.createElement('div');
+        autoCtl.className = 'r34-panel-ctl';
+        const sel = document.createElement('select');
+        sel.id = 'r34-panel-fav-autoscan';
+        sel.className = 'r34-panel-select';
+        sel.setAttribute('aria-label', 'Auto-scan interval');
+        [['off', 'Off'], ['5min', 'Every 5 minutes'], ['15min', 'Every 15 minutes']].forEach(([value, text]) => {
+            const opt = document.createElement('option');
+            opt.value = value;
+            opt.textContent = text;
+            sel.appendChild(opt);
+        });
+        const autoLabels = { off: 'off', '5min': 'every 5 minutes', '15min': 'every 15 minutes' };
+        sel.addEventListener('change', () => {
+            const picked = typeof sel.value === 'string' && sel.value
+                ? sel.value
+                : (Array.from(sel.querySelectorAll('option')).find(opt => opt.hasAttribute('selected'))?.value || 'off');
+            const value = setAutoScanInterval(picked);
+            setFavStatus(value === 'off' ? 'Auto-scan off.' : `Auto-scan saved: ${autoLabels[value]}.`, 'ok');
+        });
+        autoCtl.appendChild(sel);
+        autoRow.appendChild(autoLabel);
+        autoRow.appendChild(autoCtl);
+        actionCard.appendChild(autoRow);
+        favAutoScanSel = sel;
+        page.appendChild(actionCard);
         return page;
     };
 
@@ -588,6 +816,10 @@ const setupControlPanel = () => {
             '<p>Right-click a thumbnail to open the post in the overlay. Use the arrow keys or the mouse wheel to move on; right-click or Esc closes it. The Download button marks the post as downloaded.</p>',
             '<div class="r34-panel-cardhead">Viewed &amp; downloaded</div>',
             '<p>Opened posts get an eye mark, downloaded posts a green check on the thumbnail. Both lists stay in this browser.</p>',
+            '<div class="r34-panel-cardhead">Favorites</div>',
+            '<p>The integrated Rule34 Favorites Enhancer highlights favorited posts with a red frame and adds a toolbar on your favorites page: sort by Original, Score or Random, scan all favorites pages into the local cache, show only new favorites, export or import the cache (local file or Google Drive) and open the cache info with auto-scan.</p>',
+            '<div class="r34-panel-cardhead">API key &amp; Google Drive</div>',
+            '<p>In “API key &amp; Drive” you can paste your rule34 API access line (optional; used for FastView++, restoring deleted posts and filling in missing scores) and your own Google OAuth client ID for Drive export/import. Both stay in this browser. The rule34 key is only sent to api.rule34.xxx.</p>',
             '<p class="r34-panel-ver">All settings stay in this browser.</p>',
         ].join('');
         page.appendChild(card);
@@ -596,10 +828,10 @@ const setupControlPanel = () => {
 
     const SECTIONS = groups.map(group => ({
         id: group.id, title: group.title, icon: group.icon,
-        build: () => makeFeaturePage(group),
+        build: () => (group.custom ? makeFavoritesPage(group) : makeFeaturePage(group)),
     })).concat([
         { id: 'scroll', title: 'Infinite scroll', icon: ICONS.scroll, build: makeScrollPage },
-        { id: 'api', title: 'API key', icon: ICONS.key, build: makeApiPage },
+        { id: 'api', title: 'API key & Drive', icon: ICONS.key, build: makeApiPage },
         { id: 'smartskip', title: 'SmartSkip+', icon: ICONS.smartskip, build: makeSmartSkipPage },
         { id: 'saved', title: 'Saved searches', icon: ICONS.saved, build: makeSavedPage },
         { id: 'help', title: 'Help', icon: ICONS.help, build: makeHelpPage },
@@ -633,7 +865,11 @@ const setupControlPanel = () => {
             if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(PANEL_TAB_KEY, id);
         } catch { /* storage can be blocked */ }
         if (id === 'saved') renderSavedSearches();
-        if (id === 'api') renderApiState();
+        if (id === 'favorites') renderFavoritesState();
+        if (id === 'api') {
+            renderApiState();
+            renderDriveState();
+        }
         // Re-sync the SmartSkip toggle with the now-mounted page
         // (#toggleSkip lives in the page, not in the document while detached).
         TAG.updatePanelState();
@@ -660,7 +896,15 @@ const setupControlPanel = () => {
         { sec: 'scroll', key: 'parkEnabled', label: 'Unload far-away pages', hint: 'Park pages far outside the window to save memory' },
         { sec: 'scroll', key: 'parkDistance', label: 'Unload distance', hint: 'Distance outside the window before a page is unloaded (px)' },
         { sec: 'scroll', key: 'pageDividers', label: 'Page N dividers', hint: 'Show a small Page N line between the loaded pages' },
+        { sec: 'favorites', key: 'favScan', label: 'Scan all favorites', hint: 'Load all favorites pages into the cache (favorites page)' },
+        { sec: 'favorites', key: 'favRetry', label: 'Retry failed pages', hint: 'Load only the favorites pages that failed' },
+        { sec: 'favorites', key: 'favCancel', label: 'Cancel scan', hint: 'Stop a running favorites scan' },
+        { sec: 'favorites', key: 'favExport', label: 'Export favorites', hint: 'Save the favorites cache locally or to Google Drive' },
+        { sec: 'favorites', key: 'favImport', label: 'Import favorites', hint: 'Restore the favorites cache from a file or Google Drive' },
+        { sec: 'favorites', key: 'favAutoScan', label: 'Auto-scan favorites', hint: 'Check for new favorites every 5 or 15 minutes' },
+        { sec: 'favorites', key: 'favCache', label: 'Favorites cache', hint: 'Cache size and last scan status' },
         { sec: 'api', key: null, label: 'API key (optional)', hint: 'Save, test or remove your rule34 API key – only sent to rule34' },
+        { sec: 'api', key: 'driveClientId', label: 'Google Drive client ID', hint: 'OAuth client ID for Drive export and import (optional)' },
         { sec: 'saved', key: null, label: 'Saved searches', hint: 'Open or remove saved searches' },
         { sec: 'help', key: null, label: 'Help', hint: 'Shortcuts and about this panel' },
     ].forEach(item => {
@@ -743,6 +987,7 @@ const setupControlPanel = () => {
             else input.value = String(tuning[key]);
         });
         if (apiInput) apiInput.value = '';
+        if (driveInput) driveInput.value = loadDriveClientId();
         resetDirtyState();
         searchBox.value = '';
     };
@@ -900,7 +1145,7 @@ const setupControlPanel = () => {
         }
         if (key === 'Escape' && isOpen()) {
             // Leave Esc to an open rules / cookie / Cloudflare window first.
-            if (document.querySelector('.r34-modal-overlay') || document.querySelector('#r34th-cf-overlay')) return;
+            if (document.querySelector('.r34-modal-overlay') || document.querySelector('#r34th-cf-overlay') || document.querySelector('.r34-fav-modal-overlay')) return;
             if (typeof e.stopPropagation === 'function') e.stopPropagation();
             const active = document.activeElement;
             if (active && active.classList && active.classList.contains('r34-panel-search') && active.value) {

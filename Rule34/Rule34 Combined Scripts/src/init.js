@@ -10,6 +10,8 @@ import { setupCloudflareUi } from './cloudflare.js';
 import { setupPerformanceWatch } from './support.js';
 import { setupFastView } from './fastview.js';
 import { setupStatsTracking, markThumbs, trackCurrentPost } from './stats.js';
+import { setupFavoritesEnhancer, refreshFavoritesRoute } from './fav-scan.js';
+import { refreshFavoriteHighlights } from './fav-highlight.js';
 
     // --- CLEANUP FUNKTION ---
     const cleanup = () => {
@@ -42,6 +44,11 @@ import { setupStatsTracking, markThumbs, trackCurrentPost } from './stats.js';
         if (CONFIG.fastView) setupFastView();
         if (CONFIG.thumbOverlay) setupThumbOverlay();
         if (CONFIG.infiniteScroll) setupInfiniteScroll();
+        // Integrierter Rule34 Favorites Enhancer: Highlight + Favoriten-Toolbar.
+        const favHighlightOn = CONFIG.favoritesEnhancer && CONFIG.favHighlight;
+        if (CONFIG.favoritesEnhancer && (CONFIG.favHighlight || CONFIG.favGallery)) {
+            setupFavoritesEnhancer({ highlight: CONFIG.favHighlight, gallery: CONFIG.favGallery });
+        }
         // Kein zweites initObservers/processAll: Guard macht es idempotent,
         // runAll() darunter verarbeitet den kompletten DOM.
         if (CONFIG.restoreDeletedPost && canRestore && getRoute().isPostView) setTimeout(restoreDeletedPost, 500);
@@ -58,7 +65,9 @@ import { setupStatsTracking, markThumbs, trackCurrentPost } from './stats.js';
                 if (CONFIG.removePidParameter) removePidParameter(ctx);
                 if (CONFIG.nativeLazyLoading) setNativeLazyLoading(ctx);
                 if (CONFIG.removeThumbTitles) removeThumbTitle(ctx);
-                if (CONFIG.favoriteMarker) markFavoritedThumbs(ctx);
+                // Der Favorites-Enhancer-Highlight (favHighlight) markiert live
+                // inkl. addFav-Hook; dann ist der einfache Marker nicht nötig.
+                if (CONFIG.favoriteMarker && !favHighlightOn) markFavoritedThumbs(ctx);
                 if (CONFIG.trackViewed || CONFIG.trackDownloaded) markThumbs(ctx);
             });
             // Geöffneter Post (Post-Ansicht) zählt als „viewed“ (src/stats.js).
@@ -275,6 +284,8 @@ import { setupStatsTracking, markThumbs, trackCurrentPost } from './stats.js';
 
             lastHref = newUrl.href;
             TAG.reloadForRoute();
+            if (CONFIG.favoritesEnhancer && CONFIG.favHighlight) refreshFavoriteHighlights();
+            if (CONFIG.favoritesEnhancer && CONFIG.favGallery) refreshFavoritesRoute();
 
             if (CONFIG.removeDuplicates && typeof removeDuplicateThumbnails.reset === 'function') {
                 removeDuplicateThumbnails.reset();

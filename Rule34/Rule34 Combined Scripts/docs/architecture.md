@@ -1,10 +1,11 @@
 # Architektur & Abhängigkeiten – Rule34 Combined Scripts
 
-> Stand: v5.46 (Branch `testing/Full-Combined`) · Quelle der Wahrheit ist `src/` (20 Module,
-> per esbuild zu einer Einzeldatei gebaut). Der Abschnitt zum Control-Panel beschreibt
-> das Steamy34-artige Einstellungsfenster inklusive Tuning, API-Key-Seite, FastView++,
-> Viewed-/Downloaded-Stats und `test:panel`; die übrigen Abschnitte dienen als Basis, um
-> die Modul-Grenzen weiterzuentwickeln.
+> Stand: v5.47 (Branch `testing/Full-Fav-Combined`) · Quelle der Wahrheit ist `src/`
+> (27 Module, per esbuild zu einer Einzeldatei gebaut). Der Abschnitt zum Control-Panel
+> beschreibt das Steamy34-artige Einstellungsfenster inklusive Tuning, API-Key- und
+> Google-Drive-Seite, FastView++, Viewed-/Downloaded-Stats, der integrierten
+> Favorites-Enhancer-Module und `test:panel`; die übrigen Abschnitte dienen als Basis,
+> um die Modul-Grenzen weiterzuentwickeln.
 
 ## Modulübersicht
 
@@ -18,7 +19,7 @@
 | `overlay-parser.js` | — (Blatt) | `extractSidebarTags`, `extractUploader`, `CATEGORY_COLORS`, `CATEGORY_ORDER` | Post-Seiten-/Uploader-Parser (pur, linkedom-getestet) |
 | `tag-hider.js` | `core`, `parser`, **`sidebar`**, `css` | `TAG` (IIFE-Objekt) | SmartSkip+/Tag-Hider: Regeln, Cache, Verstecken, Toggle |
 | `sidebar.js` | **`tag-hider`**, `core` | `setupSidebarIntegration`, `refreshBlacklistedSidebar` | Blacklisted-Sidebar (Anzeige + Auto-Create) |
-| `panel.js` | `tag-hider`, `core`, `css`, `saved-searches`, `version`, `api`, `tuning` | `setupControlPanel` | Einstellungsfenster im Steamy34-Stil (Button, Overlay, Dialog, Sektionen, Suche, Tuning, API-Key) |
+| `panel.js` | `tag-hider`, `core`, `css`, `saved-searches`, `version`, `api`, `tuning`, `fav-scan`, `fav-storage`, `fav-ui`, `fav-drive` | `setupControlPanel` | Einstellungsfenster im Steamy34-Stil (Button, Overlay, Dialog, Sektionen, Suche, Tuning, API-Key & Drive, Favorites) |
 | `features.js` | `core`, `css` | `hideBlacklisted`, `removeDuplicateThumbnails`, `removeAnnoyances`, `fixPaginatorLinks`, `removePidParameter`, `setNativeLazyLoading`, `removeThumbTitle`, `hideEmptyThumbSpans`, `cleanupFavoritesArtifacts`, `updateFavicon`, `updatePageIndicator`, `setupFavoriteOnHover`, `setupCollapsibleHeader`, `dedupeContexts`, `markFavoritedThumbs` | DOM-Tweaks/Features |
 | `api.js` | `core`, `css` | `handleOptionsPage`, `checkApiKey`, `restoreDeletedPost`, `parseApiKeyInput`, `getStoredCredentials[Sync]`, `saveApiCredentials`, `removeApiCredentials`, `validateCredentials` | API-Key-Verwaltung/Restore |
 | `overlay.js` | `css`, `page-queue`, `overlay-parser` | `setupThumbOverlay` | Hover-Overlay |
@@ -29,7 +30,14 @@
 | `fastview.js` | `core`, `css`, `api`, `stats` | `setupFastView`, `preferWimgForImages` | FastView++ (Rechtsklick-Overlay, Navigation, Download) |
 | `cloudflare.js` | `page-queue`, `css` | `setupCloudflareUi`, `cloudflareInline`, `cloudflarePassed`, `showCloudflarePill`, `hideCloudflarePill`, `openCloudflarePanel` | Cloudflare-Challenge-Erkennung, Pause-Pill und Hinweis-UI |
 | `support.js` | `css` | `setupPerformanceWatch`, `evaluateHealth`, `HEALTH_LIMITS` | Performance-/Health-Watch |
-| `init.js` | `core`, `tag-hider`, `features`, `api`, `panel`, `sidebar`, `overlay`, `infinite-scroll`, `cloudflare`, `support`, `fastview`, `stats` | — (Entry) | SPA-Maschine, Mutation-Observer, Orchestrierung |
+| `fav-core.js` | `core`, `api` | `FAV_DEFAULTS`, `loadFavState`, `apiFetch`, `makeRateLimiter`, `renderPostNodes`, … | Favorites-Enhancer-Kern (portiert, flat in `src/`) |
+| `fav-storage.js` | `fav-core` | `openDb`, `saveFavoritesCache`, `loadFavoritesCache`, `saveScanProgress`, `loadScanProgress`, `clearScanProgress`, `enqueueAdditional`, … | IndexedDB `R34FavDB/favoritesStore` (`allImagesPayload`, `scanPartial`) + LocalStorage-Queues |
+| `fav-api.js` | `fav-core`, `fav-storage`, `core`, `api` | `fetchAllFavorites`, `fetchFavoritePage`, `enrichMissingScores`, `mergeFavoriteData` | Favoriten-Seiten laden, Score-Nachtrag per rule34-API (nur mit Panel-Credentials via `getStoredCredentials`) |
+| `fav-drive.js` | — (Blatt) | `DRIVE_CLIENT_ID_KEY`, `normalizeClientId`, `loadDriveClientId`, `saveDriveClientId`, `removeDriveClientId`, `isDriveConfigured`, `uploadBackup`, `downloadBackup`, … | Google Drive (GIS-Token, Scope `drive.file`, `r34-favorites-*.json`); Client-ID in `localStorage: driveClientId` |
+| `fav-highlight.js` | `fav-core`, `core` | `highlightFavs`, `refreshFavoriteHighlights`, `setupFavoriteHighlight` | Roter Rahmen + `opacity` auf Favoriten-Thumbs, `addFav`-Hook (guarded `unsafeWindow`), Live-Update |
+| `fav-ui.js` | `fav-core`, `fav-storage`, `fav-scan`, `fav-drive`, `css` | `setupFavToolbar`, `openExportDialog`, `openImportDialog`, `updateCachePanel`, … | Toolbar `#r34-fav-toolbar`, Fortschritt, Cache-Panel, Export-/Import-Dialoge (`.r34-fav-modal-overlay`, Esc) |
+| `fav-scan.js` | `fav-core`, `fav-storage`, `fav-api`, `fav-ui`, `core` | `setupFavoritesEnhancer`, `refreshFavoritesRoute`, `scan`, `retryFailedPages`, `cancelScan`, `setAutoScanInterval`, `getAutoScanInterval` | Integration/Orchestrierung: Scan, Resume, Retry, Auto-Scan (`localStorage: autoScan`) |
+| `init.js` | `core`, `tag-hider`, `features`, `api`, `panel`, `sidebar`, `overlay`, `infinite-scroll`, `cloudflare`, `support`, `fastview`, `stats`, `fav-highlight`, `fav-scan` | — (Entry) | SPA-Maschine, Mutation-Observer, Orchestrierung, Favorites-Route-Hooks |
 
 ## Abhängigkeitsgraph
 
@@ -55,6 +63,9 @@ graph TD
     tuning["tuning.js"]
     stats["stats.js"]
     fastview["fastview.js"]
+    favscan["fav-scan.js"]
+    favui["fav-ui.js"]
+    favdrive["fav-drive.js"]
 
     init --> core
     init --> tag
@@ -68,6 +79,22 @@ graph TD
     init --> support
     init --> fastview
     init --> stats
+    init --> favscan
+    init --> favhighlight["fav-highlight.js"]
+
+    favscan --> favcore["fav-core.js"]
+    favscan --> favstorage["fav-storage.js"]
+    favscan --> favapi["fav-api.js"]
+    favscan --> favui
+    favui --> favcore
+    favui --> favstorage
+    favui --> favdrive
+    favui -->|openExportDialog/openImportDialog| favscan
+    favapi --> favcore
+    favapi --> favstorage
+    favapi -->|getStoredCredentials| api
+    favstorage --> favcore
+    favdrive --> favcore
 
     tag --> core
     tag --> parser
@@ -84,6 +111,10 @@ graph TD
     panel --> version
     panel --> api
     panel --> tuning
+    panel --> favscan
+    panel --> favstorage
+    panel --> favui
+    panel --> favdrive
 
     features --> core
     features --> css
@@ -142,6 +173,17 @@ init.js (Entry)
 
 saved-searches.js ──▶ core.js
 tuning.js ──▶ core.js
+
+Favorites-Enhancer (zusätzlich zu init):
+fav-core.js ──▶ core, api
+fav-storage.js ──▶ fav-core
+fav-api.js ──▶ fav-core, fav-storage, api (getStoredCredentials)
+fav-drive.js ──▶ (Blatt; fetch/GIS, localStorage driveClientId)
+fav-highlight.js ──▶ fav-core, core
+fav-ui.js ──▶ fav-core, fav-storage, fav-drive, css, fav-scan (openExportDialog/openImportDialog – Laufzeit-Zyklus)
+fav-scan.js ──▶ fav-core, fav-storage, fav-api, fav-ui, core
+panel.js ──▶ fav-scan, fav-storage, fav-ui, fav-drive
+init.js ──▶ fav-scan, fav-highlight
 ```
 
 ## Zirkuläre Kopplung: `tag-hider.js` ↔ `sidebar.js`
@@ -194,19 +236,33 @@ Auslöser plus zentriertes Einstellungsfenster:
   `hideBlacklisted`, `hideEmptyThumbSpans`, `faviconChanger`, `pageIndicator`,
   `removeThumbTitles`, `cleanupFavoritesArtifacts`, `favoriteMarker`, `thumbOverlay`,
   `fastView`), **Viewed & downloaded** (`trackViewed`, `trackDownloaded`, `thumbMarks`),
-  **Infinite scroll** (Tuning-Felder + `parkEnabled`/`pageDividers`),
-  **API key** (optional, speichert sofort), **SmartSkip+**, **Saved searches**, **Help**.
+  **Favorites** (`favoritesEnhancer`, `favHighlight`, `favGallery` + Aktionen/Status/
+  Auto-Scan), **Infinite scroll** (Tuning-Felder + `parkEnabled`/`pageDividers`),
+  **API key & Drive** (rule34-Key und Google-Drive-Client-ID, speichern sofort),
+  **SmartSkip+**, **Saved searches**, **Help**.
   Fehlende `DEFAULT_CONFIG`-Keys ergänzt die Gruppierung automatisch in Core.
+  Insgesamt 24 Feature-Flags.
   Feature-Zeilen (`.r34-panel-row[data-key]`) nutzen Switches (`.r34-sw`).
 - **Infinite scroll (Tuning):** Zahlenfelder `loadDistance` (600), `preloadDistance`
   (2200), `parkDistance` (4000) + Schalter `parkEnabled`/`pageDividers`; Save schreibt
   sie über `saveTuning()` in `r34_scroll_tuning` (LocalStorage, Grenzen 0–5000 /
   0–10000 / 0–20000 px). `infinite-scroll.js` liest sie beim Start per `loadTuning()`.
-- **API key:** Feld akzeptiert die komplette Zeile (`&api_key=…&user_id=…`) oder den
-  reinen Key plus gespeicherte User-ID (`parseApiKeyInput`); Save testet nicht, sondern
-  speichert (`saveApiCredentials` in GM); „Test the key“ prüft gegen `api.rule34.xxx`
-  (`validateCredentials`); „Remove key“ löscht beide GM-Keys. Der Bereich ist nicht Teil
-  des Entwurfs und speichert sofort.
+- **API key & Drive:** Die rule34-Karte akzeptiert die komplette Zeile
+  (`&api_key=…&user_id=…`) oder den reinen Key plus gespeicherte User-ID
+  (`parseApiKeyInput`); Save testet nicht, sondern speichert (`saveApiCredentials` in
+  GM); „Test the key“ prüft gegen `api.rule34.xxx` (`validateCredentials`); „Remove key“
+  löscht beide GM-Keys. Die Drive-Karte (`#r34-panel-drive-card`) nimmt die eigene
+  OAuth-Client-ID (`normalizeClientId` validiert `…apps.googleusercontent.com`),
+  speichert in `localStorage: driveClientId` (`saveDriveClientId`/`removeDriveClientId`
+  aus `fav-drive.js`) und zeigt den Status. Beide Karten sind nicht Teil des Entwurfs
+  und speichern sofort.
+- **Favorites-Enhancer:** `init.js` startet `setupFavoritesEnhancer()` /
+  `setupFavoriteHighlight()` abhängig von `favoritesEnhancer`/`favGallery`/`favHighlight`;
+  `refreshFavoritesRoute()` und `refreshFavoriteHighlights()` laufen bei URL-Wechseln.
+  Die Sektion zeigt Cache-Status (`loadFavoritesCache()`), steuert `scan()`,
+  `retryFailedPages()`, `cancelScan()`, `setAutoScanInterval()` sowie Export/Import.
+  `markFavoritedThumbs()` in `features.js` wird übersprungen, wenn
+  `favoritesEnhancer && favHighlight` aktiv ist (kein Doppelrahmen).
 - **FastView++ & Stats:** `init.js` startet `setupFastView()` bei `CONFIG.fastView` und
   `setupStatsTracking()` bei `trackViewed`/`trackDownloaded`/`thumbMarks`; pro Batch
   markiert `markThumbs(ctx)` die Thumbnails, die Post-Ansicht zählt über
@@ -239,15 +295,17 @@ Auslöser plus zentriertes Einstellungsfenster:
   `r34_button_visible`. **Rechtsklick nur auf `.r34-panel-btn`** entfernt Button und
   Overlay und setzt `r34_button_visible = 'false'`; `.r34-panel` selbst hat keinen
   `contextmenu`-Handler. Alt+P holt beides zurück.
-- **Panel-Test:** `test/panel.test.mjs` (`npm run test:panel`, **143 Prüfungen**,
+- **Panel-Test:** `test/panel.test.mjs` (`npm run test:panel`, **178 Prüfungen**,
   linkedom + gemockte GM-/Storage-APIs) pinnt diese DOM-/Verhaltensverträge:
-  Button/Overlay/Dialog, Sektionen und 21 Schalter, Suche, Tuning, API-Key-Ablauf,
-  SmartSkip+-Sync inkl. Sperr-Routen, Saved searches, Entwurf/Cancel/Save/Esc,
-  Scroll-Lock, Drag-Position, Alt+P sowie Rechtsklick auf den Button. Dass ein Rechtsklick
-  auf `.r34-panel` nichts tut, folgt aus dem Code (kein Handler), nicht aus einem
-  eigenen Testfall. `tools/check-imports.mjs` mappt die neuen Module/Exports. Dazu
-  kommen `test/full-combined.test.mjs` (`npm run test:full`, 127 Prüfungen) und die
-  Browser-E2E-Prüfung `tools/brave-e2e.mjs` (`npm run test:brave`, 39 Prüfungen).
+  Button/Overlay/Dialog, Sektionen und 24 Schalter, Suche, Tuning, API-Key- und
+  Drive-Client-ID-Ablauf, Favorites-Sektion, SmartSkip+-Sync inkl. Sperr-Routen, Saved
+  searches, Entwurf/Cancel/Save/Esc, Scroll-Lock, Drag-Position, Alt+P sowie Rechtsklick
+  auf den Button. Dass ein Rechtsklick auf `.r34-panel` nichts tut, folgt aus dem Code
+  (kein Handler), nicht aus einem eigenen Testfall. `tools/check-imports.mjs` mappt die
+  neuen Module/Exports (inkl. `as`-Aliasen). Dazu kommen
+  `test/full-combined.test.mjs` (`npm run test:full`, 127 Prüfungen),
+  `test/favorites-integration.test.mjs` (`npm run test:favs`, 97 Prüfungen) und die
+  Browser-E2E-Prüfung `tools/brave-e2e.mjs` (`npm run test:brave`, 62 Prüfungen).
 
 ## Versteckte Kopplung über das DOM (kein Import)
 
