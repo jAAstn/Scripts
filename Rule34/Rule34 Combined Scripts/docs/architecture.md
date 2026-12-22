@@ -246,8 +246,8 @@ Auslöser plus zentriertes Einstellungsfenster:
   Scroll-Lock, Drag-Position, Alt+P sowie Rechtsklick auf den Button. Dass ein Rechtsklick
   auf `.r34-panel` nichts tut, folgt aus dem Code (kein Handler), nicht aus einem
   eigenen Testfall. `tools/check-imports.mjs` mappt die neuen Module/Exports. Dazu
-  kommen `test/full-combined.test.mjs` (`npm run test:full`, 114 Prüfungen) und die
-  Browser-E2E-Prüfung `tools/brave-e2e.mjs` (`npm run test:brave`, 37 Prüfungen).
+  kommen `test/full-combined.test.mjs` (`npm run test:full`, 127 Prüfungen) und die
+  Browser-E2E-Prüfung `tools/brave-e2e.mjs` (`npm run test:brave`, 39 Prüfungen).
 
 ## Versteckte Kopplung über das DOM (kein Import)
 

@@ -120,19 +120,20 @@ export const validateCredentials = async (apiKey, userId) => {
         if (!response || response.status !== 200) return false;
         let body = response.responseText;
         if (body === undefined || body === null) body = response.response;
+        // Die rule34-dapi liefert eine JSON-Liste von Posts (auch `[]` bei
+        // leerem Ergebnis). Alles andere (null, true, {}, Fehlerobjekte) ist
+        // keine gültige Antwort und darf nicht als Erfolg gelten.
+        const isValid = (payload) => {
+            if (!Array.isArray(payload)) return false;
+            return !payload.some(item => item && typeof item === 'object' &&
+                (item.error || item.message || item.success === false));
+        };
         if (typeof body === 'string') {
             const text = body.trim();
             if (!text) return false;
-            let parsed;
-            try { parsed = JSON.parse(text); } catch { return false; }
-            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) &&
-                (parsed.error || parsed.message || parsed.success === false)) return false;
-            return true;
+            try { return isValid(JSON.parse(text)); } catch { return false; }
         }
-        if (body && typeof body === 'object') {
-            if (!Array.isArray(body) && (body.error || body.message || body.success === false)) return false;
-            return true;
-        }
+        if (body && typeof body === 'object') return isValid(body);
         return false;
     } catch {
         return false;

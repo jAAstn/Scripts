@@ -35,6 +35,10 @@ Panel-Schalter, API-Key-Bereich im Panel, Viewed-/Downloaded-Stats mit
 Thumbnail-Markierung wie Steamy34. Version per `npm run build` auf **v5.46** erhöht.
 
 **Änderungen:**
+- **Build-Fix (`build.js`):** Die neue Minor-Version wird jetzt vor dem Bundling
+  bestimmt und erst nach erfolgreichem Build nach `src/version.js` geschrieben;
+  Banner-`@version` und eingebettete `VERSION` im Bundle stimmen dadurch überein
+  (v5.46).
 - **Neue Module:** `src/tuning.js` (LocalStorage `r34_scroll_tuning`; Defaults
   `loadDistance` 600, `preloadDistance` 2200, `parkDistance` 4000, `parkEnabled` true,
   `pageDividers` true; Grenzen 0–5000 / 0–10000 / 0–20000 px; `normalizeTuning`,
@@ -45,7 +49,8 @@ Thumbnail-Markierung wie Steamy34. Version per `npm run build` auf **v5.46** erh
   `setupStatsTracking` mit `pagehide`/`focus`/Download-Link-Hook), `src/fastview.js`
   (FastView++ portiert: Rechtsklick-Overlay, Pfeiltasten/Mausrad, Esc/Rechtsklick,
   Download-Knopf mit Blob-Save; Klassen `r34-fv-*`; kein fest eingebauter API-Key; API
-  nur mit gespeichertem Key, sonst HTML-Fallback; bevorzugt `wimg.rule34.xxx`).
+  nur mit gespeichertem Key, sonst HTML-Fallback; bevorzugt `wimg.rule34.xxx`;
+  der Download-Knopf ist eine eigene Erweiterung gegenüber dem Original).
 - **Panel (`src/panel.js`):** 4 neue Feature-Flags (`fastView`, `trackViewed`,
   `trackDownloaded`, `thumbMarks` → 21 gesamt); **Visual** 10 Flags inkl. FastView++;
   neue Gruppe **Viewed & downloaded**; neue Sektion **Infinite scroll** (Zahlenfelder +
@@ -63,9 +68,9 @@ Thumbnail-Markierung wie Steamy34. Version per `npm run build` auf **v5.46** erh
 - **CSS (`src/css.js`):** `FASTVIEW_CSS`, `STATS_CSS` sowie Panel-Styles für
   Zahlenfelder und die API-Key-Seite.
 - **Tests:** `test/panel.test.mjs` auf **143 Prüfungen** erweitert; neu
-  `test/full-combined.test.mjs` (**114 Prüfungen**, `npm run test:full`);
+  `test/full-combined.test.mjs` (**127 Prüfungen**, `npm run test:full`);
   `test/infinite-scroll-setup.test.mjs` um 2 Tuning-Tests erweitert (**64**); neu
-  `tools/brave-e2e.mjs` (`npm run test:brave`, **37 Prüfungen**, Brave Nightly bzw.
+  `tools/brave-e2e.mjs` (`npm run test:brave`, **39 Prüfungen**, Brave Nightly bzw.
   Playwright-Chromium-Fallback, wenn Remote-Debugging per System-Policy blockiert ist);
   `tools/check-imports.mjs` um neue Module/Exports erweitert.
 - **Doku:** README und `docs/architecture.md` auf v5.46, 20 Module und neue
@@ -930,28 +935,30 @@ Kurzreferenz für den täglichen Workflow – alle Befehle im Projektordner `Rul
 
 | Befehl | Wirkung |
 |---|---|
-| `npm install` | einmalig – holt esbuild + ESLint + linkedom (Dev-Dependencies) |
-| `npm run build` | baut `Rule34 Combined Scripts.js` aus `src/` und erhöht die Minor-Version (v5.45 → v5.46) |
+| `npm install` | einmalig – holt esbuild + ESLint + linkedom + playwright-core (Dev-Dependencies) |
+| `npm run build` | baut `Rule34 Combined Scripts.js` aus `src/` und erhöht die Minor-Version (v5.46 → v5.47); die neue Version landet direkt in Banner und Bundle |
 | `npm run build -- --no-bump` | baut, ohne die Version zu erhöhen (lokales Testen) |
 | `node build.js --watch` | baut einmal, dann bei jeder Änderung unter `src/` automatisch neu (Bump nur beim ersten Build) |
 | `node build.js --help` | zeigt Hilfe zu allen Optionen |
 | `npm run test:parser` | 26 Unit-Tests für den Regel-Parser (ohne DOM/GM) |
 | `npm run test:overlay` | 12 Unit-Tests für den Post-Seiten-Parser (linkedom) |
-| `npm run test:infinite` | 234 Unit-Tests für Infinite-Scroll, Page-Queue, Saved Searches und Performance-Watch (5 Dateien, linkedom) |
+| `npm run test:infinite` | 244 Unit-Tests für Infinite-Scroll, Page-Queue, Saved Searches und Performance-Watch (5 Dateien, linkedom) |
 | `npm run test:webm` | 40 Unit-Tests für die webm-Thumb-Integration in die Blacklist (linkedom) |
-| `npm run test:panel` | 94 Unit-Tests für das Control-Panel im Steamy34-Stil (Aufbau, Schalter, Suche, SmartSkip+-Sync, Saved Searches, Entwurf/Save/Esc, Alt+P/Rechtsklick) |
+| `npm run test:panel` | 143 Unit-Tests für das Control-Panel im Steamy34-Stil (Aufbau, 21 Schalter, Suche, Tuning, API-Key, Stats, SmartSkip+-Sync, Entwurf/Save/Esc, Alt+P/Rechtsklick) |
+| `npm run test:full` | 127 Unit-Tests für Tuning, API-Key-Parsing/-Validierung und Viewed/Downloaded-Stats (linkedom) |
 | `npm run test:features` | 16 Unit-Tests für DOM-Tweaks/Features (linkedom) |
 | `npm run test:smoke` | Mock-Browser-Test: gebautes Bundle vs. Git-Stand |
 | `npm run test:imports` | prüft, ob alle Module-Imports vollständig sind |
+| `npm run test:brave` | Browser-E2E mit Brave Nightly (bzw. Playwright-Chromium-Fallback): 39 Prüfungen für Panel, Tuning, API-Key, FastView++ und Stats |
 | `npm run lint` | ESLint – eslint:recommended + eqeqeq |
 
 **Beispiele:**
 
 ```bash
-npm run build                            # Release: bauen + Version 5.45 → 5.46
+npm run build                            # Release: bauen + Version 5.46 → 5.47
 npm run build -- --no-bump               # nur bauen, Version bleibt unverändert
 node build.js --watch                    # während der Entwicklung offen lassen
-npm run test:parser && npm run test:overlay && npm run test:infinite && npm run test:webm && npm run test:panel && npm run test:features && npm run test:smoke && npm run test:imports   # alles testen
+npm run test:parser && npm run test:overlay && npm run test:infinite && npm run test:webm && npm run test:panel && npm run test:full && npm run test:features && npm run test:smoke && npm run test:imports && npm run test:brave   # alles testen
 ```
 
 **Hinweis:** Bei `npm run` müssen Argumente hinter `--` stehen (`npm run build -- --no-bump`),

@@ -2,7 +2,7 @@
 // @name         Rule34 Combined Scripts
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      5.45
+// @version      5.46
 // @description  Combines multiple scripts for rule34 with performance improvements, UI Panel, API key support + integrated Tag Hider++ (live toggle, no reload).
 // @match        https://rule34.xxx/*
 // @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAAAAGVQALYondf////+67aQPAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC
@@ -639,6 +639,7 @@
     ".image-list span.thumb{position:relative}",
     ".r34-stats-mark{position:absolute;top:6px;right:6px;z-index:3;width:24px;height:24px;box-sizing:border-box;border-radius:50%;display:flex;align-items:center;justify-content:center;background:rgba(31,122,62,.92)!important;color:#fff!important;box-shadow:0 1px 4px rgba(0,0,0,.45);cursor:pointer}",
     ".r34-stats-mark.r34-stats-seen{background:rgba(20,20,24,.82)!important}",
+    ".r34-stats-touched .r34-stats-mark{box-shadow:0 0 0 2px rgba(255,255,255,.35),0 1px 4px rgba(0,0,0,.45)}",
     ".r34-stats-mark svg{display:block;width:14px;height:14px;pointer-events:none}"
   ].join("\n");
   var FASTVIEW_CSS = [
@@ -1805,22 +1806,20 @@
       if (!response || response.status !== 200) return false;
       let body = response.responseText;
       if (body === void 0 || body === null) body = response.response;
+      const isValid = (payload) => {
+        if (!Array.isArray(payload)) return false;
+        return !payload.some((item) => item && typeof item === "object" && (item.error || item.message || item.success === false));
+      };
       if (typeof body === "string") {
         const text = body.trim();
         if (!text) return false;
-        let parsed;
         try {
-          parsed = JSON.parse(text);
+          return isValid(JSON.parse(text));
         } catch {
           return false;
         }
-        if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && (parsed.error || parsed.message || parsed.success === false)) return false;
-        return true;
       }
-      if (body && typeof body === "object") {
-        if (!Array.isArray(body) && (body.error || body.message || body.success === false)) return false;
-        return true;
-      }
+      if (body && typeof body === "object") return isValid(body);
       return false;
     } catch {
       return false;
@@ -2126,7 +2125,7 @@
   };
 
   // src/version.js
-  var VERSION = "5.45";
+  var VERSION = "5.46";
 
   // src/panel.js
   var PANEL_TAB_KEY = "r34_panel_tab";
@@ -4950,13 +4949,17 @@
     downloaded: "steamy34_downloaded",
     unseen: "steamy34_unseen"
   };
+  var lastReadFailed = false;
   var gmRead = (key) => {
+    lastReadFailed = false;
     try {
       if (typeof GM_getValue === "function") {
-        const value = GM_getValue(key, void 0);
-        return value === void 0 ? void 0 : value;
+        const value = GM_getValue(key, null);
+        if (value === void 0) lastReadFailed = true;
+        return value === null ? void 0 : value;
       }
     } catch {
+      lastReadFailed = true;
     }
     return void 0;
   };
@@ -4974,6 +4977,7 @@
   var readMap = (ownKey, legacyKey) => {
     const own = asMap(gmRead(ownKey));
     if (own) return own;
+    if (lastReadFailed) return {};
     const legacy = asMap(gmRead(legacyKey));
     if (legacy) {
       gmWrite(ownKey, legacy);
@@ -5010,6 +5014,7 @@
     if (!!unseen[id] === on) return;
     if (on) unseen[id] = Date.now();
     else delete unseen[id];
+    trimMap(unseen);
     gmWrite(UNSEEN_KEY, unseen);
   };
   var getUnseen = () => {
@@ -5035,11 +5040,14 @@
     const pendingIds = Object.keys(viewedPending);
     if (!pendingIds.length) return;
     ensureLoaded();
+    const fresh = asMap(gmRead(VIEWED_KEY));
+    if (lastReadFailed) return;
+    const merged = { ...fresh || {}, ...viewed, ...viewedPending };
     pendingIds.forEach((id) => {
-      viewed[id] = viewedPending[id];
       delete viewedPending[id];
     });
-    trimMap(viewed);
+    trimMap(merged);
+    viewed = merged;
     gmWrite(VIEWED_KEY, viewed);
     bumpRev();
   };
@@ -5070,7 +5078,9 @@
     touchedNow.add(key);
     if (!CONFIG.trackDownloaded) return;
     ensureLoaded();
-    downloaded[key] = Date.now();
+    const fresh = asMap(gmRead(DOWNLOADED_KEY));
+    if (lastReadFailed) return;
+    downloaded = { ...fresh || {}, ...downloaded, [key]: Date.now() };
     trimMap(downloaded);
     gmWrite(DOWNLOADED_KEY, downloaded);
     bumpRev();
@@ -5090,6 +5100,12 @@
     delete viewedPending[key];
     delete viewed[key];
     touchedNow.delete(key);
+    const fresh = asMap(gmRead(VIEWED_KEY));
+    if (!lastReadFailed && fresh) {
+      delete fresh[key];
+      viewed = { ...fresh, ...viewed };
+    }
+    delete viewed[key];
     if (isDownloaded(key)) setUnseen(key, true);
     gmWrite(VIEWED_KEY, viewed);
     bumpRev();
@@ -5478,6 +5494,7 @@
     let currentThumb = null;
     let openRequestId = 0;
     let isViewerOpen = false;
+    let savedOverflow = null;
     let fastViewStartX = 0;
     let fastViewStartY = 0;
     let isFastViewRightClickHeld = false;
@@ -5510,8 +5527,9 @@
       fastViewEl.classList.remove("r34-fv-loading");
       setVisibility(fastViewEl, false);
       isViewerOpen = false;
-      document.body.style.overflow = "";
-      document.documentElement.style.overflow = "";
+      document.body.style.overflow = savedOverflow ? savedOverflow.body : "";
+      document.documentElement.style.overflow = savedOverflow ? savedOverflow.html : "";
+      savedOverflow = null;
       if (currentMedia) {
         if (currentMedia.tagName === "VIDEO") currentMedia.pause();
         currentMedia.classList.remove("r34-fv-media-loading");
@@ -5626,6 +5644,7 @@
         fastViewEl.insertBefore(el, closeButton);
       }
       currentMedia.dataset.r34FvRequest = String(openRequestId);
+      delete currentMedia.dataset.r34FvWimgFallback;
       if (currentSrc !== src) {
         if (type === "video") {
           currentMedia.classList.add("r34-fv-media-loading");
@@ -5710,6 +5729,12 @@
         markForThumb(currentThumb);
       }
       hideLoadError();
+      if (!isViewerOpen) {
+        savedOverflow = {
+          body: document.body.style.overflow,
+          html: document.documentElement.style.overflow
+        };
+      }
       setVisibility(fastViewEl, true);
       isViewerOpen = true;
       fastViewEl.classList.add("r34-fv-loading");

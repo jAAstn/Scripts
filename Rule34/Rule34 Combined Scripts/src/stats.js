@@ -21,13 +21,16 @@ const LEGACY_KEYS = {
     unseen: 'steamy34_unseen',
 };
 
+let lastReadFailed = false;
 const gmRead = (key) => {
+    lastReadFailed = false;
     try {
         if (typeof GM_getValue === 'function') {
-            const value = GM_getValue(key, undefined);
-            return value === undefined ? undefined : value;
+            const value = GM_getValue(key, null);
+            if (value === undefined) lastReadFailed = true;
+            return value === null ? undefined : value;
         }
-    } catch { /* storage can fail */ }
+    } catch { lastReadFailed = true; }
     return undefined;
 };
 const gmWrite = (key, value) => {
@@ -44,6 +47,7 @@ const asMap = (value) => (value && typeof value === 'object' && !Array.isArray(v
 const readMap = (ownKey, legacyKey) => {
     const own = asMap(gmRead(ownKey));
     if (own) return own;
+    if (lastReadFailed) return {};
     const legacy = asMap(gmRead(legacyKey));
     if (legacy) {
         gmWrite(ownKey, legacy);
@@ -104,6 +108,7 @@ const setUnseen = (id, on) => {
     if (!!unseen[id] === on) return;
     if (on) unseen[id] = Date.now();
     else delete unseen[id];
+    trimMap(unseen);
     gmWrite(UNSEEN_KEY, unseen);
 };
 export const getUnseen = () => {
@@ -130,11 +135,14 @@ export const saveViewed = () => {
     const pendingIds = Object.keys(viewedPending);
     if (!pendingIds.length) return;
     ensureLoaded();
-    pendingIds.forEach(id => {
-        viewed[id] = viewedPending[id];
-        delete viewedPending[id];
-    });
-    trimMap(viewed);
+    // Frisch aus dem Storage lesen und mit anderen Tabs mergen; bei Lesefehler
+    // nichts schreiben, damit fremde Einträge nicht überschrieben werden.
+    const fresh = asMap(gmRead(VIEWED_KEY));
+    if (lastReadFailed) return;
+    const merged = { ...(fresh || {}), ...viewed, ...viewedPending };
+    pendingIds.forEach(id => { delete viewedPending[id]; });
+    trimMap(merged);
+    viewed = merged;
     gmWrite(VIEWED_KEY, viewed);
     bumpRev();
 };
@@ -167,7 +175,9 @@ export const rememberDownload = (id) => {
     touchedNow.add(key);
     if (!CONFIG.trackDownloaded) return;
     ensureLoaded();
-    downloaded[key] = Date.now();
+    const fresh = asMap(gmRead(DOWNLOADED_KEY));
+    if (lastReadFailed) return;
+    downloaded = { ...(fresh || {}), ...downloaded, [key]: Date.now() };
     trimMap(downloaded);
     gmWrite(DOWNLOADED_KEY, downloaded);
     bumpRev();
@@ -189,6 +199,12 @@ export const setViewed = (id, on) => {
     delete viewedPending[key];
     delete viewed[key];
     touchedNow.delete(key);
+    const fresh = asMap(gmRead(VIEWED_KEY));
+    if (!lastReadFailed && fresh) {
+        delete fresh[key];
+        viewed = { ...fresh, ...viewed };
+    }
+    delete viewed[key];
     if (isDownloaded(key)) setUnseen(key, true);
     gmWrite(VIEWED_KEY, viewed);
     bumpRev();

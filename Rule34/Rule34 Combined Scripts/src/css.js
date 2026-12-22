@@ -260,6 +260,7 @@ export const STATS_CSS = [
     '.image-list span.thumb{position:relative}',
     '.r34-stats-mark{position:absolute;top:6px;right:6px;z-index:3;width:24px;height:24px;box-sizing:border-box;border-radius:50%;display:flex;align-items:center;justify-content:center;background:rgba(31,122,62,.92)!important;color:#fff!important;box-shadow:0 1px 4px rgba(0,0,0,.45);cursor:pointer}',
     '.r34-stats-mark.r34-stats-seen{background:rgba(20,20,24,.82)!important}',
+    '.r34-stats-touched .r34-stats-mark{box-shadow:0 0 0 2px rgba(255,255,255,.35),0 1px 4px rgba(0,0,0,.45)}',
     '.r34-stats-mark svg{display:block;width:14px;height:14px;pointer-events:none}',
 ].join('\n');
 

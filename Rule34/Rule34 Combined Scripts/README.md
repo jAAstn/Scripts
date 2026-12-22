@@ -71,7 +71,8 @@ FastView++, einen API-Key-Bereich und Viewed-/Downloaded-Stats erweitert:
   Esc oder Rechtsklick schließt; der Download-Knopf speichert die Datei per Blob und
   markiert den Post als heruntergeladen. Holt die Datei über die rule34-API (nur mit
   gespeichertem Key) oder per HTML-Fallback und bevorzugt `wimg.rule34.xxx`; kein fest
-  eingebauter API-Key (`src/fastview.js`). Schalter: `fastView` (in **Visual**).
+  eingebauter API-Key (`src/fastview.js`; der Download-Knopf ist eine eigene
+  Erweiterung gegenüber dem Original). Schalter: `fastView` (in **Visual**).
 - **Help:** Shortcuts, SmartSkip+-, FastView++- und Stats-Hinweis sowie Version
   (`VERSION` aus `src/version.js`).
 - **Sichtbarkeit:** **Alt+P** zeigt/versteckt Button und Overlay (`r34_button_visible`).
@@ -83,10 +84,10 @@ FastView++, einen API-Key-Bereich und Viewed-/Downloaded-Stats erweitert:
   neuer Sektionen), Infinite-Scroll-Tuning, API-Key-Ablauf, SmartSkip+-Sync inkl.
   Sperr-Routen, Saved searches, Entwurf/Cancel/Save/Esc, Scroll-Lock, Drag-Position,
   Alt+P und Rechtsklick auf den Button. `npm run test:full` prüft Tuning, API-Parsing/
-  Validierung und Stats in **114 Prüfungen**. `npm run test:brave` startet eine
+  Validierung und Stats in **127 Prüfungen**. `npm run test:brave` startet eine
   Browser-E2E-Prüfung (Brave Nightly oder Playwright-Chromium-Fallback) mit gemockten
-  rule34-Seiten (**37 Prüfungen**: FastView++-Overlay/Download, Tuning-Save+Reload,
-  Dividers aus, API-Key-Seite, Stats-Marken).
+  rule34-Seiten (**39 Prüfungen**: Bundle-/Panel-Version, FastView++-Overlay/Download,
+  Tuning-Save+Reload, Dividers aus, API-Key-Seite, Stats-Marken).
 
 ## 🔨 Build / Entwicklung (seit dem Modul-Split)
 
@@ -103,11 +104,11 @@ npm run test:overlay       # Unit-Tests für den Post-Seiten-Parser (12 Fälle, 
 npm run test:infinite      # Infinite-Scroll/Page-Queue/Saved Searches/Support (244 Prüfungen, linkedom)
 npm run test:webm          # webm-Thumb-Integration in die Blacklist (40 Prüfungen, linkedom)
 npm run test:panel         # Control-Panel im Steamy34-Stil (143 Prüfungen, linkedom)
-npm run test:full          # Tuning, API-Key-Parsing/-Test, Stats-Markierung (114 Prüfungen, linkedom)
+npm run test:full          # Tuning, API-Key-Parsing/-Test, Stats-Markierung (127 Prüfungen, linkedom)
 npm run test:features      # DOM-Tweaks/Features (16 Prüfungen, linkedom)
 npm run test:smoke         # Mock-Browser-Test: Bundle vs. Git-Stand
 npm run test:imports       # prüft, ob alle Module-Imports vollständig sind
-npm run test:brave         # Browser-E2E (Brave Nightly oder Playwright-Chromium, 37 Prüfungen)
+npm run test:brave         # Browser-E2E (Brave Nightly oder Playwright-Chromium, 39 Prüfungen)
 npm run lint               # ESLint – eslint:recommended + eqeqeq
 ```
 
@@ -824,11 +825,11 @@ Kurzreferenz für den täglichen Workflow – alle Befehle im Projektordner `Rul
 | `npm run test:infinite` | 244 Unit-Tests für Infinite-Scroll, Page-Queue, Saved Searches und Performance-Watch (5 Dateien, linkedom) |
 | `npm run test:webm` | 40 Unit-Tests für die webm-Thumb-Integration in die Blacklist (linkedom) |
 | `npm run test:panel` | 143 Unit-Tests für das Control-Panel im Steamy34-Stil (Aufbau, 21 Schalter, Suche, Tuning, API-Key, Stats, SmartSkip+-Sync, Entwurf/Save/Esc, Alt+P/Rechtsklick) |
-| `npm run test:full` | 114 Unit-Tests für Tuning, API-Key-Parsing/-Validierung und Viewed/Downloaded-Stats (linkedom) |
+| `npm run test:full` | 127 Unit-Tests für Tuning, API-Key-Parsing/-Validierung und Viewed/Downloaded-Stats (linkedom) |
 | `npm run test:features` | 16 Unit-Tests für DOM-Tweaks/Features (linkedom) |
 | `npm run test:smoke` | Mock-Browser-Test: gebautes Bundle vs. Git-Stand |
 | `npm run test:imports` | prüft, ob alle Module-Imports vollständig sind |
-| `npm run test:brave` | Browser-E2E mit Brave Nightly (bzw. Playwright-Chromium-Fallback): 37 Prüfungen für Panel, Tuning, API-Key, FastView++ und Stats |
+| `npm run test:brave` | Browser-E2E mit Brave Nightly (bzw. Playwright-Chromium-Fallback): 39 Prüfungen für Panel, Tuning, API-Key, FastView++ und Stats |
 | `npm run lint` | ESLint – eslint:recommended + eqeqeq |
 
 **Beispiele:**

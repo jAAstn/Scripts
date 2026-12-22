@@ -33,6 +33,8 @@ if (!fs.existsSync(BUNDLE)) {
     console.error('Bundle fehlt – erst "npm run build" ausführen.');
     process.exit(1);
 }
+const SRC_VERSION = fs.readFileSync(path.join(ROOT, 'src', 'version.js'), 'utf8')
+    .match(/VERSION\s*=\s*'([^']+)'/)[1];
 
 const thumb = (id) =>
     `<span class="thumb" id="p${id}"><a href="index.php?page=post&amp;s=view&amp;id=${id}"><img src="//img.rule34.xxx/${id}.jpg" alt=""></a></span>`;
@@ -141,8 +143,12 @@ const navTitles = () => page.locator('.r34-panel-nav nav button').allTextContent
 
 console.log('Browser-E2E mit ' + engine + ' (Bundle ' + path.basename(BUNDLE) + '):');
 try {
+    const bundleText = fs.readFileSync(BUNDLE, 'utf8');
+    check('Bundle @version entspricht src/version.js (v' + SRC_VERSION + ')', bundleText.includes('// @version      ' + SRC_VERSION));
     await page.goto(LIST_URL, { waitUntil: 'load' });
     await inject();
+    const brand = await page.locator('.r34-panel-brand span').textContent();
+    check('Panel zeigt Version v' + SRC_VERSION, brand.includes('Settings · v' + SRC_VERSION), brand);
 
     // 1. Stats-Markierungen aus den gespeicherten Listen
     await page.waitForSelector('#p1001 .r34-stats-mark[data-kind="seen"]', { timeout: 5000 });

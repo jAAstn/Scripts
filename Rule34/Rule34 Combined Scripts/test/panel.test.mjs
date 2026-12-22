@@ -76,6 +76,7 @@ globalThis.CustomEvent = class {
 
 const { setupControlPanel } = await import('../src/panel.js');
 const { TAG } = await import('../src/tag-hider.js');
+const { VERSION } = await import('../src/version.js');
 
 const fire = (el, type, props = {}) => {
     const event = new lw.Event(type, { bubbles: true, cancelable: true });
@@ -110,7 +111,7 @@ console.log('Panel-Aufbau (Steamy34-Stil):');
     check('Fenster als Dialog markiert', document.querySelector('.r34-panel')?.getAttribute('role'), 'dialog');
     const navTitles = [...document.querySelectorAll('.r34-panel-nav nav button')].map(b => b.textContent.trim());
     check('Sektionen in der Navigation', navTitles, ['Core', 'Performance', 'Visual', 'Viewed & downloaded', 'Infinite scroll', 'API key', 'SmartSkip+', 'Saved searches', 'Help']);
-    check('Marke zeigt Version', document.querySelector('.r34-panel-brand span')?.textContent.includes('Settings · v'), true);
+    check('Marke zeigt Version v' + VERSION, document.querySelector('.r34-panel-brand span')?.textContent.includes('Settings · v' + VERSION), true);
     check('Datenschutz-Hinweis in der Navigation', document.querySelector('.r34-panel-safe')?.textContent.includes('stays in this browser'), true);
 }
 

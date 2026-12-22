@@ -61,7 +61,7 @@ globalThis.localStorage = {
 };
 globalThis.sessionStorage = { getItem: () => null, setItem: () => {} };
 globalThis.GM_getValue = (key, fallback) => (key in gmStore ? gmStore[key] : fallback);
-globalThis.GM_setValue = (key, value) => { gmStore[key] = value; };
+globalThis.GM_setValue = (key, value) => { gmStore[key] = value === undefined ? undefined : JSON.parse(JSON.stringify(value)); };
 globalThis.GM_deleteValue = (key) => { delete gmStore[key]; };
 globalThis.GM = {
     xmlHttpRequest: (opts) => {
@@ -182,6 +182,16 @@ await test('API: Credentials speichern, lesen, entfernen + Test', async () => {
     check('leere Antwort → false', await validateCredentials(key, '12345'), false);
     apiResponse = { status: 200, responseText: '{"error":"bad key"}' };
     check('Fehler-Objekt → false', await validateCredentials(key, '12345'), false);
+    apiResponse = { status: 200, responseText: 'null' };
+    check('null → false', await validateCredentials(key, '12345'), false);
+    apiResponse = { status: 200, responseText: 'true' };
+    check('true → false', await validateCredentials(key, '12345'), false);
+    apiResponse = { status: 200, responseText: '{}' };
+    check('leeres Objekt → false', await validateCredentials(key, '12345'), false);
+    apiResponse = { status: 200, responseText: '{"message":"nope"}' };
+    check('message-Objekt → false', await validateCredentials(key, '12345'), false);
+    apiResponse = { status: 200, responseText: '[{"error":"bad"}]' };
+    check('Fehler im Array → false', await validateCredentials(key, '12345'), false);
     apiResponse = { status: 200, responseText: '[{"id":1,"file_url":"https://wimg.rule34.xxx/1.jpg"}]' };
     check('Post-Array → true', await validateCredentials(key, '12345'), true);
     apiFail = true;
@@ -264,6 +274,38 @@ await test('Stats: rememberView / rememberDownload / setViewed', async () => {
     check('trackDownloaded aus → 801 nicht gespeichert', isDownloaded('801'), false);
     CONFIG.trackViewed = true;
     CONFIG.trackDownloaded = true;
+});
+
+await test('Stats: Tab-Merge + Lesefehler-Schutz', async () => {
+    Object.keys(gmStore).forEach(k => delete gmStore[k]);
+    resetStatsCache();
+    CONFIG.trackViewed = true;
+    CONFIG.trackDownloaded = true;
+
+    rememberView('1000');
+    gmStore[VIEWED_KEY] = { '2000': 123 }; // anderer Tab schreibt parallel
+    flushStats();
+    check('eigener viewed-Eintrag gespeichert', !!gmStore[VIEWED_KEY]?.['1000'], true);
+    check('fremder viewed-Eintrag bleibt erhalten', gmStore[VIEWED_KEY]?.['2000'], 123);
+
+    gmStore[DOWNLOADED_KEY] = { '3000': 456 };
+    rememberDownload('3001');
+    check('eigener downloaded-Eintrag gespeichert', !!gmStore[DOWNLOADED_KEY]?.['3001'], true);
+    check('fremder downloaded-Eintrag bleibt erhalten', gmStore[DOWNLOADED_KEY]?.['3000'], 456);
+
+    gmStore[VIEWED_KEY] = { ...gmStore[VIEWED_KEY], '4000': 1, '5000': 2 };
+    setViewed('4000', false);
+    check('Auge aus entfernt 4000', '4000' in (gmStore[VIEWED_KEY] || {}), false);
+    check('Auge aus erhält frisch gelesene 5000', gmStore[VIEWED_KEY]?.['5000'], 2);
+
+    const before = JSON.stringify(gmStore[VIEWED_KEY]);
+    const originalGet = globalThis.GM_getValue;
+    globalThis.GM_getValue = () => { throw new Error('storage down'); };
+    rememberView('6000');
+    flushStats();
+    globalThis.GM_getValue = originalGet;
+    check('Lesefehler: bestehende viewed-Liste unverändert', JSON.stringify(gmStore[VIEWED_KEY]), before);
+    check('Lesefehler: 6000 nicht geschrieben', '6000' in (gmStore[VIEWED_KEY] || {}), false);
 });
 
 await test('Stats: Thumbnail-Markierung + Klicks', async () => {

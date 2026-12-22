@@ -324,6 +324,7 @@ const initFastImageView = (postList, content) => {
     let openRequestId = 0;
 
     let isViewerOpen = false;
+    let savedOverflow = null;
     let fastViewStartX = 0;
     let fastViewStartY = 0;
     let isFastViewRightClickHeld = false;
@@ -360,8 +361,9 @@ const initFastImageView = (postList, content) => {
         fastViewEl.classList.remove('r34-fv-loading');
         setVisibility(fastViewEl, false);
         isViewerOpen = false;
-        document.body.style.overflow = '';
-        document.documentElement.style.overflow = '';
+        document.body.style.overflow = savedOverflow ? savedOverflow.body : '';
+        document.documentElement.style.overflow = savedOverflow ? savedOverflow.html : '';
+        savedOverflow = null;
         if (currentMedia) {
             if (currentMedia.tagName === 'VIDEO') currentMedia.pause();
             currentMedia.classList.remove('r34-fv-media-loading');
@@ -481,7 +483,9 @@ const initFastImageView = (postList, content) => {
             el.addEventListener('canplay', showWhenReady);
             fastViewEl.insertBefore(el, closeButton);
         }
-        currentMedia.dataset.r34FvRequest = String(openRequestId);
+                    currentMedia.dataset.r34FvRequest = String(openRequestId);
+        // Fallback-Merker pro neuem Medium zurücksetzen (wiederverwendetes <video>).
+        delete currentMedia.dataset.r34FvWimgFallback;
         if (currentSrc !== src) {
             if (type === 'video') {
                 currentMedia.classList.add('r34-fv-media-loading');
@@ -563,6 +567,12 @@ const initFastImageView = (postList, content) => {
         }
 
         hideLoadError();
+        if (!isViewerOpen) {
+            savedOverflow = {
+                body: document.body.style.overflow,
+                html: document.documentElement.style.overflow,
+            };
+        }
         setVisibility(fastViewEl, true);
         isViewerOpen = true;
         fastViewEl.classList.add('r34-fv-loading');
