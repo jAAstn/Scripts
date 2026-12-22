@@ -1,28 +1,35 @@
 # Rule34 Combined Scripts
 
 > Userscript für https://rule34.xxx – kombiniert mehrere Helfer: Tag Hider++ (SmartSkip+),
-> R34-Kontrollpanel im Steamy34-Stil, Favoriten-/Performance-/Visual-Tweaks, API-Key-Support.
+> R34-Kontrollpanel im Steamy34-Stil, Favoriten-/Performance-/Visual-Tweaks, API-Key-Support,
+> FastView++ (Instant-Viewer), einstellbares Infinite-Scroll-Tuning und
+> Viewed-/Downloaded-Markierungen auf Thumbnails.
 >
-> Aktueller Stand: v5.45 (Branch `test/New-UI-Panel`). Die fortgeschriebene
-> Changelog-Historie liegt in [`CHANGELOG.md`](CHANGELOG.md).
+> Aktueller Stand: v5.46 (Branch `testing/Full-Combined`, aufgebaut auf
+> `test/New-UI-Panel`). Die fortgeschriebene Changelog-Historie liegt in
+> [`CHANGELOG.md`](CHANGELOG.md).
 
-## ✨ Aktuelles Control-Panel (Branch `test/New-UI-Panel`, v5.45)
+## ✨ Aktuelles Control-Panel (Branch `testing/Full-Combined`, v5.46)
 
-Das alte Panel ist durch ein Einstellungsfenster im Steamy34-Stil ersetzt:
+Das Panel im Steamy34-Stil (Basis: `test/New-UI-Panel`) ist um Infinite-Scroll-Tuning,
+FastView++, einen API-Key-Bereich und Viewed-/Downloaded-Stats erweitert:
 
 - **Button `.r34-panel-btn`:** schwebender, dragbarer Auslöser („⚙ R34 Panel“, Position in
   `r34_button_pos`). Klick öffnet/schließt das Fenster; `aria-controls`/`aria-expanded`
   zeigen den Zustand an.
 - **Fenster:** zentriertes Overlay `.r34-panel-overlay#r34-panel-overlay` mit Dialog
   `.r34-panel` (`role="dialog"`, `aria-modal="true"`). Linke Navigation: **Core**,
-  **Performance**, **Visual**, **SmartSkip+**, **Saved searches**, **Help**; rechts ist
-  genau eine Sektion eingehängt, mit Karten und Switches (`.r34-sw`) statt nackter
-  Checkboxen.
+  **Performance**, **Visual** (10 Flags inkl. FastView++), **Viewed & downloaded**
+  (3 Flags), **Infinite scroll** (Tuning), **API key**, **SmartSkip+**, **Saved searches**,
+  **Help**; rechts ist genau eine Sektion eingehängt, mit Karten und Switches
+  (`.r34-sw`) statt nackter Checkboxen. Insgesamt 21 Feature-Flags in `DEFAULT_CONFIG`.
 - **Suche:** durchsucht Features und Panel-Aktionen (`.r34-panel-hit`); ein Klick
   springt zur Sektion und hebt die Zeile hervor.
 - **Entwurf & Speichern:** Beim Öffnen wird der Entwurf aus `CONFIG` geladen; Änderungen
   setzen den Hinweis `.r34-panel-dirty`. **Cancel**/X schließen ohne Speichern,
-  **Save & reload** schreibt alle Flags in `r34_feature_flags` und lädt die Seite neu.
+  **Save & reload** schreibt alle Flags in `r34_feature_flags` und die Tuning-Felder in
+  `r34_scroll_tuning` und lädt die Seite neu. Der API-Key-Bereich speichert sofort,
+  unabhängig vom Entwurf.
   Bei ungespeicherten Änderungen schließt **Esc** erst nach einer zweiten Bestätigung
   (4 s); ein Klick auf den Hintergrund nutzt denselben Weg. Solange das Fenster offen
   ist, ist der Seiten-Scroll gesperrt (`document.body` → `overflow: hidden`); Schließen
@@ -38,35 +45,70 @@ Das alte Panel ist durch ein Einstellungsfenster im Steamy34-Stil ersetzt:
   schließt **Esc** das Panel nicht (die Dialoge selbst haben keinen Esc-Handler).
 - **Saved searches:** zeigt Einträge aus `r34_saved_searches` (neueste zuerst) mit
   Öffnen und Entfernen; aktualisiert sich über das Event `r34th:saved-searches`.
-- **Help:** Shortcuts, SmartSkip+-Hinweis und Version (`VERSION` aus `src/version.js`).
+- **Infinite scroll:** einstellbare Distanzen für Nachladen (`loadDistance`, Default
+  600 px), Vorladen (`preloadDistance`, 2200 px) und Parken (`parkDistance`, 4000 px)
+  sowie Schalter für „Unload far-away pages“ (`parkEnabled`) und „Page N“-Trenner
+  (`pageDividers`). Werte werden auf 0–5000 / 0–10000 / 0–20000 px begrenzt und in
+  `r34_scroll_tuning` (localStorage) gespeichert (`src/tuning.js`).
+- **API key (optional):** Eingabefeld für die komplette Zeile aus
+  „My Account → Options → API access“ (`&api_key=…&user_id=…`) oder den reinen Key
+  (wenn die User-ID schon gespeichert ist) mit **Save key**, **Test the key** und
+  **Remove key**. Der Key wird nur an `api.rule34.xxx` gesendet und per `GM_setValue`
+  gespeichert (`r34_api_key`, `r34_user_id`); „Remove key“ löscht ihn sofort. Ohne Key
+  bleiben `restoreDeletedPost` und FastView++ auf dem HTML-Fallback. Der bestehende
+  Prompt verweist auf den Panel-Bereich „API key“.
+- **Viewed & downloaded:** Schalter `trackViewed`, `trackDownloaded`, `thumbMarks`
+  (Gruppe **Viewed & downloaded**). Geöffnete Posts bekommen ein dunkles Auge,
+  heruntergeladene einen grünen Haken ✓ auf dem Thumbnail (`.r34-stats-mark`; Klassen
+  `r34-was-viewed`, `r34-was-downloaded`, `r34-stats-touched`). Klick aufs Auge entfernt
+  „viewed“, Klick auf den Haken öffnet den Post. Speicherung in `r34_viewed_posts`,
+  `r34_downloaded_posts`, `r34_unseen_posts` + `r34_stats_rev` (GM); einmalige Übernahme
+  aus den Steamy34-Keys `steamy34_viewed`/`steamy34_downloaded`/`steamy34_unseen`.
+  `pagehide`/`focus` speichern bzw. synchronisieren zwischen Tabs; Download-Links und
+  der FastView++-Download zählen als „downloaded“ (`src/stats.js`).
+- **FastView++:** Rechtsklick auf ein Thumbnail öffnet den Post sofort im Overlay
+  `.r34-fv-view` (ohne die Post-Seite zu laden), Pfeiltasten/Mausrad blättern weiter,
+  Esc oder Rechtsklick schließt; der Download-Knopf speichert die Datei per Blob und
+  markiert den Post als heruntergeladen. Holt die Datei über die rule34-API (nur mit
+  gespeichertem Key) oder per HTML-Fallback und bevorzugt `wimg.rule34.xxx`; kein fest
+  eingebauter API-Key (`src/fastview.js`; der Download-Knopf ist eine eigene
+  Erweiterung gegenüber dem Original). Schalter: `fastView` (in **Visual**).
+- **Help:** Shortcuts, SmartSkip+-, FastView++- und Stats-Hinweis sowie Version
+  (`VERSION` aus `src/version.js`).
 - **Sichtbarkeit:** **Alt+P** zeigt/versteckt Button und Overlay (`r34_button_visible`).
   **Rechtsklick nur auf den Button `.r34-panel-btn`** blendet Button + Overlay komplett
   aus; Alt+P holt sie zurück. Ein Rechtsklick auf das Fenster `.r34-panel` hat keine
   Funktion (das war nur beim alten Panel so).
-- **Tests:** `npm run test:panel` führt `test/panel.test.mjs` mit **94 Prüfungen** aus
-  (linkedom + gemockte GM-/Storage-APIs): Aufbau/Sektionen, Schalter, Suche,
-  SmartSkip+-Sync inkl. Sperr-Routen, Saved searches, Entwurf/Cancel/Save/Esc,
-  Scroll-Lock, Drag-Position, Alt+P und Rechtsklick auf den Button (blendet Button +
-  Overlay aus).
+- **Tests:** `npm run test:panel` führt `test/panel.test.mjs` mit **143 Prüfungen** aus
+  (linkedom + gemockte GM-/Storage-APIs): Aufbau/Sektionen, 21 Schalter, Suche (inkl.
+  neuer Sektionen), Infinite-Scroll-Tuning, API-Key-Ablauf, SmartSkip+-Sync inkl.
+  Sperr-Routen, Saved searches, Entwurf/Cancel/Save/Esc, Scroll-Lock, Drag-Position,
+  Alt+P und Rechtsklick auf den Button. `npm run test:full` prüft Tuning, API-Parsing/
+  Validierung und Stats in **127 Prüfungen**. `npm run test:brave` startet eine
+  Browser-E2E-Prüfung (Brave Nightly oder Playwright-Chromium-Fallback) mit gemockten
+  rule34-Seiten (**39 Prüfungen**: Bundle-/Panel-Version, FastView++-Overlay/Download,
+  Tuning-Save+Reload, Dividers aus, API-Key-Seite, Stats-Marken).
 
 ## 🔨 Build / Entwicklung (seit dem Modul-Split)
 
-Das Script wird nicht mehr direkt in einer Datei entwickelt, sondern in `src/` (17 Module)
+Das Script wird nicht mehr direkt in einer Datei entwickelt, sondern in `src/` (20 Module)
 und per esbuild zu einer installierbaren Einzeldatei gebaut:
 
 ```bash
-npm install          # einmalig – holt esbuild + ESLint + linkedom (Dev-Dependencies)
+npm install          # einmalig – holt esbuild + ESLint + linkedom + playwright-core (Dev-Dependencies)
 npm run build              # überschreibt Rule34 Combined Scripts.js und erhöht danach
-                           # automatisch die Minor-Version (v5.45 → v5.46 → …)
+                           # automatisch die Minor-Version (v5.46 → v5.47 → …)
 npm run build -- --no-bump # baut, ohne die Version zu erhöhen (lokales Testen)
 npm run test:parser        # Unit-Tests für den Regel-Parser (26 Fälle, ohne DOM/GM)
 npm run test:overlay       # Unit-Tests für den Post-Seiten-Parser (12 Fälle, linkedom)
-npm run test:infinite      # Infinite-Scroll/Page-Queue/Saved Searches/Support (234 Prüfungen, linkedom)
+npm run test:infinite      # Infinite-Scroll/Page-Queue/Saved Searches/Support (244 Prüfungen, linkedom)
 npm run test:webm          # webm-Thumb-Integration in die Blacklist (40 Prüfungen, linkedom)
-npm run test:panel         # Control-Panel im Steamy34-Stil (94 Prüfungen, linkedom)
+npm run test:panel         # Control-Panel im Steamy34-Stil (143 Prüfungen, linkedom)
+npm run test:full          # Tuning, API-Key-Parsing/-Test, Stats-Markierung (127 Prüfungen, linkedom)
 npm run test:features      # DOM-Tweaks/Features (16 Prüfungen, linkedom)
 npm run test:smoke         # Mock-Browser-Test: Bundle vs. Git-Stand
 npm run test:imports       # prüft, ob alle Module-Imports vollständig sind
+npm run test:brave         # Browser-E2E (Brave Nightly oder Playwright-Chromium, 39 Prüfungen)
 npm run lint               # ESLint – eslint:recommended + eqeqeq
 ```
 
@@ -74,13 +116,15 @@ npm run lint               # ESLint – eslint:recommended + eqeqeq
   installierbare Datei und bleibt wie bisher Teil des Repos.
 - **Versionsnummer:** zentral in `src/version.js` – `npm run build` erhöht die
   Minor-Version nach jedem erfolgreichen Build automatisch (bewusst ohne Float-Arithmetik).
-- **Module (17):** `core.js` (Konstanten/Utils/Storage) · `parser.js` (Regel-Logik, getestet) ·
-  `version.js` (Versionsnummer) · `css.js` (zentrale CSS-Strings) · `page-queue.js`
-  (gemeinsame Fetch-Warteschlange/Cloudflare-Erkennung) · `overlay-parser.js`
-  (Post-Seiten-Parser, getestet) · `tag-hider.js` (SmartSkip+) · `sidebar.js`
-  (Blacklisted-Sidebar) · `panel.js` (Control-Panel im Steamy34-Stil) · `features.js`
-  (Thumbnails/Tweaks) · `api.js` (API-Key/Restore) · `overlay.js` (Hover-Overlay) ·
-  `saved-searches.js` (gespeicherte Suchen) · `infinite-scroll.js` (Infinite-Scroll) ·
+- **Module (20):** `core.js` (Konstanten/Utils/Storage) · `parser.js` (Regel-Logik, getestet) ·
+  `version.js` (Versionsnummer) · `css.js` (zentrale CSS-Strings inkl. `FASTVIEW_CSS`,
+  `STATS_CSS`) · `page-queue.js` (gemeinsame Fetch-Warteschlange/Cloudflare-Erkennung) ·
+  `overlay-parser.js` (Post-Seiten-Parser, getestet) · `tag-hider.js` (SmartSkip+) ·
+  `sidebar.js` (Blacklisted-Sidebar) · `panel.js` (Control-Panel im Steamy34-Stil) ·
+  `features.js` (Thumbnails/Tweaks) · `api.js` (API-Key-Verwaltung/Restore) ·
+  `overlay.js` (Hover-Overlay) · `saved-searches.js` (gespeicherte Suchen) ·
+  `tuning.js` (Infinite-Scroll-Tuning) · `infinite-scroll.js` (Infinite-Scroll) ·
+  `stats.js` (Viewed/Downloaded) · `fastview.js` (FastView++) ·
   `cloudflare.js` (Cloudflare-Pause/Pill) · `support.js` (Performance-Watch) ·
   `init.js` (SPA-Maschine/Entry).
 - **Zirkuläre Kopplung:** `tag-hider.js` ↔ `sidebar.js` rufen sich gegenseitig auf
@@ -114,22 +158,29 @@ npm run lint               # ESLint – eslint:recommended + eqeqeq
    - `TAG` = IIFE-Modul des Tag Hider++/SmartSkip+ (Regeln, Cache, Verstecken, Toggle).
    - `setupControlPanel()` = Einstellungsfenster im Steamy34-Stil (Button `.r34-panel-btn`,
      Overlay `.r34-panel-overlay`, Dialog `.r34-panel`; Sektionen Core/Performance/Visual/
-     SmartSkip+/Saved searches/Help; Schalter, Suche, Entwurf + Save/Cancel; Tests:
-     `npm run test:panel`). Rechtsklick blendet nur den Button aus (Alt+P holt ihn zurück).
+     Viewed & downloaded/Infinite scroll/API key/SmartSkip+/Saved searches/Help;
+     Schalter, Suche, Entwurf + Save/Cancel; Tests: `npm run test:panel`). Rechtsklick
+     blendet nur den Button aus (Alt+P holt ihn zurück).
+   - `setupFastView()` (Rechtsklick-Overlay), `setupStatsTracking()`/`markThumbs()`
+     (Viewed/Downloaded) und `loadTuning()` (Infinite-Scroll-Werte) heißen die neuen
+     Bausteine aus `fastview.js`, `stats.js` und `tuning.js`.
    - Sidebar-Module (`refreshBlacklistedSidebar`, `createBlacklistedSidebar`,
      `integrateBlacklistedSidebar`, `setupSidebarIntegration`) = Navbar-/Sidebar-Steuerung.
    - `handleUrlChangeImmediate()` + `scheduleRouteScan()` + `runAll()` = SPA-Navigations-Maschine
      (Rule34 wechselt Seiten per `pushState`/`popstate` OHNE Reload).
    - `removeDuplicateThumbnails` / `hideEmptyThumbSpans` / `hideBlacklisted` = entfernen
      Duplikate/leere Container/Blacklist-Elemente (Achtung: können Inhalte wirklich löschen).
-3. **Storage:** Zustand in `GM_setValue/GM_getValue`, UI-Schalter in `localStorage`
-   (Keys siehe Tabelle am Ende), zuletzt geöffnete Panel-Sektion in `sessionStorage`.
+3. **Storage:** Zustand in `GM_setValue/GM_getValue` (inkl. Stats unter `r34_viewed_posts`,
+   `r34_downloaded_posts`, `r34_unseen_posts`, `r34_stats_rev` und API-Zugang
+   `r34_api_key`/`r34_user_id`), UI-Schalter in `localStorage` (inkl.
+   `r34_scroll_tuning`), zuletzt geöffnete Panel-Sektion in `sessionStorage`.
 
 ---
 
 > **Hinweis zur Historie:** Die Einträge **v5.40, v5.41, v5.43 und v5.44** stehen nur in
 > [`CHANGELOG.md`](CHANGELOG.md) (volle Texte); hier werden sie nicht doppelt geführt.
-> **v5.45** (Branch `test/New-UI-Panel`) steht oben unter „Aktuelles Control-Panel“.
+> **v5.45** (Branch `test/New-UI-Panel`) und **v5.46** (Branch `testing/Full-Combined`)
+> stehen oben unter „Aktuelles Control-Panel“.
 > **v5.42** hat in keiner der beiden Dateien einen Eintrag.
 >
 > Die folgenden Versions-Einträge beschreiben den jeweiligen historischen Stand –
@@ -765,27 +816,29 @@ Kurzreferenz für den täglichen Workflow – alle Befehle im Projektordner `Rul
 | Befehl | Wirkung |
 |---|---|
 | `npm install` | einmalig – holt esbuild + ESLint + linkedom (Dev-Dependencies) |
-| `npm run build` | baut `Rule34 Combined Scripts.js` aus `src/` und erhöht die Minor-Version (v5.45 → v5.46) |
+| `npm run build` | baut `Rule34 Combined Scripts.js` aus `src/` und erhöht die Minor-Version (v5.46 → v5.47) |
 | `npm run build -- --no-bump` | baut, ohne die Version zu erhöhen (lokales Testen) |
 | `node build.js --watch` | baut einmal, dann bei jeder Änderung unter `src/` automatisch neu (Bump nur beim ersten Build) |
 | `node build.js --help` | zeigt Hilfe zu allen Optionen |
 | `npm run test:parser` | 26 Unit-Tests für den Regel-Parser (ohne DOM/GM) |
 | `npm run test:overlay` | 12 Unit-Tests für den Post-Seiten-Parser (linkedom) |
-| `npm run test:infinite` | 234 Unit-Tests für Infinite-Scroll, Page-Queue, Saved Searches und Performance-Watch (5 Dateien, linkedom) |
+| `npm run test:infinite` | 244 Unit-Tests für Infinite-Scroll, Page-Queue, Saved Searches und Performance-Watch (5 Dateien, linkedom) |
 | `npm run test:webm` | 40 Unit-Tests für die webm-Thumb-Integration in die Blacklist (linkedom) |
-| `npm run test:panel` | 94 Unit-Tests für das Control-Panel im Steamy34-Stil (Aufbau, Schalter, Suche, SmartSkip+-Sync, Saved Searches, Entwurf/Save/Esc, Alt+P/Rechtsklick) |
+| `npm run test:panel` | 143 Unit-Tests für das Control-Panel im Steamy34-Stil (Aufbau, 21 Schalter, Suche, Tuning, API-Key, Stats, SmartSkip+-Sync, Entwurf/Save/Esc, Alt+P/Rechtsklick) |
+| `npm run test:full` | 127 Unit-Tests für Tuning, API-Key-Parsing/-Validierung und Viewed/Downloaded-Stats (linkedom) |
 | `npm run test:features` | 16 Unit-Tests für DOM-Tweaks/Features (linkedom) |
 | `npm run test:smoke` | Mock-Browser-Test: gebautes Bundle vs. Git-Stand |
 | `npm run test:imports` | prüft, ob alle Module-Imports vollständig sind |
+| `npm run test:brave` | Browser-E2E mit Brave Nightly (bzw. Playwright-Chromium-Fallback): 39 Prüfungen für Panel, Tuning, API-Key, FastView++ und Stats |
 | `npm run lint` | ESLint – eslint:recommended + eqeqeq |
 
 **Beispiele:**
 
 ```bash
-npm run build                            # Release: bauen + Version 5.45 → 5.46
+npm run build                            # Release: bauen + Version 5.46 → 5.47
 npm run build -- --no-bump               # nur bauen, Version bleibt unverändert
 node build.js --watch                    # während der Entwicklung offen lassen
-npm run test:parser && npm run test:overlay && npm run test:infinite && npm run test:webm && npm run test:panel && npm run test:features && npm run test:smoke && npm run test:imports   # alles testen
+npm run test:parser && npm run test:overlay && npm run test:infinite && npm run test:webm && npm run test:panel && npm run test:full && npm run test:features && npm run test:smoke && npm run test:imports && npm run test:brave   # alles testen
 ```
 
 **Hinweis:** Bei `npm run` müssen Argumente hinter `--` stehen (`npm run build -- --no-bump`),
@@ -803,10 +856,13 @@ sonst interpretiert npm sie als eigene Optionen. Direkt mit `node build.js --no-
 | `r34_button_visible` | LS | Button + Overlay sichtbar? (Alt+P; Rechtsklick auf den Button setzt auf `false`) | Basis / neues Panel |
 | `r34_button_pos` | LS | Position des Panel-Buttons (`left`/`top`) | Basis / neues Panel |
 | `r34_header_fixed` | LS | Header angepinnt? | Basis |
-| `r34_feature_flags` | LS | Feature-Flags (CONFIG) | Basis |
+| `r34_feature_flags` | LS | Feature-Flags (CONFIG, 21 Flags) | Basis / v5.46 |
+| `r34_scroll_tuning` | LS | Infinite-Scroll-Tuning (`loadDistance`, `preloadDistance`, `parkDistance`, `parkEnabled`, `pageDividers`) | v5.46 |
 | `r34_saved_searches` | LS | Gespeicherte Suchen (JSON-Liste, älteste → neueste gespeichert; Panel zeigt neueste zuerst) | v5.45 |
 | `r34_panel_tab` | SS | Zuletzt geöffnete Sektion im Panel | v5.45 (`test/New-UI-Panel`) |
-| `r34_api_key`, `r34_user_id` | LS | API-Zugang | Basis |
+| `r34_api_key`, `r34_user_id` | GM | API-Zugang (Panel „API key“; nur an `api.rule34.xxx`) | Basis / v5.46 |
+| `r34_viewed_posts`, `r34_downloaded_posts`, `r34_unseen_posts`, `r34_stats_rev` | GM | Viewed/Downloaded-Listen (Map ID → Zeitstempel), Auge-aus-Marken, Änderungszähler für Tab-Sync | v5.46 |
+| `steamy34_viewed`, `steamy34_downloaded`, `steamy34_unseen` | GM | Steamy34-Listen – werden beim ersten Start einmalig übernommen (nicht gelöscht) | v5.46 (Legacy) |
 
 (GM = GM_setValue/GM_getValue · LS = localStorage · SS = sessionStorage)
 
@@ -818,5 +874,7 @@ sonst interpretiert npm sie als eigene Optionen. Direkt mit `node build.js --no-
 - `WEBM_IMG_SELECTOR = 'img.webm-thumb'` + `<style id="r34th-webm-hide">` – webm/mp4/gif-Thumbs, an die Blacklist gekoppelt (v5.39).
 - `r34thSmartSkip` – Guard auf `#blacklisted-sidebar` (1x integrieren).
 - `r34th:saved-searches` – Window-Event nach Änderungen an `r34_saved_searches` (Panel aktualisiert die Liste).
-- Panel-DOM (neues Panel): Button `.r34-panel-btn`, Overlay `.r34-panel-overlay#r34-panel-overlay`, Dialog `.r34-panel` (`role="dialog"`, `aria-modal="true"`); SmartSkip-IDs `#toggleSkip`, `#editTags`, `#importCookie`, `#skipLockedHint`.
+- Panel-DOM (neues Panel): Button `.r34-panel-btn`, Overlay `.r34-panel-overlay#r34-panel-overlay`, Dialog `.r34-panel` (`role="dialog"`, `aria-modal="true"`); SmartSkip-IDs `#toggleSkip`, `#editTags`, `#importCookie`, `#skipLockedHint`; Tuning-Felder `#r34-panel-num-loadDistance`, `#r34-panel-num-preloadDistance`, `#r34-panel-num-parkDistance`, Schalter `#r34-panel-tune-parkEnabled`, `#r34-panel-tune-pageDividers`; API-Key-Felder `.r34-panel-apikey-input`, `.r34-panel-apikey-save`, `.r34-panel-apikey-test`, `.r34-panel-apikey-remove`, `.r34-panel-apikey-status`.
+- FastView++: Overlay `.r34-fv-view`, Medien `img`/`video`, Knöpfe `.r34-fv-close`, `.r34-fv-download`, Fehler `.r34-fv-error` (alle mit `r34-fv-`-Präfix).
+- Stats-Markierung: `.r34-stats-mark` (kind `dl` = grüner Haken ✓, `seen` = dunkles Auge), Klassen `r34-was-viewed`, `r34-was-downloaded`, `r34-stats-touched`.
 - Sidebar-Farben: ON `rgb(72 239 67 / 43%)`, OFF `rgb(239 67 67 / 43%)`.

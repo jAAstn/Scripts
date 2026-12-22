@@ -56,6 +56,14 @@ globalThis.sessionStorage = { getItem: () => null, setItem: () => {} };
 globalThis.GM_getValue = (key, fallback) => (key in gmStore ? gmStore[key] : fallback);
 globalThis.GM_setValue = (key, value) => { gmStore[key] = value; };
 globalThis.GM_deleteValue = (key) => { delete gmStore[key]; };
+let apiProbeResponse = { status: 200, responseText: '[{"id":1,"file_url":"https://wimg.rule34.xxx/1.jpg"}]' };
+const apiRequests = [];
+globalThis.GM = {
+    xmlHttpRequest: (opts) => {
+        apiRequests.push(opts.url);
+        if (opts.onload) opts.onload(apiProbeResponse);
+    },
+};
 globalThis.GM_addStyle = (css) => { lastStyle = String(css); };
 globalThis.MutationObserver = class { observe() {} disconnect() {} };
 globalThis.requestIdleCallback = undefined;
@@ -68,6 +76,7 @@ globalThis.CustomEvent = class {
 
 const { setupControlPanel } = await import('../src/panel.js');
 const { TAG } = await import('../src/tag-hider.js');
+const { VERSION } = await import('../src/version.js');
 
 const fire = (el, type, props = {}) => {
     const event = new lw.Event(type, { bubbles: true, cancelable: true });
@@ -83,6 +92,7 @@ const overlay = () => document.querySelector('.r34-panel-overlay');
 const heading = () => document.querySelector('.r34-panel-head h2')?.textContent || '';
 const navButton = (title) => [...document.querySelectorAll('.r34-panel-nav nav button')]
     .find(b => b.textContent.trim() === title);
+const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 
 try {
     setupControlPanel();
@@ -100,8 +110,8 @@ console.log('Panel-Aufbau (Steamy34-Stil):');
     check('Overlay ist fest positioniert (CSS injiziert)', lastStyle.includes('.r34-panel-overlay{position:fixed'), true);
     check('Fenster als Dialog markiert', document.querySelector('.r34-panel')?.getAttribute('role'), 'dialog');
     const navTitles = [...document.querySelectorAll('.r34-panel-nav nav button')].map(b => b.textContent.trim());
-    check('Sektionen in der Navigation', navTitles, ['Core', 'Performance', 'Visual', 'SmartSkip+', 'Saved searches', 'Help']);
-    check('Marke zeigt Version', document.querySelector('.r34-panel-brand span')?.textContent.includes('Settings · v'), true);
+    check('Sektionen in der Navigation', navTitles, ['Core', 'Performance', 'Visual', 'Viewed & downloaded', 'Infinite scroll', 'API key', 'SmartSkip+', 'Saved searches', 'Help']);
+    check('Marke zeigt Version v' + VERSION, document.querySelector('.r34-panel-brand span')?.textContent.includes('Settings · v' + VERSION), true);
     check('Datenschutz-Hinweis in der Navigation', document.querySelector('.r34-panel-safe')?.textContent.includes('stays in this browser'), true);
 }
 
@@ -122,7 +132,16 @@ console.log('\nÖffnen + Sektionen:');
 
     navButton('Visual').click();
     check('Sektion Visual', heading(), 'Visual');
-    check('Visual hat 9 Schalter', document.querySelectorAll('.r34-panel-body input[type="checkbox"]').length, 9);
+    check('Visual hat 10 Schalter', document.querySelectorAll('.r34-panel-body input[type="checkbox"]').length, 10);
+    check('FastView++-Schalter vorhanden', !!document.getElementById('r34-panel-set-fastView'), true);
+    check('FastView++ ist an', document.getElementById('r34-panel-set-fastView')?.checked, true);
+
+    navButton('Viewed & downloaded').click();
+    check('Sektion Viewed & downloaded', heading(), 'Viewed & downloaded');
+    check('3 Statistik-Schalter', document.querySelectorAll('.r34-panel-body input[type="checkbox"]').length, 3);
+    check('Remember viewed posts vorhanden', !!document.getElementById('r34-panel-set-trackViewed'), true);
+    check('Remember downloaded posts vorhanden', !!document.getElementById('r34-panel-set-trackDownloaded'), true);
+    check('Thumbnail-Markierung vorhanden', !!document.getElementById('r34-panel-set-thumbMarks'), true);
 }
 
 console.log('\nSmartSkip+-Sektion:');
@@ -234,12 +253,130 @@ console.log('\nEntwurf, Cancel und Save:');
     document.querySelector('.r34-save').click();
     const saved = JSON.parse(store.get('r34_feature_flags') || '{}');
     check('Save schreibt r34_feature_flags', store.has('r34_feature_flags'), true);
-    check('Save speichert alle 17 Flags', Object.keys(saved).length, 17);
+    check('Save speichert alle 21 Flags', Object.keys(saved).length, 21);
+    check('neue Flags standardmäßig an', saved.fastView && saved.trackViewed && saved.trackDownloaded && saved.thumbMarks, true);
     check('infiniteScroll = false gespeichert', saved.infiniteScroll, false);
     check('nativeLazyLoading = false gespeichert', saved.nativeLazyLoading, false);
     check('übrige Flags bleiben an', saved.thumbOverlay, true);
     check('Save lädt die Seite neu', reloads, 1);
     // Für die folgenden Tests den Entwurf verwerfen (Save hat CONFIG nicht geändert).
+    document.querySelector('.r34-cancel').click();
+}
+
+console.log('\nInfinite scroll: Tuning-Werte + Trenner:');
+{
+    openPanel();
+    navButton('Infinite scroll').click();
+    check('Sektion Infinite scroll', heading(), 'Infinite scroll');
+    const loadInput = document.getElementById('r34-panel-num-loadDistance');
+    const preloadInput = document.getElementById('r34-panel-num-preloadDistance');
+    const parkInput = document.getElementById('r34-panel-num-parkDistance');
+    check('Lade-Abstand default 600', loadInput?.value, '600');
+    check('Preload-Abstand default 2200', preloadInput?.value, '2200');
+    check('Park-Abstand default 4000', parkInput?.value, '4000');
+    check('Unload-far-away-pages an', document.getElementById('r34-panel-tune-parkEnabled')?.checked, true);
+    check('Page-N-dividers an', document.getElementById('r34-panel-tune-pageDividers')?.checked, true);
+    check('Einheit px sichtbar', document.querySelector('.r34-panel-body .r34-panel-unit')?.textContent, 'px');
+
+    loadInput.value = '900';
+    fire(loadInput, 'input');
+    check('Tuning-Änderung markiert Entwurf', document.querySelector('.r34-panel-dirty')?.style.display, '');
+    preloadInput.value = '3200';
+    fire(preloadInput, 'input');
+    parkInput.value = '6000';
+    fire(parkInput, 'input');
+    const parkToggle = document.getElementById('r34-panel-tune-parkEnabled');
+    parkToggle.checked = false;
+    fire(parkToggle, 'change');
+    const dividersToggle = document.getElementById('r34-panel-tune-pageDividers');
+    dividersToggle.checked = false;
+    fire(dividersToggle, 'change');
+    const reloadsBefore = reloads;
+    document.querySelector('.r34-save').click();
+    const tuning = JSON.parse(store.get('r34_scroll_tuning') || '{}');
+    check('Save schreibt r34_scroll_tuning', store.has('r34_scroll_tuning'), true);
+    check('loadDistance = 900 gespeichert', tuning.loadDistance, 900);
+    check('preloadDistance = 3200 gespeichert', tuning.preloadDistance, 3200);
+    check('parkDistance = 6000 gespeichert', tuning.parkDistance, 6000);
+    check('parkEnabled = false gespeichert', tuning.parkEnabled, false);
+    check('pageDividers = false gespeichert', tuning.pageDividers, false);
+    check('Save lädt die Seite neu (Tuning)', reloads, reloadsBefore + 1);
+    document.querySelector('.r34-cancel').click();
+
+    // Ausreißer werden beim Speichern begrenzt (0 … 5000 px).
+    openPanel();
+    navButton('Infinite scroll').click();
+    const loadAgain = document.getElementById('r34-panel-num-loadDistance');
+    check('Öffnen lädt den gespeicherten Entwurf (900)', loadAgain.value, '900');
+    loadAgain.value = '99999';
+    fire(loadAgain, 'input');
+    document.querySelector('.r34-save').click();
+    check('Ausreißer wird auf 5000 begrenzt', JSON.parse(store.get('r34_scroll_tuning')).loadDistance, 5000);
+    document.querySelector('.r34-cancel').click();
+}
+
+console.log('\nAPI-Key-Sektion:');
+{
+    openPanel();
+    navButton('API key').click();
+    check('Sektion API key', heading(), 'API key');
+    const input = document.querySelector('.r34-panel-apikey-input');
+    const status = () => document.querySelector('.r34-panel-apikey-status');
+    const testBtn = () => document.querySelector('.r34-panel-apikey-test');
+    const removeBtn = () => document.querySelector('.r34-panel-apikey-remove');
+    check('Eingabefeld vorhanden (Passwort)', input?.type, 'password');
+    check('Ohne Key: Statusmeldung', status()?.textContent.includes('No key'), true);
+    check('Ohne Key: Test deaktiviert', testBtn()?.disabled, true);
+    check('Ohne Key: Remove deaktiviert', removeBtn()?.disabled, true);
+
+    input.value = 'nicht-gueltig';
+    document.querySelector('.r34-panel-apikey-save').click();
+    await tick();
+    check('Ungültige Eingabe → Fehlermeldung', status()?.textContent.includes('does not look like'), true);
+    check('Ungültige Eingabe wird nicht gespeichert', 'r34_api_key' in gmStore, false);
+
+    const key = 'a'.repeat(32);
+    input.value = `&api_key=${key}&user_id=12345`;
+    document.querySelector('.r34-panel-apikey-save').click();
+    await tick(); await tick();
+    check('Gültige Zeile → Key gespeichert', gmStore.r34_api_key, key);
+    check('Gültige Zeile → User-ID gespeichert', gmStore.r34_user_id, '12345');
+    check('Eingabefeld wird geleert', input.value, '');
+    check('Status nach dem Speichern', status()?.textContent.includes('Saved in this browser'), true);
+    check('Test-Knopf nach Speichern aktiv', testBtn()?.disabled, false);
+    check('Remove-Knopf nach Speichern aktiv', removeBtn()?.disabled, false);
+
+    document.querySelector('.r34-panel-apikey-test').click();
+    await tick(); await tick();
+    check('Test fragt die rule34-API', apiRequests.some(url => url.startsWith('https://api.rule34.xxx/') && url.includes('api_key=' + key)), true);
+    check('Test meldet Erfolg', status()?.textContent.includes('It works'), true);
+    check('Test-Knopf wieder aktiv', testBtn()?.disabled, false);
+
+    document.querySelector('.r34-panel-apikey-remove').click();
+    await tick(); await tick();
+    check('Remove löscht den Key', 'r34_api_key' in gmStore, false);
+    check('Remove löscht die User-ID', 'r34_user_id' in gmStore, false);
+    check('Remove deaktiviert Test', testBtn()?.disabled, true);
+    check('Status nach Remove', status()?.textContent.includes('Key removed'), true);
+    document.querySelector('.r34-cancel').click();
+}
+
+console.log('\nSuche findet neue Einstellungen:');
+{
+    openPanel();
+    const search = document.querySelector('.r34-panel-search');
+    search.value = 'fastview';
+    fire(search, 'input');
+    check('Suche findet FastView++', heading(), '1 result');
+    check('FastView-Treffer in Visual', document.querySelector('.r34-panel-hit em')?.textContent, 'Visual');
+    search.value = 'preload';
+    fire(search, 'input');
+    check('Suche findet Preload distance', document.querySelector('.r34-panel-hit b')?.textContent, 'Preload distance');
+    search.value = 'api';
+    fire(search, 'input');
+    check('Suche findet API key', [...document.querySelectorAll('.r34-panel-hit b')].some(b => b.textContent === 'API key (optional)'), true);
+    search.value = '';
+    fire(search, 'input');
     document.querySelector('.r34-cancel').click();
 }
 

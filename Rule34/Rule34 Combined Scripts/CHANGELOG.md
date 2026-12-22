@@ -13,8 +13,9 @@
    - `TAG` = IIFE-Modul des Tag Hider++/SmartSkip+ (Regeln, Cache, Verstecken, Toggle).
    - `setupControlPanel()` = Einstellungsfenster im Steamy34-Stil (Button `.r34-panel-btn`,
      Overlay `.r34-panel-overlay`, Dialog `.r34-panel`; Sektionen Core/Performance/Visual/
-     SmartSkip+/Saved searches/Help; Schalter, Suche, Entwurf + Save/Cancel; Tests:
-     `npm run test:panel`). Rechtsklick blendet nur den Button aus (Alt+P holt ihn zurück).
+     Viewed & downloaded/Infinite scroll/API key/SmartSkip+/Saved searches/Help;
+     Schalter, Suche, Entwurf + Save/Cancel; Tests: `npm run test:panel`). Rechtsklick
+     blendet nur den Button aus (Alt+P holt ihn zurück).
    - Sidebar-Module (`refreshBlacklistedSidebar`, `createBlacklistedSidebar`,
      `integrateBlacklistedSidebar`, `setupSidebarIntegration`) = Navbar-/Sidebar-Steuerung.
    - `handleUrlChangeImmediate()` + `scheduleRouteScan()` + `runAll()` = SPA-Navigations-Maschine
@@ -26,7 +27,65 @@
 
 ---
 
-## ✨ Aktuell (Branch `test/New-UI-Panel`, v5.45) – Neues Control-Panel im Steamy34-Stil + `test:panel`
+## ✨ Aktuell (Branch `testing/Full-Combined`, v5.46) – Panel-Tuning, API-Key-Seite, FastView++, Viewed/Downloaded-Stats
+
+**Ziel:** Branch `testing/Full-Combined` auf Basis von `test/New-UI-Panel`: Infinite-Scroll-Werte
+im Panel einstellbar, Dividers an/aus, `[v5.0.1]R34 FastView++.js` als Feature mit
+Panel-Schalter, API-Key-Bereich im Panel, Viewed-/Downloaded-Stats mit
+Thumbnail-Markierung wie Steamy34. Version per `npm run build` auf **v5.46** erhöht.
+
+**Änderungen:**
+- **Build-Fix (`build.js`):** Die neue Minor-Version wird jetzt vor dem Bundling
+  bestimmt und erst nach erfolgreichem Build nach `src/version.js` geschrieben;
+  Banner-`@version` und eingebettete `VERSION` im Bundle stimmen dadurch überein
+  (v5.46).
+- **Neue Module:** `src/tuning.js` (LocalStorage `r34_scroll_tuning`; Defaults
+  `loadDistance` 600, `preloadDistance` 2200, `parkDistance` 4000, `parkEnabled` true,
+  `pageDividers` true; Grenzen 0–5000 / 0–10000 / 0–20000 px; `normalizeTuning`,
+  `loadTuning`, `saveTuning`), `src/stats.js` (GM-Keys `r34_viewed_posts`,
+  `r34_downloaded_posts`, `r34_unseen_posts`, `r34_stats_rev`; einmalige Übernahme aus
+  `steamy34_viewed`/`steamy34_downloaded`/`steamy34_unseen`; Markierung `.r34-stats-mark`
+  mit grünem ✓ / dunklem Auge, Klick aufs Auge = viewed aus, Klick aufs ✓ öffnet Post;
+  `setupStatsTracking` mit `pagehide`/`focus`/Download-Link-Hook), `src/fastview.js`
+  (FastView++ portiert: Rechtsklick-Overlay, Pfeiltasten/Mausrad, Esc/Rechtsklick,
+  Download-Knopf mit Blob-Save; Klassen `r34-fv-*`; kein fest eingebauter API-Key; API
+  nur mit gespeichertem Key, sonst HTML-Fallback; bevorzugt `wimg.rule34.xxx`;
+  der Download-Knopf ist eine eigene Erweiterung gegenüber dem Original).
+- **Panel (`src/panel.js`):** 4 neue Feature-Flags (`fastView`, `trackViewed`,
+  `trackDownloaded`, `thumbMarks` → 21 gesamt); **Visual** 10 Flags inkl. FastView++;
+  neue Gruppe **Viewed & downloaded**; neue Sektion **Infinite scroll** (Zahlenfelder +
+  Schalter, Save schreibt Flags + Tuning); neue Sektion **API key** (Hero, Anleitung,
+  Eingabefeld, Save/Test/Remove, Status; speichert sofort); Suche und Help erweitert.
+- **API (`src/api.js`):** Credential-Helfer `parseApiKeyInput`,
+  `getStoredCredentials[Sync]`, `saveApiCredentials`, `removeApiCredentials`,
+  `validateCredentials`; `GM_getValue/GM_setValue` primär, `GM.getValue/GM.setValue` als
+  Fallback; Prompt verweist auf Panel „API key“ + FastView++; keine festen Keys.
+- **Infinite Scroll (`src/infinite-scroll.js`):** nutzt `loadTuning()` für Lade-/Vorlade-/
+  Park-Abstand, Parken an/aus und „Page N“-Trenner an/aus.
+- **Init (`src/init.js`):** `setupFastView()` bei `CONFIG.fastView`;
+  `setupStatsTracking()` bei einem der Stats-Flags; `markThumbs(ctx)` pro Batch,
+  Post-View über `trackCurrentPost()`.
+- **CSS (`src/css.js`):** `FASTVIEW_CSS`, `STATS_CSS` sowie Panel-Styles für
+  Zahlenfelder und die API-Key-Seite.
+- **Tests:** `test/panel.test.mjs` auf **143 Prüfungen** erweitert; neu
+  `test/full-combined.test.mjs` (**127 Prüfungen**, `npm run test:full`);
+  `test/infinite-scroll-setup.test.mjs` um 2 Tuning-Tests erweitert (**64**); neu
+  `tools/brave-e2e.mjs` (`npm run test:brave`, **39 Prüfungen**, Brave Nightly bzw.
+  Playwright-Chromium-Fallback, wenn Remote-Debugging per System-Policy blockiert ist);
+  `tools/check-imports.mjs` um neue Module/Exports erweitert.
+- **Doku:** README und `docs/architecture.md` auf v5.46, 20 Module und neue
+  Storage-Keys aktualisiert.
+
+**Betroffen:** neu `src/tuning.js`, `src/stats.js`, `src/fastview.js`,
+`test/full-combined.test.mjs`, `tools/brave-e2e.mjs`; geändert `src/api.js`,
+`src/css.js`, `src/core.js`, `src/infinite-scroll.js`, `src/init.js`, `src/panel.js`,
+`src/version.js`, `test/panel.test.mjs`, `test/infinite-scroll-setup.test.mjs`,
+`tools/check-imports.mjs`, `package.json`, `package-lock.json`, README,
+`docs/architecture.md`; Build-Artefakt `Rule34 Combined Scripts.js` (@version 5.46).
+
+---
+
+## v5.45 (Branch `test/New-UI-Panel`) – Neues Control-Panel im Steamy34-Stil + `test:panel`
 
 **Ziel:** Das alte Panel durch ein Einstellungsfenster im Steamy34-Stil ersetzen und das
 neue Verhalten mit einem eigenen Panel-Test absichern. Die Version bleibt v5.45 (Build
@@ -83,7 +142,7 @@ Build-Artefakt `Rule34 Combined Scripts.js` (@version 5.45, mit `--no-bump` geba
 
 > **Hinweis zur Historie:** Die folgenden Versions-Einträge (bis v5.44) beschreiben den
 > jeweiligen historischen Stand – einschließlich des **alten** Panels. Für das aktuelle
-> Panel gilt der Aktuell-Abschnitt „Neues Control-Panel im Steamy34-Stil“ oben; dort
+> Panel gilt der Aktuell-Abschnitt oben (v5.46, Branch `testing/Full-Combined`); dort
 > steht auch, dass Rechtsklick heute nur noch auf den Button `.r34-panel-btn` reagiert.
 
 ## v4.51 – Ausgangsbasis (erster beigefügter Stand)
@@ -876,28 +935,30 @@ Kurzreferenz für den täglichen Workflow – alle Befehle im Projektordner `Rul
 
 | Befehl | Wirkung |
 |---|---|
-| `npm install` | einmalig – holt esbuild + ESLint + linkedom (Dev-Dependencies) |
-| `npm run build` | baut `Rule34 Combined Scripts.js` aus `src/` und erhöht die Minor-Version (v5.45 → v5.46) |
+| `npm install` | einmalig – holt esbuild + ESLint + linkedom + playwright-core (Dev-Dependencies) |
+| `npm run build` | baut `Rule34 Combined Scripts.js` aus `src/` und erhöht die Minor-Version (v5.46 → v5.47); die neue Version landet direkt in Banner und Bundle |
 | `npm run build -- --no-bump` | baut, ohne die Version zu erhöhen (lokales Testen) |
 | `node build.js --watch` | baut einmal, dann bei jeder Änderung unter `src/` automatisch neu (Bump nur beim ersten Build) |
 | `node build.js --help` | zeigt Hilfe zu allen Optionen |
 | `npm run test:parser` | 26 Unit-Tests für den Regel-Parser (ohne DOM/GM) |
 | `npm run test:overlay` | 12 Unit-Tests für den Post-Seiten-Parser (linkedom) |
-| `npm run test:infinite` | 234 Unit-Tests für Infinite-Scroll, Page-Queue, Saved Searches und Performance-Watch (5 Dateien, linkedom) |
+| `npm run test:infinite` | 244 Unit-Tests für Infinite-Scroll, Page-Queue, Saved Searches und Performance-Watch (5 Dateien, linkedom) |
 | `npm run test:webm` | 40 Unit-Tests für die webm-Thumb-Integration in die Blacklist (linkedom) |
-| `npm run test:panel` | 94 Unit-Tests für das Control-Panel im Steamy34-Stil (Aufbau, Schalter, Suche, SmartSkip+-Sync, Saved Searches, Entwurf/Save/Esc, Alt+P/Rechtsklick) |
+| `npm run test:panel` | 143 Unit-Tests für das Control-Panel im Steamy34-Stil (Aufbau, 21 Schalter, Suche, Tuning, API-Key, Stats, SmartSkip+-Sync, Entwurf/Save/Esc, Alt+P/Rechtsklick) |
+| `npm run test:full` | 127 Unit-Tests für Tuning, API-Key-Parsing/-Validierung und Viewed/Downloaded-Stats (linkedom) |
 | `npm run test:features` | 16 Unit-Tests für DOM-Tweaks/Features (linkedom) |
 | `npm run test:smoke` | Mock-Browser-Test: gebautes Bundle vs. Git-Stand |
 | `npm run test:imports` | prüft, ob alle Module-Imports vollständig sind |
+| `npm run test:brave` | Browser-E2E mit Brave Nightly (bzw. Playwright-Chromium-Fallback): 39 Prüfungen für Panel, Tuning, API-Key, FastView++ und Stats |
 | `npm run lint` | ESLint – eslint:recommended + eqeqeq |
 
 **Beispiele:**
 
 ```bash
-npm run build                            # Release: bauen + Version 5.45 → 5.46
+npm run build                            # Release: bauen + Version 5.46 → 5.47
 npm run build -- --no-bump               # nur bauen, Version bleibt unverändert
 node build.js --watch                    # während der Entwicklung offen lassen
-npm run test:parser && npm run test:overlay && npm run test:infinite && npm run test:webm && npm run test:panel && npm run test:features && npm run test:smoke && npm run test:imports   # alles testen
+npm run test:parser && npm run test:overlay && npm run test:infinite && npm run test:webm && npm run test:panel && npm run test:full && npm run test:features && npm run test:smoke && npm run test:imports && npm run test:brave   # alles testen
 ```
 
 **Hinweis:** Bei `npm run` müssen Argumente hinter `--` stehen (`npm run build -- --no-bump`),

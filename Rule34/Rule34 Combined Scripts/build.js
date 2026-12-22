@@ -46,14 +46,21 @@ const readVersion = () => fs.readFileSync(VERSION_FILE, 'utf8')
     .match(/VERSION\s*=\s*'([^']+)'/)[1];
 const VERSION = readVersion();
 
-// Nach erfolgreichem Build die Minor-Version erhöhen (bewusst als String-Parsing,
+// Neue Minor-Version vor dem Bundling bestimmen (bewusst als String-Parsing,
 // NICHT als Float-Arithmetik – 5.27 + 0.01 ergäbe 5.2800000000000002).
-const bumpVersion = () => {
+// Wichtig: Banner und eingebettete VERSION tragen den NEUEN Stand; in
+// src/version.js geschrieben wird er erst nach erfolgreichem Build.
+const WATCH = process.argv.includes('--watch');
+const NO_BUMP = process.argv.includes('--no-bump');
+const nextVersion = () => {
     const [major, minor] = VERSION.split('.').map(Number);
-    const next = major + '.' + (minor + 1);
+    return major + '.' + (minor + 1);
+};
+const TARGET_VERSION = NO_BUMP ? VERSION : nextVersion();
+const commitVersion = () => {
+    if (NO_BUMP) return;
     fs.writeFileSync(VERSION_FILE,
-        "// Eine Quelle für die Versionsnummer (@version im Build, Dateinamen-Konvention [vX.Y]...)\nexport const VERSION = '" + next + "';\n");
-    return next;
+        "// Eine Quelle für die Versionsnummer (@version im Build, Dateinamen-Konvention [vX.Y]...)\nexport const VERSION = '" + TARGET_VERSION + "';\n");
 };
 
 // Banner = Userscript-Metadaten + äußerer IIFE-Rahmen mit Duplicate-Guard
@@ -62,7 +69,7 @@ const banner = `// ==UserScript==
 // @name         Rule34 Combined Scripts
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      ${VERSION}
+// @version      ${TARGET_VERSION}
 // @description  Combines multiple scripts for rule34 with performance improvements, UI Panel, API key support + integrated Tag Hider++ (live toggle, no reload).
 // @match        https://rule34.xxx/*
 // @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAAAAGVQALYondf////+67aQPAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC
@@ -103,15 +110,12 @@ const options = {
     logLevel: 'info',
 };
 
-const WATCH = process.argv.includes('--watch');
-const NO_BUMP = process.argv.includes('--no-bump');
-
 const logBuild = () => {
     if (NO_BUMP) {
-        console.log(`Build OK → Rule34 Combined Scripts.js (v${VERSION}) – Version NICHT erhöht (--no-bump)`);
+        console.log(`Build OK → Rule34 Combined Scripts.js (v${TARGET_VERSION}) – Version NICHT erhöht (--no-bump)`);
     } else {
-        const next = bumpVersion();
-        console.log(`Build OK → Rule34 Combined Scripts.js (v${VERSION}) – Version erhöht: v${next}`);
+        commitVersion();
+        console.log(`Build OK → Rule34 Combined Scripts.js (v${TARGET_VERSION}) – Version erhöht: v${VERSION} → v${TARGET_VERSION}`);
     }
 };
 

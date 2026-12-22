@@ -2,7 +2,7 @@
 // @name         Rule34 Combined Scripts
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      5.45
+// @version      5.46
 // @description  Combines multiple scripts for rule34 with performance improvements, UI Panel, API key support + integrated Tag Hider++ (live toggle, no reload).
 // @match        https://rule34.xxx/*
 // @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAAAAGVQALYondf////+67aQPAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC
@@ -63,7 +63,11 @@
     cleanupFavoritesArtifacts: true,
     favoriteMarker: true,
     thumbOverlay: true,
-    infiniteScroll: true
+    infiniteScroll: true,
+    fastView: true,
+    trackViewed: true,
+    trackDownloaded: true,
+    thumbMarks: true
   };
   var getRoute = (href = location.href) => {
     const url = new URL(href, location.href);
@@ -493,6 +497,23 @@
     ".r34-panel-label span{font-weight:600;font-size:13px;white-space:normal!important;color:#e8e8ee!important}",
     ".r34-panel-label small{font-size:11.5px;line-height:1.4;margin-top:1px;color:#9a9aa3!important;white-space:normal!important}",
     ".r34-panel-ctl{flex:none;display:flex;align-items:center;gap:6px}",
+    // Zahlenfelder (Infinite-Scroll-Tuning) + Einheit
+    ".r34-panel-num{width:96px;height:30px;padding:0 8px;border-radius:8px;font:600 12.5px ui-monospace,Consolas,monospace;background:#1a1a1f!important;border:1px solid #34343c!important;color:#e6e6ea!important;text-align:right}",
+    ".r34-panel-num:focus{outline:none;border-color:#8b3dff!important}",
+    ".r34-panel-unit{min-width:24px;font-size:11.5px;color:#9a9aa3!important}",
+    // API-Key-Seite (Steamy34-Vorbild)
+    ".r34-panel-apihero{display:flex;align-items:center;gap:12px;padding:12px 14px;margin:6px 0;border-radius:12px;border:1px solid rgba(95,208,138,.35)!important;background:rgba(95,208,138,.08)!important;color:#cfeedd!important;font-size:12.5px;line-height:1.45}",
+    ".r34-panel-apihero b{color:#9fe3b8!important}",
+    ".r34-panel-apiicon{flex:none;width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:linear-gradient(135deg,#ff5f8f,#8b3dff)!important;color:#fff!important}",
+    ".r34-panel-api code{padding:1px 5px;border-radius:4px;background:#24242a!important;font-size:12px}",
+    ".r34-panel-apikey-row{display:flex;gap:8px;margin:6px 0 8px}",
+    ".r34-panel-apikey-input{flex:1;min-width:0;height:34px;padding:0 10px;border-radius:8px;border:1px solid #3a3a44!important;background:#0d0d10!important;color:#e8e8ee!important;font:13px ui-monospace,Consolas,monospace}",
+    ".r34-panel-apikey-input:focus{outline:none;border-color:#8b3dff!important}",
+    ".r34-panel-apikey-status{min-height:18px;margin:2px 0 8px;font-size:12.5px;color:#a9a9b3!important}",
+    ".r34-panel-apikey-status.r34-panel-apikey-ok{color:#5fd08a!important}",
+    ".r34-panel-apikey-status.r34-panel-apikey-bad{color:#ff8a8a!important}",
+    ".r34-panel-apikey-actions{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}",
+    ".r34-panel-api-terms{font-size:11.5px;color:#8e8e9a!important}",
     // Schalter (wie steamy34: graue Spur, Pink-Lila-Verlauf wenn an)
     ".r34-sw{position:relative;display:inline-block;width:40px;height:22px;cursor:pointer}",
     ".r34-sw input{position:absolute;opacity:0;width:0;height:0}",
@@ -613,6 +634,29 @@
     "#r34-modal-buttons button,#r34-manual-input button{background-color:#333;color:#fff;border:1px solid #555;padding:10px 15px;border-radius:5px;cursor:pointer;margin:0 10px}",
     "#r34-manual-input{margin-top:20px}",
     "#r34-manual-input input{display:block;width:calc(100% - 20px);margin:10px auto;padding:8px;background-color:#333;border:1px solid #555;color:#fff;border-radius:4px}"
+  ].join("\n");
+  var STATS_CSS = [
+    ".image-list span.thumb{position:relative}",
+    ".r34-stats-mark{position:absolute;top:6px;right:6px;z-index:3;width:24px;height:24px;box-sizing:border-box;border-radius:50%;display:flex;align-items:center;justify-content:center;background:rgba(31,122,62,.92)!important;color:#fff!important;box-shadow:0 1px 4px rgba(0,0,0,.45);cursor:pointer}",
+    ".r34-stats-mark.r34-stats-seen{background:rgba(20,20,24,.82)!important}",
+    ".r34-stats-touched .r34-stats-mark{box-shadow:0 0 0 2px rgba(255,255,255,.35),0 1px 4px rgba(0,0,0,.45)}",
+    ".r34-stats-mark svg{display:block;width:14px;height:14px;pointer-events:none}"
+  ].join("\n");
+  var FASTVIEW_CSS = [
+    ".r34-fv-view{position:fixed;inset:0;width:100vw;height:100vh;background:rgba(0,0,0,.7);z-index:2147483000;transition:opacity .12s}",
+    ".r34-fv-view.r34-fv-loading{opacity:.65}",
+    '.r34-fv-view.r34-fv-loading::before{content:"";width:50px;height:50px;display:block;border-radius:50%;border:10px solid #fff;border-top:10px solid #93c393;position:fixed;left:calc(50% - 25px);top:calc(50% - 25px);z-index:2147483646;animation:r34-fv-spin 1s infinite linear}',
+    "@keyframes r34-fv-spin{0%{transform:rotate(0deg)}100%{transform:rotate(360deg)}}",
+    ".r34-fv-view img,.r34-fv-view video{max-height:100%;max-width:100%;margin:auto;position:absolute;top:0;left:0;right:0;bottom:0;background-color:rgba(0,0,0,.1);-webkit-user-drag:none}",
+    ".r34-fv-view .r34-fv-media-loading{visibility:hidden}",
+    ".r34-fv-view .r34-fv-close{position:fixed;top:10px;right:10px;width:30px;height:30px;cursor:pointer;z-index:101;background:none;border:none;padding:0}",
+    '.r34-fv-view .r34-fv-close::before,.r34-fv-view .r34-fv-close::after{content:"";position:absolute;width:100%;height:3px;background-color:#fff;top:50%;left:0;transform:rotate(45deg)}',
+    ".r34-fv-view .r34-fv-close::after{transform:rotate(-45deg)}",
+    '.r34-fv-view .r34-fv-download{position:fixed;top:10px;right:50px;z-index:101;height:32px;padding:0 12px;border-radius:999px;border:1px solid rgba(255,255,255,.25);background:rgba(20,20,24,.82);color:#fff;font:600 12px/1 system-ui,-apple-system,"Segoe UI",sans-serif;cursor:pointer}',
+    ".r34-fv-view .r34-fv-download:hover{border-color:#ff5f8f}",
+    ".r34-fv-view .r34-fv-download:disabled{opacity:.6;cursor:wait}",
+    '.r34-fv-view .r34-fv-error{position:absolute;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;color:#fff;background:rgba(0,0,0,.55);font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;text-align:center;pointer-events:none}',
+    ".r34-fv-view .r34-fv-error[hidden]{display:none}"
   ].join("\n");
 
   // src/tag-hider.js
@@ -1646,7 +1690,108 @@
   };
 
   // src/api.js
+  var credCache = { apiKey: "", userId: "" };
+  var decodePart = (value) => {
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      return value;
+    }
+  };
+  var parseApiKeyInput = (input, existingUserId = "") => {
+    const raw = String(input === void 0 || input === null ? "" : input).trim().replace(/&amp;/g, "&").replace(/^[?&]+/, "");
+    if (!raw) return { ok: false, error: "empty" };
+    const keyMatch = raw.match(/(?:^|[&?])api_key=([^&\s]+)/i) || raw.match(/api_key=([^&\s]+)/i);
+    const userMatch = raw.match(/(?:^|[&?])user_id=([^&\s]+)/i) || raw.match(/user_id=([^&\s]+)/i);
+    let apiKey = keyMatch ? decodePart(keyMatch[1]).trim() : "";
+    let userId = userMatch ? decodePart(userMatch[1]).trim() : "";
+    if (!apiKey && /^[A-Za-z0-9]{16,200}$/.test(raw)) apiKey = raw;
+    if (!userId && apiKey && existingUserId) userId = String(existingUserId).trim();
+    if (!/^[A-Za-z0-9]{16,200}$/.test(apiKey)) return { ok: false, error: "key" };
+    if (!/^\d{1,12}$/.test(userId)) return { ok: false, error: "user" };
+    return { ok: true, apiKey, userId };
+  };
+  var readSync = (key, fallback = "") => {
+    try {
+      if (typeof GM_getValue === "function") {
+        const value = GM_getValue(key, fallback);
+        if (value !== void 0 && value !== null) return value;
+      }
+    } catch {
+    }
+    if (key === API_KEY_NAME) return credCache.apiKey || fallback;
+    if (key === USER_ID_NAME) return credCache.userId || fallback;
+    return fallback;
+  };
+  var readAsync = async (key, fallback = "") => {
+    try {
+      if (typeof GM !== "undefined" && GM && typeof GM.getValue === "function") {
+        const value = await GM.getValue(key, fallback);
+        if (value !== void 0 && value !== null) {
+          if (key === API_KEY_NAME) credCache.apiKey = String(value);
+          if (key === USER_ID_NAME) credCache.userId = String(value);
+          return value;
+        }
+      }
+    } catch {
+    }
+    return readSync(key, fallback);
+  };
+  var getStoredCredentialsSync = () => ({
+    apiKey: String(readSync(API_KEY_NAME, "") || ""),
+    userId: String(readSync(USER_ID_NAME, "") || "")
+  });
+  var getStoredCredentials = async () => ({
+    apiKey: String(await readAsync(API_KEY_NAME, "") || ""),
+    userId: String(await readAsync(USER_ID_NAME, "") || "")
+  });
+  var saveApiCredentials = async (apiKey, userId) => {
+    const key = String(apiKey || "").trim();
+    const id = String(userId || "").trim();
+    if (!key || !id) return false;
+    try {
+      if (typeof GM_setValue === "function") {
+        GM_setValue(API_KEY_NAME, key);
+        GM_setValue(USER_ID_NAME, id);
+      } else if (typeof GM !== "undefined" && GM && typeof GM.setValue === "function") {
+        await GM.setValue(API_KEY_NAME, key);
+        await GM.setValue(USER_ID_NAME, id);
+      } else {
+        return false;
+      }
+      credCache.apiKey = key;
+      credCache.userId = id;
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  var removeApiCredentials = async () => {
+    const removeOne = async (key) => {
+      try {
+        if (typeof GM_deleteValue === "function") {
+          GM_deleteValue(key);
+          return;
+        }
+        if (typeof GM !== "undefined" && GM && typeof GM.deleteValue === "function") {
+          await GM.deleteValue(key);
+          return;
+        }
+        if (typeof GM_setValue === "function") {
+          GM_setValue(key, "");
+          return;
+        }
+        if (typeof GM !== "undefined" && GM && typeof GM.setValue === "function") await GM.setValue(key, "");
+      } catch {
+      }
+    };
+    await removeOne(API_KEY_NAME);
+    await removeOne(USER_ID_NAME);
+    credCache.apiKey = "";
+    credCache.userId = "";
+  };
   var validateCredentials = async (apiKey, userId) => {
+    if (!apiKey || !userId) return false;
     try {
       const testUrl = buildApiUrl({
         page: "dapi",
@@ -1657,73 +1802,75 @@
         api_key: apiKey,
         user_id: userId
       });
-      const response = await gmRequest(testUrl);
-      if (response.status !== 200) return false;
-      const body = response.response;
-      if (!body) return false;
+      const response = await gmRequest(testUrl, { responseType: "text", timeout: CONSTANTS.API_TIMEOUT_MS });
+      if (!response || response.status !== 200) return false;
+      let body = response.responseText;
+      if (body === void 0 || body === null) body = response.response;
+      const isValid = (payload) => {
+        if (!Array.isArray(payload)) return false;
+        return !payload.some((item) => item && typeof item === "object" && (item.error || item.message || item.success === false));
+      };
       if (typeof body === "string") {
+        const text = body.trim();
+        if (!text) return false;
         try {
-          JSON.parse(body);
+          return isValid(JSON.parse(text));
         } catch {
           return false;
         }
-      } else if (typeof body === "object") {
-        if (body.error || body.message || body.success === false) return false;
       }
-      return true;
+      if (body && typeof body === "object") return isValid(body);
+      return false;
     } catch {
       return false;
     }
   };
-  async function handleOptionsPage() {
+  var handleOptionsPage = async () => {
     if (!getRoute().isOptionsPage) return;
     const credTextarea = Array.from(document.querySelectorAll("textarea")).find((ta) => ta.value.includes("&api_key=") && ta.value.includes("&user_id="));
-    if (credTextarea) {
-      try {
-        const params = new URLSearchParams(credTextarea.value.replace(/&amp;/g, "&"));
-        const apiKey = params.get("api_key");
-        const userId = params.get("user_id");
-        if (apiKey && userId) {
-          const isValid = await validateCredentials(apiKey, userId);
-          if (isValid) {
-            await GM.setValue(API_KEY_NAME, apiKey);
-            await GM.setValue(USER_ID_NAME, userId);
-            const banner = document.createElement("div");
-            banner.textContent = "Rule34 Combined Scripts: API Key and User ID validated and saved!";
-            Object.assign(banner.style, { backgroundColor: "#4CAF50", color: "white", padding: "15px", textAlign: "center", position: "fixed", top: "0", left: "0", width: "100%", zIndex: "10000", fontSize: "16px" });
-            document.body.prepend(banner);
-            setTimeout(() => banner.remove(), CONSTANTS.BANNER_DISPLAY_MS);
-          } else {
-            alert("Invalid API credentials. Please check and try again.");
-          }
-        }
-      } catch (e) {
-        console.error("[Userscript] Could not parse API credentials.", e);
+    if (!credTextarea) return;
+    try {
+      const parsed = parseApiKeyInput(credTextarea.value);
+      if (!parsed.ok) return;
+      const isValid = await validateCredentials(parsed.apiKey, parsed.userId);
+      if (isValid) {
+        await saveApiCredentials(parsed.apiKey, parsed.userId);
+        const banner = document.createElement("div");
+        banner.textContent = "Rule34 Combined Scripts: API Key and User ID validated and saved!";
+        Object.assign(banner.style, { backgroundColor: "#4CAF50", color: "white", padding: "15px", textAlign: "center", position: "fixed", top: "0", left: "0", width: "100%", zIndex: "10000", fontSize: "16px" });
+        document.body.prepend(banner);
+        setTimeout(() => banner.remove(), CONSTANTS.BANNER_DISPLAY_MS);
+      } else {
+        alert("Invalid API credentials. Please check and try again.");
       }
+    } catch (e) {
+      console.error("[Userscript] Could not parse API credentials.", e);
     }
-  }
-  function showApiKeyPrompt() {
+  };
+  var showApiKeyPrompt = () => {
     const lastReminder = safeStorageGet(REMINDER_KEY);
     if (lastReminder && Date.now() - parseInt(lastReminder, 10) < 24 * 60 * 60 * 1e3) return;
     GM_addStyle(API_MODAL_CSS);
     const overlay = document.createElement("div");
     overlay.id = "r34-modal-overlay";
     overlay.innerHTML = `
-            <div id="r34-modal-content">
-                <p>For the "Restore Deleted Post" feature, this script now needs an API key. Please generate one or enter it manually.</p>
-                <div id="r34-modal-buttons">
-                    <button id="r34-manual-btn">Enter Manually</button>
-                    <button id="r34-generate-btn">Go to Options Page</button>
-                    <button id="r34-later-btn">Remind Later</button>
-                </div>
-                <div id="r34-manual-input" style="display: none;">
-                    <p style="font-size: 0.9em;">Copy the full text from the 'API Access Credentials' box and paste it here.</p>
-                    <input type="text" id="r34-credential-input" placeholder="&api_key=...&user_id=...">
-                    <button id="r34-save-manual-btn">Save & Reload</button>
-                </div>
-            </div>`;
+        <div id="r34-modal-content">
+            <p>For "Restore Deleted Post" and faster FastView++ lookups, this script can use a rule34 API key. You can also enter or change it later in the panel under "API key".</p>
+            <div id="r34-modal-buttons">
+                <button id="r34-manual-btn">Enter Manually</button>
+                <button id="r34-generate-btn">Go to Options Page</button>
+                <button id="r34-later-btn">Remind Later</button>
+            </div>
+            <div id="r34-manual-input" style="display: none;">
+                <p style="font-size: 0.9em;">Copy the full text from the 'API Access Credentials' box and paste it here.</p>
+                <input type="text" id="r34-credential-input" placeholder="&api_key=...&user_id=...">
+                <button id="r34-save-manual-btn">Save & Reload</button>
+            </div>
+        </div>`;
     document.body.appendChild(overlay);
-    document.getElementById("r34-generate-btn").addEventListener("click", () => window.location.href = "https://rule34.xxx/index.php?page=account&s=options");
+    document.getElementById("r34-generate-btn").addEventListener("click", () => {
+      window.location.href = "https://rule34.xxx/index.php?page=account&s=options";
+    });
     document.getElementById("r34-manual-btn").addEventListener("click", () => {
       document.getElementById("r34-modal-buttons").style.display = "none";
       document.getElementById("r34-manual-input").style.display = "block";
@@ -1735,38 +1882,33 @@
     document.getElementById("r34-save-manual-btn").addEventListener("click", async () => {
       const credString = document.getElementById("r34-credential-input").value.trim();
       if (!credString) return;
-      try {
-        const params = new URLSearchParams(credString.startsWith("?") ? credString : "?" + credString);
-        const apiKey = params.get("api_key");
-        const userId = params.get("user_id");
-        if (apiKey && userId) {
-          const isValid = await validateCredentials(apiKey, userId);
-          if (isValid) {
-            await GM.setValue(API_KEY_NAME, apiKey);
-            await GM.setValue(USER_ID_NAME, userId);
-            alert("API Key and User ID validated and saved! The page will now reload.");
-            location.reload();
-          } else {
-            alert("Invalid credentials. Please check and try again.");
-          }
-        } else alert("Invalid format. Please paste the full string.");
-      } catch {
-        alert("Could not parse the provided string.");
+      const existing = await getStoredCredentials();
+      const parsed = parseApiKeyInput(credString, existing.userId);
+      if (!parsed.ok) {
+        alert("Invalid format. Please paste the full string.");
+        return;
+      }
+      const isValid = await validateCredentials(parsed.apiKey, parsed.userId);
+      if (isValid) {
+        await saveApiCredentials(parsed.apiKey, parsed.userId);
+        alert("API Key and User ID validated and saved! The page will now reload.");
+        location.reload();
+      } else {
+        alert("Invalid credentials. Please check and try again.");
       }
     });
-  }
-  async function checkApiKey() {
+  };
+  var checkApiKey = async () => {
     if (getRoute().isOptionsPage) return true;
-    const apiKey = await GM.getValue(API_KEY_NAME);
-    const userId = await GM.getValue(USER_ID_NAME);
+    const { apiKey, userId } = await getStoredCredentials();
     if (!apiKey || !userId) {
       console.log("Rule34 Combined Scripts: API key or User ID not found. Displaying prompt.");
       showApiKeyPrompt();
       return false;
     }
     return true;
-  }
-  async function restoreDeletedPost() {
+  };
+  var restoreDeletedPost = async () => {
     try {
       const notice = document.querySelector(".status-notice");
       if (!notice || !notice.innerText.includes("This post was deleted.")) return;
@@ -1774,8 +1916,7 @@
       const existingContainer = document.getElementById("fit-to-screen");
       if (existingContainer && existingContainer.dataset.r34thRestored === postId) return;
       if (!postId) return;
-      const apiKey = await GM.getValue(API_KEY_NAME, "");
-      const userId = await GM.getValue(USER_ID_NAME, "");
+      const { apiKey, userId } = await getStoredCredentials();
       const apiUrl = buildApiUrl({
         page: "dapi",
         s: "post",
@@ -1836,8 +1977,7 @@
         container.innerHTML = "";
         container.appendChild(mediaElement);
         container.dataset.r34thRestored = postId;
-        notice.innerText += `
-[Userscript] Restored deleted media.`;
+        notice.innerText += "\n[Userscript] Restored deleted media.";
       }
     } catch (err) {
       const notice = document.querySelector(".status-notice");
@@ -1849,7 +1989,7 @@
       }
       console.warn("[Userscript] Could not restore deleted post:", err);
     }
-  }
+  };
 
   // src/saved-searches.js
   var STORAGE_KEY = "r34_saved_searches";
@@ -1941,8 +2081,51 @@
     return saveSearch(url);
   };
 
+  // src/tuning.js
+  var TUNING_KEY = "r34_scroll_tuning";
+  var TUNING_DEFAULTS = {
+    loadDistance: 600,
+    // px vor dem Seitenende: nächste Seite laden
+    preloadDistance: 2200,
+    // px vor dem Seitenende: nächste Seite vorladen
+    parkDistance: 4e3,
+    // px außerhalb des Fensters: Seite parken (entladen)
+    parkEnabled: true,
+    // weit entfernte Seiten parken
+    pageDividers: true
+    // „Page N“-Trenner zwischen den Seiten
+  };
+  var TUNING_LIMITS = {
+    loadDistance: { min: 0, max: 5e3, step: 50 },
+    preloadDistance: { min: 0, max: 1e4, step: 50 },
+    parkDistance: { min: 0, max: 2e4, step: 50 }
+  };
+  var clampInt = (value, fallback, { min, max }) => {
+    if (value === void 0 || value === null || value === "") return fallback;
+    const n = Number(value);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(max, Math.max(min, Math.round(n)));
+  };
+  var normalizeTuning = (input) => {
+    const src = input && typeof input === "object" && !Array.isArray(input) ? input : {};
+    const out = { ...TUNING_DEFAULTS };
+    Object.keys(TUNING_LIMITS).forEach((key) => {
+      out[key] = clampInt(src[key], TUNING_DEFAULTS[key], TUNING_LIMITS[key]);
+    });
+    ["parkEnabled", "pageDividers"].forEach((key) => {
+      if (typeof src[key] === "boolean") out[key] = src[key];
+    });
+    return out;
+  };
+  var loadTuning = () => normalizeTuning(readJson(TUNING_KEY, {}));
+  var saveTuning = (input) => {
+    const next = normalizeTuning(input);
+    safeStorageSet(TUNING_KEY, JSON.stringify(next));
+    return next;
+  };
+
   // src/version.js
-  var VERSION = "5.45";
+  var VERSION = "5.46";
 
   // src/panel.js
   var PANEL_TAB_KEY = "r34_panel_tab";
@@ -1952,6 +2135,9 @@
     visual: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 16l5-5 4 4 3-3 6 6" stroke-linecap="round"/></svg>',
     smartskip: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.4" fill="currentColor"/></svg>',
     saved: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6 3h12v18l-6-4-6 4z"/></svg>',
+    scroll: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v14"/><path d="M6 12l6 6 6-6"/></svg>',
+    eye: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+    key: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l2.5 2.5M14 9l2 2"/></svg>',
     help: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.4"/><circle cx="12" cy="17" r=".8" fill="currentColor"/></svg>',
     lock: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>'
   };
@@ -1972,7 +2158,13 @@
       id: "visual",
       title: "Visual",
       icon: ICONS.visual,
-      keys: ["collapsibleHeader", "hideBlacklisted", "hideEmptyThumbSpans", "faviconChanger", "pageIndicator", "removeThumbTitles", "cleanupFavoritesArtifacts", "favoriteMarker", "thumbOverlay"]
+      keys: ["collapsibleHeader", "hideBlacklisted", "hideEmptyThumbSpans", "faviconChanger", "pageIndicator", "removeThumbTitles", "cleanupFavoritesArtifacts", "favoriteMarker", "thumbOverlay", "fastView"]
+    },
+    {
+      id: "tracking",
+      title: "Viewed & downloaded",
+      icon: ICONS.eye,
+      keys: ["trackViewed", "trackDownloaded", "thumbMarks"]
     }
   ];
   var DESCRIPTIONS = {
@@ -1992,9 +2184,19 @@
     cleanupFavoritesArtifacts: "R\xE4umt L\xFCcken/Reste auf Favoriten-Seiten auf",
     favoriteMarker: "Markiert favorisierte Posts auf Suchergebnis-Seiten",
     thumbOverlay: "Zeigt Tags beim Hovern \xFCber Thumbnails",
-    infiniteScroll: "L\xE4dt Suchergebnis-Seiten automatisch nach (ersetzt Pagetual)"
+    infiniteScroll: "L\xE4dt Suchergebnis-Seiten automatisch nach (ersetzt Pagetual)",
+    fastView: "\xD6ffnet Posts per Rechtsklick sofort im Overlay (Pfeiltasten, Mausrad)",
+    trackViewed: "Merkt sich ge\xF6ffnete Posts lokal und markiert sie mit einem Auge",
+    trackDownloaded: "Merkt sich heruntergeladene Posts lokal und markiert sie mit \u2713",
+    thumbMarks: "Zeigt die Viewed-/Downloaded-Markierung auf Thumbnails"
   };
-  var featureLabel = (key) => key.replace(/([A-Z])/g, " $1").replace(/^./, (str) => str.toUpperCase());
+  var LABELS = {
+    fastView: "FastView++ (instant viewer)",
+    trackViewed: "Remember viewed posts",
+    trackDownloaded: "Remember downloaded posts",
+    thumbMarks: "Viewed / downloaded marks on thumbnails"
+  };
+  var featureLabel = (key) => LABELS[key] || key.replace(/([A-Z])/g, " $1").replace(/^./, (str) => str.toUpperCase());
   var setClass = (el, cls, on) => {
     if (!el || !el.classList) return;
     if (on) {
@@ -2068,9 +2270,14 @@
     const cancelBtn = panel.querySelector(".r34-cancel");
     const saveBtn = panel.querySelector(".r34-save");
     const fields = {};
+    const tuningFields = {};
     const pages = {};
     const navButtons = {};
     let savedHost = null;
+    let apiInput = null;
+    let apiStatusEl = null;
+    let apiTestBtn = null;
+    let apiRemoveBtn = null;
     let dirty = false;
     let discardArmed = 0;
     let dirtyTimer = null;
@@ -2099,6 +2306,21 @@
       dirtyNote.textContent = "Unsaved changes";
       dirtyNote.style.display = "";
     };
+    const createSwitch = (id, checked, onChange) => {
+      const sw = document.createElement("label");
+      sw.className = "r34-sw";
+      sw.htmlFor = id;
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.id = id;
+      input.checked = !!checked;
+      input.addEventListener("change", onChange);
+      const track = document.createElement("span");
+      track.className = "r34-sw-track";
+      sw.appendChild(input);
+      sw.appendChild(track);
+      return { sw, input };
+    };
     const makeFeatureRow = (key) => {
       const row = document.createElement("div");
       row.className = "r34-panel-row";
@@ -2117,19 +2339,8 @@
       }
       const ctl = document.createElement("div");
       ctl.className = "r34-panel-ctl";
-      const sw = document.createElement("label");
-      sw.className = "r34-sw";
-      sw.htmlFor = id;
-      const input = document.createElement("input");
-      input.type = "checkbox";
-      input.id = id;
+      const { sw, input } = createSwitch(id, CONFIG[key], markDirty);
       input.name = key;
-      input.checked = !!CONFIG[key];
-      input.addEventListener("change", markDirty);
-      const track = document.createElement("span");
-      track.className = "r34-sw-track";
-      sw.appendChild(input);
-      sw.appendChild(track);
       ctl.appendChild(sw);
       row.appendChild(label);
       row.appendChild(ctl);
@@ -2171,6 +2382,198 @@
       row.appendChild(label);
       row.appendChild(ctl);
       return row;
+    };
+    const makeNumberRow = (key, labelText, hintText, limit) => {
+      const row = document.createElement("div");
+      row.className = "r34-panel-row";
+      row.dataset.key = key;
+      const inputId = "r34-panel-num-" + key;
+      const label = document.createElement("label");
+      label.className = "r34-panel-label";
+      label.htmlFor = inputId;
+      const title = document.createElement("span");
+      title.textContent = labelText;
+      label.appendChild(title);
+      if (hintText) {
+        const hint = document.createElement("small");
+        hint.textContent = hintText;
+        label.appendChild(hint);
+      }
+      const ctl = document.createElement("div");
+      ctl.className = "r34-panel-ctl";
+      const input = document.createElement("input");
+      input.type = "number";
+      input.className = "r34-panel-num";
+      input.id = inputId;
+      input.name = key;
+      input.min = String(limit.min);
+      input.max = String(limit.max);
+      input.step = String(limit.step);
+      input.inputMode = "numeric";
+      input.addEventListener("input", markDirty);
+      input.addEventListener("change", markDirty);
+      const unit = document.createElement("span");
+      unit.className = "r34-panel-unit";
+      unit.textContent = "px";
+      ctl.appendChild(input);
+      ctl.appendChild(unit);
+      row.appendChild(label);
+      row.appendChild(ctl);
+      tuningFields[key] = input;
+      return row;
+    };
+    const makeTuningSwitchRow = (key, labelText, hintText) => {
+      const row = document.createElement("div");
+      row.className = "r34-panel-row";
+      row.dataset.key = key;
+      const id = "r34-panel-tune-" + key;
+      const label = document.createElement("label");
+      label.className = "r34-panel-label";
+      label.htmlFor = id;
+      const title = document.createElement("span");
+      title.textContent = labelText;
+      label.appendChild(title);
+      if (hintText) {
+        const hint = document.createElement("small");
+        hint.textContent = hintText;
+        label.appendChild(hint);
+      }
+      const ctl = document.createElement("div");
+      ctl.className = "r34-panel-ctl";
+      const { sw, input } = createSwitch(id, loadTuning()[key], markDirty);
+      input.name = key;
+      ctl.appendChild(sw);
+      row.appendChild(label);
+      row.appendChild(ctl);
+      tuningFields[key] = input;
+      return row;
+    };
+    const makeScrollPage = () => {
+      const page = document.createElement("div");
+      page.className = "r34-panel-page";
+      const card = document.createElement("div");
+      card.className = "r34-panel-card";
+      card.appendChild(makeNumberRow(
+        "loadDistance",
+        "Start loading the next page",
+        "Distance before the end of the page at which the next page starts loading.",
+        TUNING_LIMITS.loadDistance
+      ));
+      card.appendChild(makeNumberRow(
+        "preloadDistance",
+        "Preload distance",
+        "Distance before the end of the page at which the next page is preloaded in the background. Set it higher than the load distance.",
+        TUNING_LIMITS.preloadDistance
+      ));
+      card.appendChild(makeTuningSwitchRow(
+        "parkEnabled",
+        "Unload far-away pages",
+        "Park pages far outside the window to save memory. Their height stays, so the scroll position does not jump."
+      ));
+      card.appendChild(makeNumberRow(
+        "parkDistance",
+        "Unload distance",
+        "Distance outside the window before a page is unloaded.",
+        TUNING_LIMITS.parkDistance
+      ));
+      card.appendChild(makeTuningSwitchRow(
+        "pageDividers",
+        '"Page N" dividers',
+        'Show a small "Page N" line between the loaded pages.'
+      ));
+      page.appendChild(card);
+      return page;
+    };
+    const setApiStatus = (text, kind) => {
+      if (!apiStatusEl) return;
+      apiStatusEl.textContent = text;
+      apiStatusEl.className = "r34-panel-apikey-status" + (kind ? " r34-panel-apikey-" + kind : "");
+    };
+    const renderApiState = () => {
+      if (!apiStatusEl) return;
+      const creds = getStoredCredentialsSync();
+      const on = !!(creds.apiKey && creds.userId);
+      if (apiTestBtn) apiTestBtn.disabled = !on;
+      if (apiRemoveBtn) apiRemoveBtn.disabled = !on;
+      if (on) setApiStatus("\u2713 A key is saved in this browser (user ID " + creds.userId + ").", "ok");
+      else setApiStatus("No key \u2013 the script uses the normal pages, as always.", "");
+    };
+    const makeApiPage = () => {
+      const page = document.createElement("div");
+      page.className = "r34-panel-page";
+      const card = document.createElement("div");
+      card.className = "r34-panel-card r34-panel-plain r34-panel-api";
+      card.innerHTML = [
+        '<div class="r34-panel-apihero">',
+        `<div class="r34-panel-apiicon">${ICONS.key}</div>`,
+        "<div><b>Optional.</b> The script works without a key \u2013 nothing is missing if you leave this empty.</div>",
+        "</div>",
+        `<div class="r34-panel-cardhead">What it's for</div>`,
+        "<p>rule34 offers an API: the same posts as plain data instead of whole web pages. With your key, the script uses it for FastView++ (finding the file) and for restoring deleted posts.</p>",
+        "<p>That is far less for rule34 to send \u2013 fewer Cloudflare checks and quicker background work. Anything that does not work through the API uses the normal pages.</p>",
+        '<div class="r34-panel-cardhead">Your key</div>',
+        "<p>On rule34: <b>My Account \u2192 Options \u2192 API access</b>. Copy the whole line \u2013 it starts with <code>&amp;api_key=</code> \u2013 and paste it here.</p>",
+        '<div class="r34-panel-apikey-row">',
+        '<input type="password" class="r34-panel-apikey-input" placeholder="&amp;api_key=\u2026&amp;user_id=\u2026" autocomplete="off" spellcheck="false" aria-label="Your rule34 API key line">',
+        '<button type="button" class="r34-panel-action r34-primary r34-panel-apikey-save">Save key</button>',
+        "</div>",
+        '<div class="r34-panel-apikey-status" role="status"></div>',
+        '<div class="r34-panel-apikey-actions">',
+        '<button type="button" class="r34-panel-pillbtn r34-panel-apikey-test">Test the key</button>',
+        '<button type="button" class="r34-panel-pillbtn r34-panel-apikey-remove">Remove key</button>',
+        "</div>",
+        "<p>Your key is only sent to rule34's own API (api.rule34.xxx) \u2013 nowhere else. It stays in this browser; \u201CRemove key\u201D deletes it right away. rule34's API rules: one key per person, no ads or paywalls.</p>",
+        '<p class="r34-panel-api-terms">FastView++ also works without a key (HTML fallback).</p>'
+      ].join("");
+      apiInput = card.querySelector(".r34-panel-apikey-input");
+      apiStatusEl = card.querySelector(".r34-panel-apikey-status");
+      apiTestBtn = card.querySelector(".r34-panel-apikey-test");
+      apiRemoveBtn = card.querySelector(".r34-panel-apikey-remove");
+      const saveKeyBtn = card.querySelector(".r34-panel-apikey-save");
+      saveKeyBtn.addEventListener("click", async () => {
+        const existing = await getStoredCredentials();
+        const parsed = parseApiKeyInput(apiInput.value, existing.userId);
+        if (!parsed.ok) {
+          const message = parsed.error === "empty" ? "Paste your rule34 API line first." : parsed.error === "user" ? "The line needs a user_id \u2013 copy the whole line from Options." : "That does not look like an API line \u2013 it must contain api_key= and user_id=.";
+          setApiStatus(message, "bad");
+          return;
+        }
+        const saved = await saveApiCredentials(parsed.apiKey, parsed.userId);
+        if (!saved) {
+          setApiStatus("Could not save the key in this browser.", "bad");
+          return;
+        }
+        apiInput.value = "";
+        const prompt = document.getElementById("r34-modal-overlay");
+        if (prompt && prompt.querySelector && prompt.querySelector("#r34-credential-input")) prompt.remove();
+        renderApiState();
+        setApiStatus("Saved in this browser. \u201CTest the key\u201D checks it with rule34.", "ok");
+      });
+      apiInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          saveKeyBtn.click();
+        }
+      });
+      apiTestBtn.addEventListener("click", async () => {
+        const creds = await getStoredCredentials();
+        if (!creds.apiKey || !creds.userId) {
+          renderApiState();
+          return;
+        }
+        apiTestBtn.disabled = true;
+        setApiStatus("Asking rule34\u2026", "");
+        const ok = await validateCredentials(creds.apiKey, creds.userId);
+        setApiStatus(ok ? "\u2713 It works \u2013 rule34 answered." : "rule34 did not accept it. Paste the line from Options again \u2013 or remove the key.", ok ? "ok" : "bad");
+        apiTestBtn.disabled = false;
+      });
+      apiRemoveBtn.addEventListener("click", async () => {
+        await removeApiCredentials();
+        renderApiState();
+        setApiStatus("Key removed. The script uses the normal pages again.", "");
+      });
+      page.appendChild(card);
+      return page;
     };
     const makeSmartSkipPage = () => {
       const page = document.createElement("div");
@@ -2277,6 +2680,10 @@
         '<p><span class="r34-panel-keys"><kbd>Alt</kbd> + <kbd>P</kbd></span> shows or hides the panel button. A right-click on the button hides it completely \u2013 <span class="r34-panel-keys"><kbd>Alt</kbd> + <kbd>P</kbd></span> brings it back.</p>',
         '<div class="r34-panel-cardhead">SmartSkip+</div>',
         "<p>Turn the blacklist on or off and edit your rules in the SmartSkip+ section. Changes apply live, no reload needed.</p>",
+        '<div class="r34-panel-cardhead">FastView++</div>',
+        "<p>Right-click a thumbnail to open the post in the overlay. Use the arrow keys or the mouse wheel to move on; right-click or Esc closes it. The Download button marks the post as downloaded.</p>",
+        '<div class="r34-panel-cardhead">Viewed &amp; downloaded</div>',
+        "<p>Opened posts get an eye mark, downloaded posts a green check on the thumbnail. Both lists stay in this browser.</p>",
         '<p class="r34-panel-ver">All settings stay in this browser.</p>'
       ].join("");
       page.appendChild(card);
@@ -2288,6 +2695,8 @@
       icon: group.icon,
       build: () => makeFeaturePage(group)
     })).concat([
+      { id: "scroll", title: "Infinite scroll", icon: ICONS.scroll, build: makeScrollPage },
+      { id: "api", title: "API key", icon: ICONS.key, build: makeApiPage },
       { id: "smartskip", title: "SmartSkip+", icon: ICONS.smartskip, build: makeSmartSkipPage },
       { id: "saved", title: "Saved searches", icon: ICONS.saved, build: makeSavedPage },
       { id: "help", title: "Help", icon: ICONS.help, build: makeHelpPage }
@@ -2320,6 +2729,7 @@
       } catch {
       }
       if (id === "saved") renderSavedSearches();
+      if (id === "api") renderApiState();
       TAG.updatePanelState();
     }
     const searchIndex = [];
@@ -2340,6 +2750,12 @@
       { sec: "smartskip", key: "toggleSkip", label: "SmartSkip+ toggle", hint: "Turn the tag blacklist on or off" },
       { sec: "smartskip", key: "editTags", label: "Edit blacklist rules", hint: "Rules with AND / OR / NOT and wildcards" },
       { sec: "smartskip", key: "importCookie", label: "Import cookie", hint: "Import tags from your tag_blacklist cookie" },
+      { sec: "scroll", key: "loadDistance", label: "Start loading the next page", hint: "Distance before the page end at which the next page starts loading (px)" },
+      { sec: "scroll", key: "preloadDistance", label: "Preload distance", hint: "Distance before the page end at which the next page is preloaded (px)" },
+      { sec: "scroll", key: "parkEnabled", label: "Unload far-away pages", hint: "Park pages far outside the window to save memory" },
+      { sec: "scroll", key: "parkDistance", label: "Unload distance", hint: "Distance outside the window before a page is unloaded (px)" },
+      { sec: "scroll", key: "pageDividers", label: "Page N dividers", hint: "Show a small Page N line between the loaded pages" },
+      { sec: "api", key: null, label: "API key (optional)", hint: "Save, test or remove your rule34 API key \u2013 only sent to rule34" },
       { sec: "saved", key: null, label: "Saved searches", hint: "Open or remove saved searches" },
       { sec: "help", key: null, label: "Help", hint: "Shortcuts and about this panel" }
     ].forEach((item) => {
@@ -2416,6 +2832,14 @@
       Object.keys(fields).forEach((key) => {
         fields[key].checked = !!CONFIG[key];
       });
+      const tuning = loadTuning();
+      Object.keys(tuningFields).forEach((key) => {
+        const input = tuningFields[key];
+        if (!input) return;
+        if (input.type === "checkbox") input.checked = !!tuning[key];
+        else input.value = String(tuning[key]);
+      });
+      if (apiInput) apiInput.value = "";
       resetDirtyState();
       searchBox.value = "";
     };
@@ -2472,6 +2896,13 @@
         newConfig[key] = fields[key] ? !!fields[key].checked : !!CONFIG[key];
       });
       safeStorageSet("r34_feature_flags", JSON.stringify(newConfig));
+      const nextTuning = {};
+      Object.keys(tuningFields).forEach((key) => {
+        const input = tuningFields[key];
+        if (!input) return;
+        nextTuning[key] = input.type === "checkbox" ? !!input.checked : Number(input.value);
+      });
+      saveTuning(nextTuning);
       try {
         if (typeof location !== "undefined" && typeof location.reload === "function") location.reload();
       } catch {
@@ -3501,12 +3932,9 @@
   // src/infinite-scroll.js
   var THROTTLE_MS = 200;
   var FETCH_DELAY_MS = 250;
-  var BOTTOM_THRESHOLD = 600;
-  var PRELOAD_THRESHOLD = 2200;
   var FETCH_TIMEOUT_MS = 3e4;
   var PRELOAD_TIMEOUT_MS = 12e3;
   var AUTO_CONTINUE_DELAY_MS = 400;
-  var PARK_DISTANCE_PX = 4e3;
   var MAX_RETRIES = 3;
   var RETRY_BASE_MS = 2500;
   var ROUTE_RECHECK_DEBOUNCE_MS = 150;
@@ -3661,6 +4089,7 @@
   };
   var setupInfiniteScroll = () => {
     GM_addStyle(INFINITE_SCROLL_CSS);
+    const tuning = loadTuning();
     const state = {
       baseUrl: null,
       currentPage: 0,
@@ -3867,14 +4296,16 @@
       }
       const parent = list.parentNode;
       if (parent) {
-        const firstDivider = makeDivider(info2.page + 1, true);
-        parent.insertBefore(firstDivider, list);
-        layout.dividers.add(firstDivider);
+        if (tuning.pageDividers) {
+          const firstDivider = makeDivider(info2.page + 1, true);
+          parent.insertBefore(firstDivider, list);
+          layout.dividers.add(firstDivider);
+        }
         const status = createStatusEl();
         parent.insertBefore(status, list.nextSibling);
         layout.statusEl = status;
       }
-      if (typeof IntersectionObserver !== "undefined") {
+      if (tuning.parkEnabled && typeof IntersectionObserver !== "undefined") {
         layout.observer = new IntersectionObserver((entries) => {
           entries.forEach((entry) => {
             const block = entry.target;
@@ -3885,7 +4316,7 @@
               parkBlock(block, layout.parked);
             }
           });
-        }, { rootMargin: `${PARK_DISTANCE_PX}px 0px ${PARK_DISTANCE_PX}px 0px` });
+        }, { rootMargin: `${tuning.parkDistance}px 0px ${tuning.parkDistance}px 0px` });
         layout.blocks.forEach((block) => layout.observer.observe(block));
       }
       state.layout = layout;
@@ -4211,15 +4642,15 @@
         const status = layout.statusEl;
         const parent = status && status.parentNode || layout.firstBlock.parentNode;
         if (parent) {
-          const divider = makeDivider(page + 1);
+          const divider = tuning.pageDividers ? makeDivider(page + 1) : null;
           if (status && status.parentNode === parent) {
-            parent.insertBefore(divider, status);
+            if (divider) parent.insertBefore(divider, status);
             parent.insertBefore(block, status);
           } else {
-            parent.appendChild(divider);
+            if (divider) parent.appendChild(divider);
             parent.appendChild(block);
           }
-          layout.dividers.add(divider);
+          if (divider) layout.dividers.add(divider);
           layout.blocks.add(block);
           if (layout.observer) layout.observer.observe(block);
         } else {
@@ -4269,13 +4700,13 @@
       if (!state.hasMore || state.isLoading || state.paused || state.retryTimer || state.retryBlocked || state.challengePending) return;
       const docEl = document.documentElement;
       const remaining = docEl.scrollHeight - (window.innerHeight + window.scrollY);
-      if (remaining <= BOTTOM_THRESHOLD) {
+      if (remaining <= tuning.loadDistance) {
         if (state.fetchTimer) clearTimeout(state.fetchTimer);
         state.fetchTimer = setTimeout(() => {
           state.fetchTimer = null;
           loadMore();
         }, FETCH_DELAY_MS);
-      } else if (remaining <= PRELOAD_THRESHOLD) {
+      } else if (remaining <= tuning.preloadDistance) {
         preloadNext();
       }
     };
@@ -4507,6 +4938,993 @@
     return { check: perfCheck };
   };
 
+  // src/stats.js
+  var VIEWED_KEY = "r34_viewed_posts";
+  var DOWNLOADED_KEY = "r34_downloaded_posts";
+  var UNSEEN_KEY = "r34_unseen_posts";
+  var STATS_REV_KEY = "r34_stats_rev";
+  var STATS_LIMIT = 5e4;
+  var LEGACY_KEYS = {
+    viewed: "steamy34_viewed",
+    downloaded: "steamy34_downloaded",
+    unseen: "steamy34_unseen"
+  };
+  var lastReadFailed = false;
+  var gmRead = (key) => {
+    lastReadFailed = false;
+    try {
+      if (typeof GM_getValue === "function") {
+        const value = GM_getValue(key, null);
+        if (value === void 0) lastReadFailed = true;
+        return value === null ? void 0 : value;
+      }
+    } catch {
+      lastReadFailed = true;
+    }
+    return void 0;
+  };
+  var gmWrite = (key, value) => {
+    try {
+      if (typeof GM_setValue === "function") {
+        GM_setValue(key, value);
+        return true;
+      }
+    } catch {
+    }
+    return false;
+  };
+  var asMap = (value) => value && typeof value === "object" && !Array.isArray(value) ? { ...value } : null;
+  var readMap = (ownKey, legacyKey) => {
+    const own = asMap(gmRead(ownKey));
+    if (own) return own;
+    if (lastReadFailed) return {};
+    const legacy = asMap(gmRead(legacyKey));
+    if (legacy) {
+      gmWrite(ownKey, legacy);
+      return legacy;
+    }
+    return {};
+  };
+  var viewed = null;
+  var downloaded = null;
+  var unseen = null;
+  var viewedPending = {};
+  var viewedSaveTimer = null;
+  var revSeen = null;
+  var touchedNow = /* @__PURE__ */ new Set();
+  var ensureLoaded = () => {
+    if (!viewed) viewed = readMap(VIEWED_KEY, LEGACY_KEYS.viewed);
+    if (!downloaded) downloaded = readMap(DOWNLOADED_KEY, LEGACY_KEYS.downloaded);
+    if (!unseen) unseen = readMap(UNSEEN_KEY, LEGACY_KEYS.unseen);
+  };
+  var trimMap = (map) => {
+    const ids = Object.keys(map);
+    if (ids.length <= STATS_LIMIT) return;
+    ids.sort((a, b) => map[a] - map[b]).slice(0, ids.length - STATS_LIMIT).forEach((id) => {
+      delete map[id];
+    });
+  };
+  var bumpRev = () => {
+    const now = Date.now();
+    revSeen = now;
+    gmWrite(STATS_REV_KEY, now);
+  };
+  var setUnseen = (id, on) => {
+    ensureLoaded();
+    if (!!unseen[id] === on) return;
+    if (on) unseen[id] = Date.now();
+    else delete unseen[id];
+    trimMap(unseen);
+    gmWrite(UNSEEN_KEY, unseen);
+  };
+  var getUnseen = () => {
+    ensureLoaded();
+    return unseen;
+  };
+  var isViewed = (id) => {
+    if (!id) return false;
+    ensureLoaded();
+    return !!viewed[String(id)];
+  };
+  var isDownloaded = (id) => {
+    if (!id) return false;
+    ensureLoaded();
+    return !!downloaded[String(id)];
+  };
+  var isSeen = (id, done) => isViewed(id) || !!done && !getUnseen()[String(id)];
+  var saveViewed = () => {
+    if (viewedSaveTimer) {
+      clearTimeout(viewedSaveTimer);
+      viewedSaveTimer = null;
+    }
+    const pendingIds = Object.keys(viewedPending);
+    if (!pendingIds.length) return;
+    ensureLoaded();
+    const fresh = asMap(gmRead(VIEWED_KEY));
+    if (lastReadFailed) return;
+    const merged = { ...fresh || {}, ...viewed, ...viewedPending };
+    pendingIds.forEach((id) => {
+      delete viewedPending[id];
+    });
+    trimMap(merged);
+    viewed = merged;
+    gmWrite(VIEWED_KEY, viewed);
+    bumpRev();
+  };
+  var flushStats = () => {
+    if (Object.keys(viewedPending).length) saveViewed();
+  };
+  var scheduleViewedSave = () => {
+    if (viewedSaveTimer) clearTimeout(viewedSaveTimer);
+    viewedSaveTimer = setTimeout(() => {
+      viewedSaveTimer = null;
+      saveViewed();
+    }, 1200);
+  };
+  var rememberView = (id) => {
+    if (!id) return;
+    const key = String(id);
+    touchedNow.add(key);
+    if (!CONFIG.trackViewed) return;
+    ensureLoaded();
+    if (unseen[key]) setUnseen(key, false);
+    viewed[key] = Date.now();
+    viewedPending[key] = viewed[key];
+    scheduleViewedSave();
+  };
+  var rememberDownload = (id) => {
+    if (!id) return;
+    const key = String(id);
+    touchedNow.add(key);
+    if (!CONFIG.trackDownloaded) return;
+    ensureLoaded();
+    const fresh = asMap(gmRead(DOWNLOADED_KEY));
+    if (lastReadFailed) return;
+    downloaded = { ...fresh || {}, ...downloaded, [key]: Date.now() };
+    trimMap(downloaded);
+    gmWrite(DOWNLOADED_KEY, downloaded);
+    bumpRev();
+  };
+  var setViewed = (id, on) => {
+    if (!id) return;
+    const key = String(id);
+    ensureLoaded();
+    if (on) {
+      touchedNow.add(key);
+      setUnseen(key, false);
+      if (!CONFIG.trackViewed) return;
+      viewed[key] = viewedPending[key] = Date.now();
+      scheduleViewedSave();
+      return;
+    }
+    delete viewedPending[key];
+    delete viewed[key];
+    touchedNow.delete(key);
+    const fresh = asMap(gmRead(VIEWED_KEY));
+    if (!lastReadFailed && fresh) {
+      delete fresh[key];
+      viewed = { ...fresh, ...viewed };
+    }
+    delete viewed[key];
+    if (isDownloaded(key)) setUnseen(key, true);
+    gmWrite(VIEWED_KEY, viewed);
+    bumpRev();
+  };
+  var thumbPostId = (thumb) => {
+    if (!thumb) return null;
+    if (thumb.id && /^p\d+$/.test(thumb.id)) return thumb.id.slice(1);
+    const a = thumb.querySelector?.('a[href*="page=post"][href*="id="], a[href*="id="], a[id^="p"]');
+    if (a) {
+      if (a.id && /^p\d+$/.test(a.id)) return a.id.slice(1);
+      try {
+        const id = new URL(a.href || a.getAttribute?.("href") || "", location.href).searchParams.get("id");
+        if (id) return id;
+      } catch {
+      }
+    }
+    return null;
+  };
+  var setClass2 = (el, cls, on) => {
+    if (!el || !el.classList) return;
+    try {
+      if (on) el.classList.add(cls);
+      else el.classList.remove(cls);
+    } catch {
+    }
+  };
+  var MARK_SVG = {
+    dl: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 17v3h16v-3"/></svg>',
+    seen: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>'
+  };
+  var markThumbs = (root) => {
+    if (!root) return;
+    if (!CONFIG.trackViewed && !CONFIG.trackDownloaded) return;
+    ensureLoaded();
+    const thumbs = root.matches && root.matches("span.thumb") ? [root] : Array.from(root.querySelectorAll ? root.querySelectorAll("span.thumb") : []);
+    thumbs.forEach((thumb) => {
+      if (!thumb) return;
+      if (!thumb.dataset.r34StatsId) thumb.dataset.r34StatsId = thumbPostId(thumb) || "";
+      const id = thumb.dataset.r34StatsId;
+      const done = !!(CONFIG.trackDownloaded && id && isDownloaded(id));
+      const seen = !!(CONFIG.trackViewed && id && isSeen(id, done));
+      setClass2(thumb, "r34-was-downloaded", done);
+      setClass2(thumb, "r34-was-viewed", seen);
+      setClass2(thumb, "r34-stats-touched", !!id && touchedNow.has(id));
+      const want = done ? "dl" : seen ? "seen" : "";
+      let mark = thumb.querySelector(".r34-stats-mark");
+      if (!want || !CONFIG.thumbMarks) {
+        if (mark) mark.remove();
+        return;
+      }
+      if (!mark) {
+        mark = document.createElement("span");
+        mark.className = "r34-stats-mark";
+        mark.setAttribute("role", "button");
+        mark.addEventListener("click", (e) => {
+          const kind = mark.dataset.kind;
+          if (kind === "seen") {
+            e.preventDefault();
+            e.stopPropagation();
+            const pid = thumb.dataset.r34StatsId || thumbPostId(thumb);
+            setViewed(pid, false);
+            markThumbs(thumb);
+            return;
+          }
+          const link = thumb.querySelector("a[href]");
+          if (link && typeof link.click === "function") link.click();
+          else if (e && typeof e.stopPropagation === "function") e.stopPropagation();
+        });
+        thumb.appendChild(mark);
+      }
+      if (mark.dataset.kind !== want) {
+        mark.dataset.kind = want;
+        mark.className = "r34-stats-mark" + (want === "seen" ? " r34-stats-seen" : "");
+        mark.innerHTML = want === "dl" ? MARK_SVG.dl : MARK_SVG.seen;
+        mark.title = want === "dl" ? "Downloaded \u2013 click to open" : "Viewed \u2013 click to mark as not viewed";
+        mark.setAttribute("aria-label", want === "dl" ? "Downloaded" : "Viewed");
+      }
+    });
+  };
+  var trackCurrentPost = () => {
+    const route = getRoute();
+    if (route.isPostView && route.id) rememberView(String(route.id));
+  };
+  var setupStatsTracking = () => {
+    GM_addStyle(STATS_CSS);
+    window.addEventListener("pagehide", flushStats);
+    window.addEventListener("focus", () => {
+      if (!CONFIG.trackViewed && !CONFIG.trackDownloaded) return;
+      const rev = Number(gmRead(STATS_REV_KEY)) || 0;
+      if (revSeen === null) revSeen = rev;
+      if (rev === revSeen) return;
+      revSeen = rev;
+      viewed = readMap(VIEWED_KEY, LEGACY_KEYS.viewed);
+      downloaded = readMap(DOWNLOADED_KEY, LEGACY_KEYS.downloaded);
+      unseen = readMap(UNSEEN_KEY, LEGACY_KEYS.unseen);
+      markThumbs(document);
+    });
+    document.addEventListener("click", (e) => {
+      if (!CONFIG.trackDownloaded) return;
+      const anchor = e.target && e.target.closest ? e.target.closest("a[href]") : null;
+      if (!anchor) return;
+      const href = anchor.getAttribute("href") || "";
+      const isMediaLink = anchor.hasAttribute("download") || /\.(?:jpe?g|png|gif|webp|bmp|webm|mp4|mov)(?:[?#]|$)/i.test(href);
+      if (!isMediaLink) return;
+      const thumb = anchor.closest("span.thumb");
+      const route = getRoute();
+      const id = thumb && thumbPostId(thumb) || (route.isPostView ? route.id : null);
+      if (!id) return;
+      setTimeout(() => {
+        rememberDownload(id);
+        markThumbs(thumb || document);
+      }, 0);
+    }, true);
+  };
+
+  // src/fastview.js
+  var DEBUG = false;
+  var log = (...args) => {
+    if (DEBUG) console.log("[FastView]", ...args);
+  };
+  var scrub = (url) => String(url).replace(/([?&](?:api_key|user_id)=)[^&]*/g, "$1***");
+  var PREFETCH = {
+    rightMouseDown: true,
+    hover: false,
+    hoverDelay: 300,
+    neighbors: 0,
+    videoBytes: false
+  };
+  var MAX_RETRIES2 = 1;
+  var RETRY_DELAY_MS = 300;
+  var NAVIGATE_THROTTLE_MS = 160;
+  var DRAG_TOLERANCE = 15;
+  var SELECTORS = {
+    thumb: "span.thumb, .post-preview img, .thumbnail-preview img, .preview"
+  };
+  var sleep2 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  var LRUCache = class {
+    constructor(limit = 200) {
+      this.limit = limit;
+      this.map = /* @__PURE__ */ new Map();
+    }
+    get(key) {
+      if (!this.map.has(key)) return void 0;
+      const value = this.map.get(key);
+      this.map.delete(key);
+      this.map.set(key, value);
+      return value;
+    }
+    has(key) {
+      return this.map.has(key);
+    }
+    set(key, value) {
+      if (this.limit <= 0) return;
+      if (this.map.has(key)) {
+        this.map.delete(key);
+      } else if (this.map.size >= this.limit) {
+        this.map.delete(this.map.keys().next().value);
+      }
+      this.map.set(key, value);
+    }
+  };
+  var mediaCache = new LRUCache(200);
+  var inFlightMedia = /* @__PURE__ */ new Map();
+  var preferWimgForImages = (src, isVideo) => isVideo ? String(src).replace("api-cdn-mp4.rule34.xxx", "ws-cdn-video.rule34.xxx") : String(src).replace("api-cdn.rule34.xxx", "wimg.rule34.xxx");
+  var fetchText = async (url, timeout) => {
+    const response = await gmRequest(url, { responseType: "text", timeout });
+    const status = Number(response && response.status);
+    if (status >= 200 && status < 300) {
+      if (response.responseText !== void 0 && response.responseText !== null) return response.responseText;
+      return response.response === void 0 || response.response === null ? "" : String(response.response);
+    }
+    const err = new Error("HTTP " + status);
+    err.status = status;
+    throw err;
+  };
+  var isRetryable = (err) => !!err && (/timeout/i.test(String(err.message || "")) || err.message === "network error" || typeof err.status === "number" && err.status >= 500);
+  var smartFetch = async (url, isJson = false, timeout = 1e4) => {
+    let lastErr = null;
+    for (let attempt = 0; attempt <= MAX_RETRIES2; attempt++) {
+      try {
+        const text = await fetchText(url, timeout);
+        if (isJson) return JSON.parse(text);
+        return new DOMParser().parseFromString(text, "text/html");
+      } catch (err) {
+        lastErr = err;
+        if (!isRetryable(err) || attempt === MAX_RETRIES2) break;
+        log(`Fetch failed (${err.message}), retry ${attempt + 1}/${MAX_RETRIES2}:`, scrub(url));
+        await sleep2(RETRY_DELAY_MS);
+      }
+    }
+    throw lastErr;
+  };
+  var fetchMediaSource = async (pageUrl) => {
+    try {
+      const urlObj = new URL(pageUrl, window.location.origin);
+      const postId = urlObj.searchParams.get("id");
+      if (postId) {
+        const { apiKey, userId } = getStoredCredentialsSync();
+        if (apiKey && userId) {
+          try {
+            const apiUrl = buildApiUrl({
+              page: "dapi",
+              s: "post",
+              q: "index",
+              id: postId,
+              json: 1,
+              api_key: apiKey,
+              user_id: userId
+            });
+            const jsonResponse = await smartFetch(apiUrl, true);
+            const item = Array.isArray(jsonResponse) ? jsonResponse[0] : jsonResponse;
+            const fileUrl = item && item.file_url;
+            if (fileUrl) {
+              const isVideo = /\.(mp4|webm|mov)$/i.test(fileUrl);
+              const mediaInfo = { src: preferWimgForImages(fileUrl, isVideo), type: isVideo ? "video" : "image" };
+              mediaCache.set(postId, mediaInfo);
+              return mediaInfo;
+            }
+          } catch (apiErr) {
+            log("API request failed, using HTML fallback\u2026", apiErr);
+          }
+        }
+      }
+      const doc = await smartFetch(pageUrl, false);
+      const highResElement = doc.querySelector("#image") || doc.querySelector("#gelbooru-video source");
+      if (highResElement) {
+        const rawSrc = highResElement.getAttribute("src") || highResElement.src;
+        const isVideo = highResElement.tagName === "SOURCE" || (rawSrc || "").endsWith(".mp4");
+        const mediaInfo = { src: preferWimgForImages(rawSrc, isVideo), type: isVideo ? "video" : "image" };
+        if (postId) mediaCache.set(postId, mediaInfo);
+        return mediaInfo;
+      }
+      const metaImg = doc.querySelector('meta[property="og:image"]');
+      const metaContent = metaImg && (metaImg.getAttribute("content") || metaImg.content);
+      if (metaContent) {
+        const mediaInfo = { src: preferWimgForImages(metaContent, false), type: "image" };
+        if (postId) mediaCache.set(postId, mediaInfo);
+        return mediaInfo;
+      }
+      return null;
+    } catch (err) {
+      log("Fetch error:", err);
+      return null;
+    }
+  };
+  var getMediaSource = (pageUrl) => {
+    const urlObj = new URL(pageUrl, window.location.origin);
+    const postId = urlObj.searchParams.get("id");
+    if (!postId) return fetchMediaSource(pageUrl);
+    const cached = mediaCache.get(postId);
+    if (cached) return Promise.resolve(cached);
+    const inFlight = inFlightMedia.get(postId);
+    if (inFlight) return inFlight;
+    const requestPromise = fetchMediaSource(pageUrl).finally(() => {
+      if (inFlightMedia.get(postId) === requestPromise) inFlightMedia.delete(postId);
+    });
+    inFlightMedia.set(postId, requestPromise);
+    return requestPromise;
+  };
+  var prefetchedImages = /* @__PURE__ */ new Set();
+  var prefetchBytes = (mediaInfo) => {
+    if (!mediaInfo) return;
+    if (mediaInfo.type === "video" && !PREFETCH.videoBytes) return;
+    if (mediaInfo.type !== "image") return;
+    if (prefetchedImages.has(mediaInfo.src)) return;
+    prefetchedImages.add(mediaInfo.src);
+    const img = new Image();
+    img.decoding = "async";
+    img.src = mediaInfo.src;
+  };
+  var prefetchMedia = (pageUrl) => {
+    getMediaSource(pageUrl).then((info) => prefetchBytes(info)).catch((err) => log("Prefetch failed:", scrub(pageUrl), err));
+  };
+  var getPostIdFromThumb = (thumb) => {
+    if (!thumb) return null;
+    const container = thumb.closest("span.thumb, .thumb, article, .post") || thumb;
+    const idMatch = String(container.id || "").match(/\d+/);
+    return idMatch ? idMatch[0] : null;
+  };
+  var resolvePageUrl = (thumb) => {
+    if (!thumb) return null;
+    const link = thumb.querySelector('a[href*="page=post"][href*="id="]') || thumb.closest('a[href*="page=post"][href*="id="]') || thumb.querySelector('a[href*="id="]') || thumb.closest('a[href*="id="]');
+    if (link) {
+      const href = link.getAttribute ? link.getAttribute("href") : link.href;
+      if (href) {
+        try {
+          const url = new URL(href, location.origin);
+          if (url.searchParams.has("id")) return url.href;
+        } catch {
+        }
+      }
+    }
+    const id = getPostIdFromThumb(thumb);
+    return id ? `${location.origin}/index.php?page=post&s=view&id=${id}` : null;
+  };
+  var isThumbHidden = (thumb) => {
+    if (!thumb || !thumb.isConnected) return true;
+    if (thumb.closest('[data-r34th-hider-hidden="1"], [hidden]')) return true;
+    if (thumb.closest('[style*="display: none"], [style*="display:none"], [style*="visibility: hidden"], [style*="visibility:hidden"]')) {
+      return true;
+    }
+    const media = thumb.matches("img, video") ? [thumb] : Array.from(thumb.querySelectorAll("img, video"));
+    for (const node of media) {
+      if (node.tagName === "IMG" && node.matches('img.blacklist-img, img[src*="blacklisted.png"]')) return true;
+      for (let el = node; el && el !== thumb.parentElement; el = el.parentElement) {
+        if (el.hasAttribute && el.hasAttribute("hidden")) return true;
+        if (el.dataset && el.dataset.r34thHiderHidden === "1") return true;
+        const style = el.getAttribute && el.getAttribute("style") || "";
+        if (/display\s*:\s*none/i.test(style) || /visibility\s*:\s*hidden/i.test(style)) return true;
+        if (el === thumb) break;
+      }
+    }
+    if (typeof thumb.checkVisibility === "function") {
+      try {
+        if (!thumb.checkVisibility({ checkVisibilityCSS: true })) return true;
+      } catch {
+      }
+    }
+    return thumb.offsetParent === null;
+  };
+  var markForThumb = (thumb) => {
+    if (thumb && typeof thumb.closest === "function") {
+      const span = thumb.closest("span.thumb");
+      if (span) {
+        markThumbs(span);
+        return;
+      }
+      if (typeof thumb.matches === "function" && thumb.matches("span.thumb")) {
+        markThumbs(thumb);
+        return;
+      }
+    }
+    markThumbs(document);
+  };
+  var extensionFor = (src, type) => {
+    const clean = String(src || "").split(/[?#]/)[0];
+    const match = clean.match(/\.([a-z0-9]{2,5})$/i);
+    if (match) return match[1].toLowerCase();
+    return type === "video" ? "mp4" : "jpg";
+  };
+  var saveBlob = (blob, filename) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => {
+      try {
+        URL.revokeObjectURL(url);
+      } catch {
+      }
+    }, 1e4);
+  };
+  var setVisibility = (el, isVisible) => {
+    el.style.opacity = isVisible ? "1" : "0";
+    el.style.pointerEvents = isVisible ? "auto" : "none";
+  };
+  var initFastImageView = (postList, content) => {
+    const fastViewEl = document.createElement("div");
+    fastViewEl.className = "r34-fv-view";
+    fastViewEl.setAttribute("role", "dialog");
+    fastViewEl.setAttribute("aria-modal", "true");
+    fastViewEl.setAttribute("aria-label", "FastView");
+    const closeButton = document.createElement("button");
+    closeButton.type = "button";
+    closeButton.className = "r34-fv-close";
+    closeButton.setAttribute("aria-label", "Close viewer");
+    const downloadButton = document.createElement("button");
+    downloadButton.type = "button";
+    downloadButton.className = "r34-fv-download";
+    downloadButton.textContent = "\u2B07 Download";
+    downloadButton.title = "Download this file (marks the post as downloaded)";
+    downloadButton.setAttribute("aria-label", "Download");
+    const errorText = document.createElement("div");
+    errorText.className = "r34-fv-error";
+    errorText.hidden = true;
+    errorText.setAttribute("role", "status");
+    let currentMedia = null;
+    let currentType = null;
+    let currentSrc = "";
+    let currentPageUrl = "";
+    let currentPostId = null;
+    let currentThumb = null;
+    let openRequestId = 0;
+    let isViewerOpen = false;
+    let savedOverflow = null;
+    let fastViewStartX = 0;
+    let fastViewStartY = 0;
+    let isFastViewRightClickHeld = false;
+    let errorTimer = null;
+    let lastNavigateAt = 0;
+    let wheelAccumulator = 0;
+    let wheelIdleTimer = null;
+    const resetWheelAccumulator = () => {
+      wheelAccumulator = 0;
+      clearTimeout(wheelIdleTimer);
+      wheelIdleTimer = null;
+    };
+    let hoverTimer = null;
+    let lastHoverThumb = null;
+    fastViewEl.appendChild(closeButton);
+    fastViewEl.appendChild(downloadButton);
+    fastViewEl.appendChild(errorText);
+    content.appendChild(fastViewEl);
+    setVisibility(fastViewEl, false);
+    const hideLoadError = () => {
+      clearTimeout(errorTimer);
+      errorTimer = null;
+      errorText.hidden = true;
+    };
+    const closeViewer = () => {
+      openRequestId++;
+      resetWheelAccumulator();
+      lastNavigateAt = 0;
+      hideLoadError();
+      fastViewEl.classList.remove("r34-fv-loading");
+      setVisibility(fastViewEl, false);
+      isViewerOpen = false;
+      document.body.style.overflow = savedOverflow ? savedOverflow.body : "";
+      document.documentElement.style.overflow = savedOverflow ? savedOverflow.html : "";
+      savedOverflow = null;
+      if (currentMedia) {
+        if (currentMedia.tagName === "VIDEO") currentMedia.pause();
+        currentMedia.classList.remove("r34-fv-media-loading");
+      }
+      currentThumb = null;
+    };
+    const showLoadError = () => {
+      fastViewEl.classList.remove("r34-fv-loading");
+      if (currentMedia) currentMedia.classList.add("r34-fv-media-loading");
+      errorText.textContent = "Media could not be loaded \u2013 closing the viewer\u2026";
+      errorText.hidden = false;
+      clearTimeout(errorTimer);
+      errorTimer = setTimeout(() => {
+        errorText.hidden = true;
+        closeViewer();
+      }, 1800);
+    };
+    const getNavItems = () => {
+      const items = [];
+      const byKey = /* @__PURE__ */ new Map();
+      document.querySelectorAll(SELECTORS.thumb).forEach((el) => {
+        const url = resolvePageUrl(el);
+        if (!url) return;
+        let postId;
+        try {
+          postId = new URL(url, location.origin).searchParams.get("id");
+        } catch {
+          return;
+        }
+        const key = postId || url;
+        const item = { el, url, postId, hidden: isThumbHidden(el) };
+        const existing = byKey.get(key);
+        if (!existing) {
+          byKey.set(key, item);
+          items.push(item);
+          return;
+        }
+        if (existing.hidden && !item.hidden) {
+          const existingIndex = items.indexOf(existing);
+          if (existingIndex !== -1) items.splice(existingIndex, 1);
+          byKey.set(key, item);
+          items.push(item);
+        }
+      });
+      return items;
+    };
+    const findNavIndex = (items) => {
+      if (currentPostId) {
+        const byId = items.findIndex((item) => item.postId === currentPostId);
+        if (byId !== -1) return byId;
+      }
+      if (currentPageUrl) {
+        const byUrl = items.findIndex((item) => item.url === currentPageUrl);
+        if (byUrl !== -1) return byUrl;
+      }
+      if (currentThumb) {
+        const byEl = items.findIndex((item) => item.el === currentThumb || item.el.contains(currentThumb));
+        if (byEl !== -1) return byEl;
+      }
+      return -1;
+    };
+    const findNextVisibleIndex = (items, startIndex, direction) => {
+      for (let i = startIndex + direction; i >= 0 && i < items.length; i += direction) {
+        if (!items[i].hidden) return i;
+      }
+      return -1;
+    };
+    const ensureMediaElement = (type, src) => {
+      if (currentMedia && (currentType !== type || type === "image")) {
+        if (currentMedia.tagName === "VIDEO") {
+          currentMedia.pause();
+          currentMedia.removeAttribute("src");
+          currentMedia.load();
+        } else {
+          currentMedia.removeAttribute("src");
+        }
+        currentMedia.remove();
+        currentMedia = null;
+        currentType = null;
+        currentSrc = "";
+      }
+      if (!currentMedia) {
+        const el = type === "video" ? document.createElement("video") : document.createElement("img");
+        currentMedia = el;
+        currentType = type;
+        if (type === "image") {
+          el.fetchPriority = "high";
+          el.decoding = "async";
+        } else {
+          el.controls = true;
+          el.autoplay = true;
+          el.loop = true;
+          el.volume = 0.15;
+        }
+        el.addEventListener("error", (e) => {
+          const media = e.currentTarget;
+          if (!isViewerOpen || media !== currentMedia || media.dataset.r34FvRequest !== String(openRequestId)) return;
+          if (media.dataset.r34FvWimgFallback !== "1") {
+            const fallbackUrl = String(media.src).replace("wimg.rule34.xxx", "api-cdn.rule34.xxx");
+            if (fallbackUrl !== media.src) {
+              media.dataset.r34FvWimgFallback = "1";
+              log("wimg failed, switching to api-cdn fallback\u2026");
+              media.src = fallbackUrl;
+              return;
+            }
+          }
+          showLoadError();
+        });
+        const showWhenReady = (e) => e.currentTarget.classList.remove("r34-fv-media-loading");
+        el.addEventListener("load", showWhenReady);
+        el.addEventListener("canplay", showWhenReady);
+        fastViewEl.insertBefore(el, closeButton);
+      }
+      currentMedia.dataset.r34FvRequest = String(openRequestId);
+      delete currentMedia.dataset.r34FvWimgFallback;
+      if (currentSrc !== src) {
+        if (type === "video") {
+          currentMedia.classList.add("r34-fv-media-loading");
+          currentSrc = src;
+          currentMedia.src = src;
+          currentMedia.load();
+          try {
+            const playResult = currentMedia.play();
+            if (playResult && typeof playResult.catch === "function") playResult.catch(() => {
+            });
+          } catch {
+          }
+        } else {
+          currentSrc = src;
+          currentMedia.src = src;
+        }
+      } else {
+        currentMedia.classList.remove("r34-fv-media-loading");
+        if (type === "video") {
+          try {
+            const playResult = currentMedia.play();
+            if (playResult && typeof playResult.catch === "function") playResult.catch(() => {
+            });
+          } catch {
+          }
+        }
+      }
+    };
+    const prefetchNeighbors = (pageUrl) => {
+      if (PREFETCH.neighbors <= 0) return;
+      const items = getNavItems();
+      const index = items.findIndex((item) => item.url === pageUrl);
+      if (index === -1) return;
+      let cursor = index;
+      for (let prefetched = 0; prefetched < PREFETCH.neighbors; prefetched++) {
+        cursor = findNextVisibleIndex(items, cursor, 1);
+        if (cursor === -1) break;
+        prefetchMedia(items[cursor].url);
+      }
+    };
+    const downloadCurrent = async () => {
+      if (!currentSrc) return;
+      const originalText = downloadButton.textContent;
+      downloadButton.disabled = true;
+      downloadButton.textContent = "\u23F3 Saving\u2026";
+      try {
+        const res = await gmRequest(currentSrc, { responseType: "blob", timeout: 6e4 });
+        if (!res || res.status < 200 || res.status >= 300) throw new Error("HTTP " + (res ? res.status : "?"));
+        let blob = res.response;
+        if (!(blob instanceof Blob)) blob = new Blob([blob]);
+        saveBlob(blob, `r34_${currentPostId || "media"}.${extensionFor(currentSrc, currentType)}`);
+        if (currentPostId) {
+          rememberDownload(currentPostId);
+          markForThumb(currentThumb);
+        }
+        downloadButton.textContent = "\u2713 Saved";
+        setTimeout(() => {
+          downloadButton.textContent = originalText;
+        }, 1500);
+      } catch (err) {
+        log("Download failed:", err);
+        downloadButton.textContent = "Download failed";
+        setTimeout(() => {
+          downloadButton.textContent = originalText;
+        }, 1800);
+      } finally {
+        downloadButton.disabled = false;
+      }
+    };
+    const openMedia = async (pageUrl, thumbEl = null) => {
+      const requestId = ++openRequestId;
+      resetWheelAccumulator();
+      currentPageUrl = pageUrl;
+      currentThumb = thumbEl || null;
+      try {
+        currentPostId = new URL(pageUrl, location.origin).searchParams.get("id");
+      } catch {
+        currentPostId = null;
+      }
+      if (currentPostId) {
+        rememberView(currentPostId);
+        markForThumb(currentThumb);
+      }
+      hideLoadError();
+      if (!isViewerOpen) {
+        savedOverflow = {
+          body: document.body.style.overflow,
+          html: document.documentElement.style.overflow
+        };
+      }
+      setVisibility(fastViewEl, true);
+      isViewerOpen = true;
+      fastViewEl.classList.add("r34-fv-loading");
+      document.body.style.overflow = "hidden";
+      document.documentElement.style.overflow = "hidden";
+      if (currentMedia) {
+        if (currentMedia.tagName === "VIDEO") currentMedia.pause();
+        currentMedia.classList.add("r34-fv-media-loading");
+      }
+      try {
+        const mediaInfo = await getMediaSource(pageUrl);
+        if (requestId !== openRequestId) return;
+        if (!mediaInfo) throw new Error("No media source found");
+        ensureMediaElement(mediaInfo.type, mediaInfo.src);
+        fastViewEl.classList.remove("r34-fv-loading");
+        prefetchNeighbors(pageUrl);
+      } catch (err) {
+        if (requestId !== openRequestId) return;
+        log("Error in openMedia:", err);
+        showLoadError();
+      }
+    };
+    const navigate = (direction) => {
+      if (!isViewerOpen) return;
+      const items = getNavItems();
+      if (!items.length) return;
+      const index = findNavIndex(items);
+      if (index === -1) return;
+      const targetIndex = findNextVisibleIndex(items, index, direction);
+      if (targetIndex === -1) return;
+      openMedia(items[targetIndex].url, items[targetIndex].el);
+    };
+    const requestNavigation = (direction) => {
+      const now = Date.now();
+      if (now - lastNavigateAt < NAVIGATE_THROTTLE_MS) return;
+      lastNavigateAt = now;
+      navigate(direction);
+    };
+    const onThumbMouseOver = (e) => {
+      if (!PREFETCH.hover) return;
+      const thumb = e.target.closest(SELECTORS.thumb);
+      if (!thumb || !postList.contains(thumb)) return;
+      if (thumb === lastHoverThumb) return;
+      clearTimeout(hoverTimer);
+      lastHoverThumb = thumb;
+      hoverTimer = setTimeout(() => {
+        const pageUrl = resolvePageUrl(thumb);
+        if (pageUrl) prefetchMedia(pageUrl);
+      }, PREFETCH.hoverDelay);
+    };
+    const onThumbMouseOut = (e) => {
+      const thumb = e.target.closest(SELECTORS.thumb);
+      if (!thumb || thumb !== lastHoverThumb) return;
+      if (e.relatedTarget && thumb.contains(e.relatedTarget)) return;
+      clearTimeout(hoverTimer);
+      hoverTimer = null;
+      lastHoverThumb = null;
+    };
+    postList.addEventListener("mouseover", onThumbMouseOver);
+    postList.addEventListener("mouseout", onThumbMouseOut);
+    const onPostListMouseDown = (e) => {
+      if (e.button === 2) {
+        const thumb = e.target.closest(SELECTORS.thumb);
+        if (thumb && postList.contains(thumb)) {
+          isFastViewRightClickHeld = true;
+          fastViewStartX = e.clientX;
+          fastViewStartY = e.clientY;
+          if (PREFETCH.rightMouseDown) {
+            const pageUrl = resolvePageUrl(thumb);
+            if (pageUrl) prefetchMedia(pageUrl);
+          }
+        }
+      }
+    };
+    const onPostListMouseUp = (e) => {
+      if (e.button === 2 && isFastViewRightClickHeld) {
+        isFastViewRightClickHeld = false;
+        const thumb = e.target.closest(SELECTORS.thumb);
+        if (!thumb) return;
+        const diffX = Math.abs(e.clientX - fastViewStartX);
+        const diffY = Math.abs(e.clientY - fastViewStartY);
+        if (diffX < DRAG_TOLERANCE && diffY < DRAG_TOLERANCE) {
+          e.stopPropagation();
+          const pageUrl = resolvePageUrl(thumb);
+          if (pageUrl) openMedia(pageUrl, thumb);
+        }
+      }
+    };
+    const onPostListContextMenu = (e) => {
+      const thumb = e.target.closest(SELECTORS.thumb);
+      if (!thumb) return;
+      const diffX = Math.abs(e.clientX - fastViewStartX);
+      const diffY = Math.abs(e.clientY - fastViewStartY);
+      if (diffX < DRAG_TOLERANCE && diffY < DRAG_TOLERANCE) e.preventDefault();
+    };
+    postList.addEventListener("mousedown", onPostListMouseDown);
+    postList.addEventListener("mouseup", onPostListMouseUp);
+    postList.addEventListener("contextmenu", onPostListContextMenu);
+    closeButton.addEventListener("click", closeViewer);
+    downloadButton.addEventListener("click", () => {
+      downloadCurrent();
+    });
+    const onDocumentKeyDown = (e) => {
+      if (e.key === "Escape") {
+        if (isViewerOpen) closeViewer();
+        return;
+      }
+      if (!isViewerOpen) return;
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      const target = e.target;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+      if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+        e.preventDefault();
+        e.stopPropagation();
+        requestNavigation(1);
+      } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+        e.preventDefault();
+        e.stopPropagation();
+        requestNavigation(-1);
+      }
+    };
+    document.addEventListener("keydown", onDocumentKeyDown);
+    const onWindowMouseMove = (e) => {
+      if (isViewerOpen && isFastViewRightClickHeld) e.stopImmediatePropagation();
+    };
+    window.addEventListener("mousemove", onWindowMouseMove, { capture: true, passive: false });
+    const onOverlayMouseDown = (e) => {
+      if (e.button === 2) {
+        isFastViewRightClickHeld = true;
+        fastViewStartX = e.clientX;
+        fastViewStartY = e.clientY;
+        e.stopPropagation();
+      }
+    };
+    const onOverlayMouseUp = (e) => {
+      if (e.button === 2 && isFastViewRightClickHeld) {
+        isFastViewRightClickHeld = false;
+        const diffX = Math.abs(e.clientX - fastViewStartX);
+        const diffY = Math.abs(e.clientY - fastViewStartY);
+        if (diffX < DRAG_TOLERANCE && diffY < DRAG_TOLERANCE) setTimeout(closeViewer, 0);
+      }
+    };
+    const onOverlayContextMenu = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    const onOverlayWheel = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!isViewerOpen) return;
+      const factor = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 100 : 1;
+      const raw = (Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX) * factor;
+      if (!raw) return;
+      if (wheelAccumulator && Math.sign(wheelAccumulator) !== Math.sign(raw)) wheelAccumulator = 0;
+      wheelAccumulator += raw;
+      clearTimeout(wheelIdleTimer);
+      wheelIdleTimer = setTimeout(resetWheelAccumulator, 220);
+      if (Math.abs(wheelAccumulator) < 40) return;
+      const direction = wheelAccumulator > 0 ? 1 : -1;
+      wheelAccumulator = 0;
+      requestNavigation(direction);
+    };
+    const onOverlayClick = (e) => {
+      if (e.target === fastViewEl || currentMedia && currentMedia.tagName === "IMG" && currentMedia.contains(e.target)) {
+        const requestAtClick = openRequestId;
+        setTimeout(() => {
+          if (isViewerOpen && openRequestId === requestAtClick) closeViewer();
+        }, 100);
+      }
+    };
+    fastViewEl.addEventListener("mousedown", onOverlayMouseDown);
+    fastViewEl.addEventListener("mouseup", onOverlayMouseUp);
+    fastViewEl.addEventListener("contextmenu", onOverlayContextMenu);
+    fastViewEl.addEventListener("wheel", onOverlayWheel, { passive: false });
+    fastViewEl.addEventListener("click", onOverlayClick, { passive: true });
+  };
+  var setupFastView = () => {
+    GM_addStyle(FASTVIEW_CSS);
+    try {
+      ["https://api.rule34.xxx", "https://api-cdn.rule34.xxx", "https://wimg.rule34.xxx", "https://ws-cdn-video.rule34.xxx"].forEach((host) => {
+        const link = document.createElement("link");
+        link.rel = "preconnect";
+        link.href = host;
+        document.head.appendChild(link);
+      });
+    } catch {
+    }
+    initFastImageView(document.body, document.body);
+  };
+
   // src/init.js
   var cleanup = () => {
     observers.forEach((obs) => {
@@ -4530,6 +5948,8 @@
     setupPerformanceWatch();
     setupControlPanel();
     setupSidebarIntegration();
+    if (CONFIG.trackViewed || CONFIG.trackDownloaded || CONFIG.thumbMarks) setupStatsTracking();
+    if (CONFIG.fastView) setupFastView();
     if (CONFIG.thumbOverlay) setupThumbOverlay();
     if (CONFIG.infiniteScroll) setupInfiniteScroll();
     if (CONFIG.restoreDeletedPost && canRestore && getRoute().isPostView) setTimeout(restoreDeletedPost, 500);
@@ -4545,7 +5965,9 @@
         if (CONFIG.nativeLazyLoading) setNativeLazyLoading(ctx);
         if (CONFIG.removeThumbTitles) removeThumbTitle(ctx);
         if (CONFIG.favoriteMarker) markFavoritedThumbs(ctx);
+        if (CONFIG.trackViewed || CONFIG.trackDownloaded) markThumbs(ctx);
       });
+      trackCurrentPost();
       if (CONFIG.hideEmptyThumbSpans) {
         const defer = window.requestIdleCallback || ((cb) => setTimeout(cb, 200));
         defer(() => unique.forEach((ctx) => hideEmptyThumbSpans(ctx)));

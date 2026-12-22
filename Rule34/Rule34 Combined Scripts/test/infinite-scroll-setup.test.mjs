@@ -114,6 +114,12 @@ const createEnv = (ids = ['1001']) => {
     globalThis.location = env.location;
     globalThis.CustomEvent = FakeCustomEvent;
     globalThis.MutationObserver = FakeMutationObserver;
+    const lsStore = new Map();
+    globalThis.localStorage = {
+        getItem: (key) => (lsStore.has(key) ? lsStore.get(key) : null),
+        setItem: (key, value) => { lsStore.set(key, String(value)); },
+        removeItem: (key) => { lsStore.delete(key); },
+    };
     globalThis.GM_addStyle = () => {};
     globalThis.fetch = (url, init = {}) => new Promise((resolve, reject) => {
         if (init.signal) {
@@ -338,6 +344,63 @@ await test('Geparkter erster Block + Routenwechsel', async () => {
         check('keine feste Höhe nach Swap', firstBlock.style.height, '');
     } finally {
         delete globalThis.IntersectionObserver;
+        await env.cleanup();
+    }
+});
+
+await test('Tuning: eigene Preload-Distanz, Trenner aus, Parken aus', async () => {
+    const observers = [];
+    class FakeIntersectionObserver {
+        constructor(cb) { this.cb = cb; this.targets = new Set(); observers.push(this); }
+        observe(target) { this.targets.add(target); }
+        disconnect() { this.targets.clear(); }
+    }
+    globalThis.IntersectionObserver = FakeIntersectionObserver;
+    const env = createEnv(['1001']);
+    try {
+        localStorage.setItem('r34_scroll_tuning', JSON.stringify({
+            loadDistance: 600, preloadDistance: 4000, parkDistance: 5000,
+            parkEnabled: false, pageDividers: false,
+        }));
+        setupInfiniteScroll();
+        check('Dividers aus: kein initialer Trenner', env.document.querySelectorAll('.r34th-page-divider').length, 0);
+        check('Parken aus: kein IntersectionObserver', observers.length, 0);
+        await wait(220); // Throttle-Fenster nach dem Initial-Check abwarten
+        env.scrollTo(4000); // remaining 3000 px → Default wäre 2200, hier aber 4000 → Preload
+        await waitFor('Preload mit eigener Distanz', () => env.fetchCalls.length === 1);
+        check('Preload lädt Seite 2 (pid=42)', env.fetchCalls[0].url.includes('pid=42'), true);
+        env.fetchCalls[0].resolve(pageResponse(['1002']));
+        await wait(220);
+        check('Preload hängt noch nichts an', !!env.document.getElementById('p1002'), false);
+        env.scrollTo(1500); // remaining 500 px → loadMore nutzt den Preload
+        await waitFor('p1002 angehängt', () => !!env.document.getElementById('p1002'));
+        check('kein doppelter Fetch für Seite 2', env.fetchCalls.filter(c => c.url.includes('pid=42')).length, 1);
+        check('Dividers aus: auch nach Seite 2 kein Trenner', env.document.querySelectorAll('.r34th-page-divider').length, 0);
+        check('Parken aus: weiterhin kein Observer', observers.length, 0);
+    } finally {
+        delete globalThis.IntersectionObserver;
+        await env.cleanup();
+    }
+});
+
+await test('Tuning: eigene Lade-Distanz (statt 600 px)', async () => {
+    const env = createEnv(['1001']);
+    try {
+        localStorage.setItem('r34_scroll_tuning', JSON.stringify({
+            loadDistance: 1500, preloadDistance: 0, parkEnabled: false, pageDividers: true,
+        }));
+        setupInfiniteScroll();
+        await wait(220);
+        env.scrollTo(3000); // remaining 2000 px → über 1500, kein Fetch
+        await wait(300);
+        check('2000 px übrig → noch kein Fetch', env.fetchCalls.length, 0);
+        env.scrollTo(2500); // remaining 1500 px → Lade-Schwelle erreicht
+        await waitFor('Fetch über eigene Lade-Distanz', () => env.fetchCalls.length === 1);
+        check('lädt Seite 2 (pid=42)', env.fetchCalls[0].url.includes('pid=42'), true);
+        env.fetchCalls[0].resolve(pageResponse(['1002']));
+        await waitFor('p1002 angehängt', () => !!env.document.getElementById('p1002'));
+        check('Dividers an: Trenner Page 1 + Page 2', env.document.querySelectorAll('.r34th-page-divider').length, 2);
+    } finally {
         await env.cleanup();
     }
 });

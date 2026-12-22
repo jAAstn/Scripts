@@ -12,6 +12,8 @@
 //   OVERLAY_CSS        → overlay.js (Thumbnail-Hover-Overlay)
 //   INFINITE_SCROLL_CSS → infinite-scroll.js (Status + Pagetual-Hinweis)
 //   WEBM_HIDE_CSS      → tag-hider.js (webm/mp4/gif-Thumbs, an die Blacklist gekoppelt)
+//   FASTVIEW_CSS       → fastview.js (FastView++-Overlay + Download-Knopf)
+//   STATS_CSS          → stats.js (Viewed-/Downloaded-Markierung auf Thumbnails)
 
 // --- Tag Hider++ / SmartSkip+ (tag-hider.js): Buttons + Regeln-Modal ---
 // Look angelehnt an steamy34: dunkle Karten, runde Ecken, Pink-Lila-Akzent.
@@ -96,6 +98,23 @@ export const PANEL_CSS = [
     '.r34-panel-label span{font-weight:600;font-size:13px;white-space:normal!important;color:#e8e8ee!important}',
     '.r34-panel-label small{font-size:11.5px;line-height:1.4;margin-top:1px;color:#9a9aa3!important;white-space:normal!important}',
     '.r34-panel-ctl{flex:none;display:flex;align-items:center;gap:6px}',
+    // Zahlenfelder (Infinite-Scroll-Tuning) + Einheit
+    '.r34-panel-num{width:96px;height:30px;padding:0 8px;border-radius:8px;font:600 12.5px ui-monospace,Consolas,monospace;background:#1a1a1f!important;border:1px solid #34343c!important;color:#e6e6ea!important;text-align:right}',
+    '.r34-panel-num:focus{outline:none;border-color:#8b3dff!important}',
+    '.r34-panel-unit{min-width:24px;font-size:11.5px;color:#9a9aa3!important}',
+    // API-Key-Seite (Steamy34-Vorbild)
+    '.r34-panel-apihero{display:flex;align-items:center;gap:12px;padding:12px 14px;margin:6px 0;border-radius:12px;border:1px solid rgba(95,208,138,.35)!important;background:rgba(95,208,138,.08)!important;color:#cfeedd!important;font-size:12.5px;line-height:1.45}',
+    '.r34-panel-apihero b{color:#9fe3b8!important}',
+    '.r34-panel-apiicon{flex:none;width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:linear-gradient(135deg,#ff5f8f,#8b3dff)!important;color:#fff!important}',
+    '.r34-panel-api code{padding:1px 5px;border-radius:4px;background:#24242a!important;font-size:12px}',
+    '.r34-panel-apikey-row{display:flex;gap:8px;margin:6px 0 8px}',
+    '.r34-panel-apikey-input{flex:1;min-width:0;height:34px;padding:0 10px;border-radius:8px;border:1px solid #3a3a44!important;background:#0d0d10!important;color:#e8e8ee!important;font:13px ui-monospace,Consolas,monospace}',
+    '.r34-panel-apikey-input:focus{outline:none;border-color:#8b3dff!important}',
+    '.r34-panel-apikey-status{min-height:18px;margin:2px 0 8px;font-size:12.5px;color:#a9a9b3!important}',
+    '.r34-panel-apikey-status.r34-panel-apikey-ok{color:#5fd08a!important}',
+    '.r34-panel-apikey-status.r34-panel-apikey-bad{color:#ff8a8a!important}',
+    '.r34-panel-apikey-actions{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}',
+    '.r34-panel-api-terms{font-size:11.5px;color:#8e8e9a!important}',
     // Schalter (wie steamy34: graue Spur, Pink-Lila-Verlauf wenn an)
     '.r34-sw{position:relative;display:inline-block;width:40px;height:22px;cursor:pointer}',
     '.r34-sw input{position:absolute;opacity:0;width:0;height:0}',
@@ -233,4 +252,34 @@ export const API_MODAL_CSS = [
     '#r34-modal-buttons button,#r34-manual-input button{background-color:#333;color:#fff;border:1px solid #555;padding:10px 15px;border-radius:5px;cursor:pointer;margin:0 10px}',
     '#r34-manual-input{margin-top:20px}',
     '#r34-manual-input input{display:block;width:calc(100% - 20px);margin:10px auto;padding:8px;background-color:#333;border:1px solid #555;color:#fff;border-radius:4px}',
+].join('\n');
+
+// --- Viewed-/Downloaded-Markierung (stats.js) ---
+// Grüner Haken ✓ = heruntergeladen, dunkles Auge = viewed (Steamy34-Optik).
+export const STATS_CSS = [
+    '.image-list span.thumb{position:relative}',
+    '.r34-stats-mark{position:absolute;top:6px;right:6px;z-index:3;width:24px;height:24px;box-sizing:border-box;border-radius:50%;display:flex;align-items:center;justify-content:center;background:rgba(31,122,62,.92)!important;color:#fff!important;box-shadow:0 1px 4px rgba(0,0,0,.45);cursor:pointer}',
+    '.r34-stats-mark.r34-stats-seen{background:rgba(20,20,24,.82)!important}',
+    '.r34-stats-touched .r34-stats-mark{box-shadow:0 0 0 2px rgba(255,255,255,.35),0 1px 4px rgba(0,0,0,.45)}',
+    '.r34-stats-mark svg{display:block;width:14px;height:14px;pointer-events:none}',
+].join('\n');
+
+// --- FastView++ (fastview.js) ---
+// Vollbild-Overlay für Bilder/Videos; Klassen mit r34-fv-Prefix, damit nichts
+// mit rule34-CSS kollidiert.
+export const FASTVIEW_CSS = [
+    '.r34-fv-view{position:fixed;inset:0;width:100vw;height:100vh;background:rgba(0,0,0,.7);z-index:2147483000;transition:opacity .12s}',
+    '.r34-fv-view.r34-fv-loading{opacity:.65}',
+    '.r34-fv-view.r34-fv-loading::before{content:"";width:50px;height:50px;display:block;border-radius:50%;border:10px solid #fff;border-top:10px solid #93c393;position:fixed;left:calc(50% - 25px);top:calc(50% - 25px);z-index:2147483646;animation:r34-fv-spin 1s infinite linear}',
+    '@keyframes r34-fv-spin{0%{transform:rotate(0deg)}100%{transform:rotate(360deg)}}',
+    '.r34-fv-view img,.r34-fv-view video{max-height:100%;max-width:100%;margin:auto;position:absolute;top:0;left:0;right:0;bottom:0;background-color:rgba(0,0,0,.1);-webkit-user-drag:none}',
+    '.r34-fv-view .r34-fv-media-loading{visibility:hidden}',
+    '.r34-fv-view .r34-fv-close{position:fixed;top:10px;right:10px;width:30px;height:30px;cursor:pointer;z-index:101;background:none;border:none;padding:0}',
+    '.r34-fv-view .r34-fv-close::before,.r34-fv-view .r34-fv-close::after{content:"";position:absolute;width:100%;height:3px;background-color:#fff;top:50%;left:0;transform:rotate(45deg)}',
+    '.r34-fv-view .r34-fv-close::after{transform:rotate(-45deg)}',
+    '.r34-fv-view .r34-fv-download{position:fixed;top:10px;right:50px;z-index:101;height:32px;padding:0 12px;border-radius:999px;border:1px solid rgba(255,255,255,.25);background:rgba(20,20,24,.82);color:#fff;font:600 12px/1 system-ui,-apple-system,"Segoe UI",sans-serif;cursor:pointer}',
+    '.r34-fv-view .r34-fv-download:hover{border-color:#ff5f8f}',
+    '.r34-fv-view .r34-fv-download:disabled{opacity:.6;cursor:wait}',
+    '.r34-fv-view .r34-fv-error{position:absolute;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;color:#fff;background:rgba(0,0,0,.55);font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;text-align:center;pointer-events:none}',
+    '.r34-fv-view .r34-fv-error[hidden]{display:none}',
 ].join('\n');

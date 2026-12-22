@@ -8,6 +8,8 @@ import { setupThumbOverlay } from './overlay.js';
 import { setupInfiniteScroll } from './infinite-scroll.js';
 import { setupCloudflareUi } from './cloudflare.js';
 import { setupPerformanceWatch } from './support.js';
+import { setupFastView } from './fastview.js';
+import { setupStatsTracking, markThumbs, trackCurrentPost } from './stats.js';
 
     // --- CLEANUP FUNKTION ---
     const cleanup = () => {
@@ -36,6 +38,8 @@ import { setupPerformanceWatch } from './support.js';
         setupPerformanceWatch();
         setupControlPanel();
         setupSidebarIntegration();
+        if (CONFIG.trackViewed || CONFIG.trackDownloaded || CONFIG.thumbMarks) setupStatsTracking();
+        if (CONFIG.fastView) setupFastView();
         if (CONFIG.thumbOverlay) setupThumbOverlay();
         if (CONFIG.infiniteScroll) setupInfiniteScroll();
         // Kein zweites initObservers/processAll: Guard macht es idempotent,
@@ -55,7 +59,10 @@ import { setupPerformanceWatch } from './support.js';
                 if (CONFIG.nativeLazyLoading) setNativeLazyLoading(ctx);
                 if (CONFIG.removeThumbTitles) removeThumbTitle(ctx);
                 if (CONFIG.favoriteMarker) markFavoritedThumbs(ctx);
+                if (CONFIG.trackViewed || CONFIG.trackDownloaded) markThumbs(ctx);
             });
+            // Geöffneter Post (Post-Ansicht) zählt als „viewed“ (src/stats.js).
+            trackCurrentPost();
             // Leere Thumb-Spans erst nach dem Paint prüfen – blockiert den Load nicht mehr
             if (CONFIG.hideEmptyThumbSpans) {
                 const defer = window.requestIdleCallback || ((cb) => setTimeout(cb, 200));
