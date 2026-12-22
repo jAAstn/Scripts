@@ -36,6 +36,10 @@
         favoriteMarker: true,
         thumbOverlay: true,
         infiniteScroll: true,
+        fastView: true,
+        trackViewed: true,
+        trackDownloaded: true,
+        thumbMarks: true,
     };
 
     const getRoute = (href = location.href) => {

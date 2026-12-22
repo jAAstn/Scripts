@@ -1,31 +1,35 @@
 # Architektur & Abhängigkeiten – Rule34 Combined Scripts
 
-> Stand: v5.45 (Branch `test/New-UI-Panel`) · Quelle der Wahrheit ist `src/` (17 Module,
+> Stand: v5.46 (Branch `testing/Full-Combined`) · Quelle der Wahrheit ist `src/` (20 Module,
 > per esbuild zu einer Einzeldatei gebaut). Der Abschnitt zum Control-Panel beschreibt
-> das neue Steamy34-artige Einstellungsfenster inklusive `test:panel`; die übrigen
-> Abschnitte dienen als Basis, um die Modul-Grenzen weiterzuentwickeln.
+> das Steamy34-artige Einstellungsfenster inklusive Tuning, API-Key-Seite, FastView++,
+> Viewed-/Downloaded-Stats und `test:panel`; die übrigen Abschnitte dienen als Basis, um
+> die Modul-Grenzen weiterzuentwickeln.
 
 ## Modulübersicht
 
 | Modul | Importiert | Exportiert (Auswahl) | Rolle |
 |---|---|---|---|
 | `core.js` | — (Blatt) | `CONSTANTS`, `DEFAULT_CONFIG`, `CONFIG`, `getRoute`, `getPerPage`, `safeStorageGet/Set`, `readJson`, `observers`, `debounce`, `sleep`, `isTyping`, `gmRequest`, `buildApiUrl`, `AD_SELECTORS`, `AD_MARKERS`, … | Konstanten, Storage, Route-Parsing, Utils, zentrale Observer-Liste |
-| `css.js` | — (Blatt) | `TAG_CSS`, `HEADER_CSS`, `PAGE_INDICATOR_CSS`, `BLACKLIST_CSS`, `PANEL_CSS`, `WEBM_HIDE_CSS`, `INFINITE_SCROLL_CSS`, `CLOUDFLARE_CSS`, `PERF_WATCH_CSS`, `OVERLAY_CSS`, `API_MODAL_CSS` | Reine CSS-Strings (Steamy34-Palette für Panel/Modale) |
+| `css.js` | — (Blatt) | `TAG_CSS`, `HEADER_CSS`, `PAGE_INDICATOR_CSS`, `BLACKLIST_CSS`, `PANEL_CSS`, `WEBM_HIDE_CSS`, `INFINITE_SCROLL_CSS`, `CLOUDFLARE_CSS`, `PERF_WATCH_CSS`, `OVERLAY_CSS`, `API_MODAL_CSS`, `FASTVIEW_CSS`, `STATS_CSS` | Reine CSS-Strings (Steamy34-Palette für Panel/Modale, FastView++, Stats-Marken) |
 | `parser.js` | — (Blatt) | `normalizeTag`, `v2ToAst`, `astToText`, `walkTokens`, `parseRulesInput`, `compileRules`, `anyRuleMatches` | Regel-Parser (pur, getestet) |
 | `version.js` | — (Blatt) | `VERSION` | Versionsnummer (zentral, auch für die Panel-Marke) |
 | `page-queue.js` | — (Blatt) | `PageQueue`, `getPageQueue`, `loadPage`, `fetchPageWithTimeout`, `loadViaFrame`, `isCloudflareCheck`, `markCloudflarePassed`, `PAGE_KINDS`, `REQUEST_TIMEOUT_MS`, `BG_PER_MINUTE`, `CF_*` | Gemeinsame Fetch-Warteschlange (Background-Limit, Timeout, Frame-Fallback, Cloudflare-Pause) |
 | `overlay-parser.js` | — (Blatt) | `extractSidebarTags`, `extractUploader`, `CATEGORY_COLORS`, `CATEGORY_ORDER` | Post-Seiten-/Uploader-Parser (pur, linkedom-getestet) |
 | `tag-hider.js` | `core`, `parser`, **`sidebar`**, `css` | `TAG` (IIFE-Objekt) | SmartSkip+/Tag-Hider: Regeln, Cache, Verstecken, Toggle |
 | `sidebar.js` | **`tag-hider`**, `core` | `setupSidebarIntegration`, `refreshBlacklistedSidebar` | Blacklisted-Sidebar (Anzeige + Auto-Create) |
-| `panel.js` | `tag-hider`, `core`, `css`, `saved-searches`, `version` | `setupControlPanel` | Einstellungsfenster im Steamy34-Stil (Button, Overlay, Dialog, Sektionen, Suche) |
+| `panel.js` | `tag-hider`, `core`, `css`, `saved-searches`, `version`, `api`, `tuning` | `setupControlPanel` | Einstellungsfenster im Steamy34-Stil (Button, Overlay, Dialog, Sektionen, Suche, Tuning, API-Key) |
 | `features.js` | `core`, `css` | `hideBlacklisted`, `removeDuplicateThumbnails`, `removeAnnoyances`, `fixPaginatorLinks`, `removePidParameter`, `setNativeLazyLoading`, `removeThumbTitle`, `hideEmptyThumbSpans`, `cleanupFavoritesArtifacts`, `updateFavicon`, `updatePageIndicator`, `setupFavoriteOnHover`, `setupCollapsibleHeader`, `dedupeContexts`, `markFavoritedThumbs` | DOM-Tweaks/Features |
-| `api.js` | `core`, `css` | `handleOptionsPage`, `checkApiKey`, `restoreDeletedPost` | API-Key/Restore |
+| `api.js` | `core`, `css` | `handleOptionsPage`, `checkApiKey`, `restoreDeletedPost`, `parseApiKeyInput`, `getStoredCredentials[Sync]`, `saveApiCredentials`, `removeApiCredentials`, `validateCredentials` | API-Key-Verwaltung/Restore |
 | `overlay.js` | `css`, `page-queue`, `overlay-parser` | `setupThumbOverlay` | Hover-Overlay |
 | `saved-searches.js` | `core` | `getSavedSearches`, `saveSearch`, `removeSavedSearch`, `saveCurrentSearch`, `isSearchSaved`, `labelForSavedSearch`, `currentSearchUrl`, `notifySavedSearchesChanged` | Gespeicherte Suchen in `r34_saved_searches` + Event `r34th:saved-searches` |
-| `infinite-scroll.js` | `core`, `parser`, `css`, `page-queue`, `cloudflare`, `saved-searches` | `setupInfiniteScroll`, `fetchPageWithTimeout` (+ Test-Helfer) | Eigener Infinite-Scroll (Nachladen, Parken, Retry/Backoff, Scroll-Rechecks) |
+| `tuning.js` | `core` | `TUNING_KEY`, `TUNING_DEFAULTS`, `TUNING_LIMITS`, `normalizeTuning`, `loadTuning`, `saveTuning` | Infinite-Scroll-Tuning in `r34_scroll_tuning` (LocalStorage) |
+| `infinite-scroll.js` | `core`, `parser`, `css`, `page-queue`, `cloudflare`, `saved-searches`, `tuning` | `setupInfiniteScroll`, `fetchPageWithTimeout` (+ Test-Helfer) | Eigener Infinite-Scroll (Nachladen, Parken, Retry/Backoff, Scroll-Rechecks, Tuning) |
+| `stats.js` | `core`, `css` | `VIEWED_KEY`, `DOWNLOADED_KEY`, `UNSEEN_KEY`, `STATS_REV_KEY`, `STATS_LIMIT`, `loadViewed`, `loadDownloaded`, `getUnseen`, `isViewed`, `isDownloaded`, `isSeen`, `saveViewed`, `flushStats`, `rememberView`, `rememberDownload`, `setViewed`, `thumbPostId`, `markThumbs`, `trackCurrentPost`, `setupStatsTracking`, `resetStatsCache`, `touchedNow` | Viewed/Downloaded-Listen (GM), Legacy-Übernahme, Thumbnail-Marken, Download-Hooks |
+| `fastview.js` | `core`, `css`, `api`, `stats` | `setupFastView`, `preferWimgForImages` | FastView++ (Rechtsklick-Overlay, Navigation, Download) |
 | `cloudflare.js` | `page-queue`, `css` | `setupCloudflareUi`, `cloudflareInline`, `cloudflarePassed`, `showCloudflarePill`, `hideCloudflarePill`, `openCloudflarePanel` | Cloudflare-Challenge-Erkennung, Pause-Pill und Hinweis-UI |
 | `support.js` | `css` | `setupPerformanceWatch`, `evaluateHealth`, `HEALTH_LIMITS` | Performance-/Health-Watch |
-| `init.js` | `core`, `tag-hider`, `features`, `api`, `panel`, `sidebar`, `overlay`, `infinite-scroll`, `cloudflare`, `support` | — (Entry) | SPA-Maschine, Mutation-Observer, Orchestrierung |
+| `init.js` | `core`, `tag-hider`, `features`, `api`, `panel`, `sidebar`, `overlay`, `infinite-scroll`, `cloudflare`, `support`, `fastview`, `stats` | — (Entry) | SPA-Maschine, Mutation-Observer, Orchestrierung |
 
 ## Abhängigkeitsgraph
 
@@ -48,6 +52,9 @@ graph TD
     saved["saved-searches.js"]
     cf["cloudflare.js"]
     support["support.js"]
+    tuning["tuning.js"]
+    stats["stats.js"]
+    fastview["fastview.js"]
 
     init --> core
     init --> tag
@@ -59,6 +66,8 @@ graph TD
     init --> inf
     init --> cf
     init --> support
+    init --> fastview
+    init --> stats
 
     tag --> core
     tag --> parser
@@ -73,6 +82,8 @@ graph TD
     panel -->|TAG| tag
     panel --> saved
     panel --> version
+    panel --> api
+    panel --> tuning
 
     features --> core
     features --> css
@@ -90,6 +101,15 @@ graph TD
     inf --> pagequeue
     inf --> cf
     inf --> saved
+    inf --> tuning
+
+    tuning --> core
+    stats --> core
+    stats --> css
+    fastview --> core
+    fastview --> css
+    fastview --> api
+    fastview --> stats
 
     cf --> pagequeue
     cf --> css
@@ -111,14 +131,17 @@ init.js (Entry)
  │                                          └─▶ tag-hider.js (ZYKLUS)
  ├─▶ features.js ──▶ core, css
  ├─▶ api.js ──▶ core, css
- ├─▶ panel.js ──▶ tag-hider, core, css, saved-searches, version
+ ├─▶ panel.js ──▶ tag-hider, core, css, saved-searches, version, api, tuning
  ├─▶ sidebar.js ──▶ tag-hider, core
  ├─▶ overlay.js ──▶ css, page-queue, overlay-parser
- ├─▶ infinite-scroll.js ──▶ core, parser, css, page-queue, cloudflare, saved-searches
+ ├─▶ infinite-scroll.js ──▶ core, parser, css, page-queue, cloudflare, saved-searches, tuning
  ├─▶ cloudflare.js ──▶ page-queue, css
- └─▶ support.js ──▶ css
+ ├─▶ support.js ──▶ css
+ ├─▶ fastview.js ──▶ core, css, api, stats
+ └─▶ stats.js ──▶ core, css
 
 saved-searches.js ──▶ core.js
+tuning.js ──▶ core.js
 ```
 
 ## Zirkuläre Kopplung: `tag-hider.js` ↔ `sidebar.js`
@@ -169,10 +192,26 @@ Auslöser plus zentriertes Einstellungsfenster:
   `fixPaginatorLinks`, `removePidParameter`, `restoreDeletedPost`, `infiniteScroll`),
   **Performance** (`nativeLazyLoading`), **Visual** (`collapsibleHeader`,
   `hideBlacklisted`, `hideEmptyThumbSpans`, `faviconChanger`, `pageIndicator`,
-  `removeThumbTitles`, `cleanupFavoritesArtifacts`, `favoriteMarker`, `thumbOverlay`),
-  **SmartSkip+**, **Saved searches**, **Help**. Fehlende `DEFAULT_CONFIG`-Keys ergänzt
-  die Gruppierung automatisch in Core. Feature-Zeilen (`.r34-panel-row[data-key]`)
-  nutzen Switches (`.r34-sw`).
+  `removeThumbTitles`, `cleanupFavoritesArtifacts`, `favoriteMarker`, `thumbOverlay`,
+  `fastView`), **Viewed & downloaded** (`trackViewed`, `trackDownloaded`, `thumbMarks`),
+  **Infinite scroll** (Tuning-Felder + `parkEnabled`/`pageDividers`),
+  **API key** (optional, speichert sofort), **SmartSkip+**, **Saved searches**, **Help**.
+  Fehlende `DEFAULT_CONFIG`-Keys ergänzt die Gruppierung automatisch in Core.
+  Feature-Zeilen (`.r34-panel-row[data-key]`) nutzen Switches (`.r34-sw`).
+- **Infinite scroll (Tuning):** Zahlenfelder `loadDistance` (600), `preloadDistance`
+  (2200), `parkDistance` (4000) + Schalter `parkEnabled`/`pageDividers`; Save schreibt
+  sie über `saveTuning()` in `r34_scroll_tuning` (LocalStorage, Grenzen 0–5000 /
+  0–10000 / 0–20000 px). `infinite-scroll.js` liest sie beim Start per `loadTuning()`.
+- **API key:** Feld akzeptiert die komplette Zeile (`&api_key=…&user_id=…`) oder den
+  reinen Key plus gespeicherte User-ID (`parseApiKeyInput`); Save testet nicht, sondern
+  speichert (`saveApiCredentials` in GM); „Test the key“ prüft gegen `api.rule34.xxx`
+  (`validateCredentials`); „Remove key“ löscht beide GM-Keys. Der Bereich ist nicht Teil
+  des Entwurfs und speichert sofort.
+- **FastView++ & Stats:** `init.js` startet `setupFastView()` bei `CONFIG.fastView` und
+  `setupStatsTracking()` bei `trackViewed`/`trackDownloaded`/`thumbMarks`; pro Batch
+  markiert `markThumbs(ctx)` die Thumbnails, die Post-Ansicht zählt über
+  `trackCurrentPost()` als viewed. FastView++ öffnet per Rechtsklick `.r34-fv-view`,
+  nutzt die API nur mit gespeichertem Key und meldet Öffnen/Download an `stats.js`.
 - **Suche:** Index aus Feature-Labels/Beschreibungen und Panel-Aktionen; Treffer
   (`.r34-panel-hit`) springen zur Sektion, scrollen die Zeile ins Sichtfeld und
   markieren sie kurz (`.r34-panel-flash`).
@@ -200,14 +239,15 @@ Auslöser plus zentriertes Einstellungsfenster:
   `r34_button_visible`. **Rechtsklick nur auf `.r34-panel-btn`** entfernt Button und
   Overlay und setzt `r34_button_visible = 'false'`; `.r34-panel` selbst hat keinen
   `contextmenu`-Handler. Alt+P holt beides zurück.
-- **Panel-Test:** `test/panel.test.mjs` (`npm run test:panel`, **94 Prüfungen**,
+- **Panel-Test:** `test/panel.test.mjs` (`npm run test:panel`, **143 Prüfungen**,
   linkedom + gemockte GM-/Storage-APIs) pinnt diese DOM-/Verhaltensverträge:
-  Button/Overlay/Dialog, Sektionen und Schalterzahlen, Suche, SmartSkip+-Sync inkl.
-  Sperr-Routen, Saved searches, Entwurf/Cancel/Save/Esc, Scroll-Lock, Drag-Position,
-  Alt+P sowie Rechtsklick auf den Button (blendet Button + Overlay aus). Dass ein
-  Rechtsklick auf `.r34-panel` nichts tut, folgt aus dem Code (kein Handler), nicht aus
-  einem eigenen Testfall. `tools/check-imports.mjs` mappt
-  `version.js` auf `VERSION`, damit der neue Import geprüft wird.
+  Button/Overlay/Dialog, Sektionen und 21 Schalter, Suche, Tuning, API-Key-Ablauf,
+  SmartSkip+-Sync inkl. Sperr-Routen, Saved searches, Entwurf/Cancel/Save/Esc,
+  Scroll-Lock, Drag-Position, Alt+P sowie Rechtsklick auf den Button. Dass ein Rechtsklick
+  auf `.r34-panel` nichts tut, folgt aus dem Code (kein Handler), nicht aus einem
+  eigenen Testfall. `tools/check-imports.mjs` mappt die neuen Module/Exports. Dazu
+  kommen `test/full-combined.test.mjs` (`npm run test:full`, 114 Prüfungen) und die
+  Browser-E2E-Prüfung `tools/brave-e2e.mjs` (`npm run test:brave`, 37 Prüfungen).
 
 ## Versteckte Kopplung über das DOM (kein Import)
 

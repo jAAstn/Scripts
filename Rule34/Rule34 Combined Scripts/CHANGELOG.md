@@ -13,8 +13,9 @@
    - `TAG` = IIFE-Modul des Tag Hider++/SmartSkip+ (Regeln, Cache, Verstecken, Toggle).
    - `setupControlPanel()` = Einstellungsfenster im Steamy34-Stil (Button `.r34-panel-btn`,
      Overlay `.r34-panel-overlay`, Dialog `.r34-panel`; Sektionen Core/Performance/Visual/
-     SmartSkip+/Saved searches/Help; Schalter, Suche, Entwurf + Save/Cancel; Tests:
-     `npm run test:panel`). Rechtsklick blendet nur den Button aus (Alt+P holt ihn zurück).
+     Viewed & downloaded/Infinite scroll/API key/SmartSkip+/Saved searches/Help;
+     Schalter, Suche, Entwurf + Save/Cancel; Tests: `npm run test:panel`). Rechtsklick
+     blendet nur den Button aus (Alt+P holt ihn zurück).
    - Sidebar-Module (`refreshBlacklistedSidebar`, `createBlacklistedSidebar`,
      `integrateBlacklistedSidebar`, `setupSidebarIntegration`) = Navbar-/Sidebar-Steuerung.
    - `handleUrlChangeImmediate()` + `scheduleRouteScan()` + `runAll()` = SPA-Navigations-Maschine
@@ -26,7 +27,60 @@
 
 ---
 
-## ✨ Aktuell (Branch `test/New-UI-Panel`, v5.45) – Neues Control-Panel im Steamy34-Stil + `test:panel`
+## ✨ Aktuell (Branch `testing/Full-Combined`, v5.46) – Panel-Tuning, API-Key-Seite, FastView++, Viewed/Downloaded-Stats
+
+**Ziel:** Branch `testing/Full-Combined` auf Basis von `test/New-UI-Panel`: Infinite-Scroll-Werte
+im Panel einstellbar, Dividers an/aus, `[v5.0.1]R34 FastView++.js` als Feature mit
+Panel-Schalter, API-Key-Bereich im Panel, Viewed-/Downloaded-Stats mit
+Thumbnail-Markierung wie Steamy34. Version per `npm run build` auf **v5.46** erhöht.
+
+**Änderungen:**
+- **Neue Module:** `src/tuning.js` (LocalStorage `r34_scroll_tuning`; Defaults
+  `loadDistance` 600, `preloadDistance` 2200, `parkDistance` 4000, `parkEnabled` true,
+  `pageDividers` true; Grenzen 0–5000 / 0–10000 / 0–20000 px; `normalizeTuning`,
+  `loadTuning`, `saveTuning`), `src/stats.js` (GM-Keys `r34_viewed_posts`,
+  `r34_downloaded_posts`, `r34_unseen_posts`, `r34_stats_rev`; einmalige Übernahme aus
+  `steamy34_viewed`/`steamy34_downloaded`/`steamy34_unseen`; Markierung `.r34-stats-mark`
+  mit grünem ✓ / dunklem Auge, Klick aufs Auge = viewed aus, Klick aufs ✓ öffnet Post;
+  `setupStatsTracking` mit `pagehide`/`focus`/Download-Link-Hook), `src/fastview.js`
+  (FastView++ portiert: Rechtsklick-Overlay, Pfeiltasten/Mausrad, Esc/Rechtsklick,
+  Download-Knopf mit Blob-Save; Klassen `r34-fv-*`; kein fest eingebauter API-Key; API
+  nur mit gespeichertem Key, sonst HTML-Fallback; bevorzugt `wimg.rule34.xxx`).
+- **Panel (`src/panel.js`):** 4 neue Feature-Flags (`fastView`, `trackViewed`,
+  `trackDownloaded`, `thumbMarks` → 21 gesamt); **Visual** 10 Flags inkl. FastView++;
+  neue Gruppe **Viewed & downloaded**; neue Sektion **Infinite scroll** (Zahlenfelder +
+  Schalter, Save schreibt Flags + Tuning); neue Sektion **API key** (Hero, Anleitung,
+  Eingabefeld, Save/Test/Remove, Status; speichert sofort); Suche und Help erweitert.
+- **API (`src/api.js`):** Credential-Helfer `parseApiKeyInput`,
+  `getStoredCredentials[Sync]`, `saveApiCredentials`, `removeApiCredentials`,
+  `validateCredentials`; `GM_getValue/GM_setValue` primär, `GM.getValue/GM.setValue` als
+  Fallback; Prompt verweist auf Panel „API key“ + FastView++; keine festen Keys.
+- **Infinite Scroll (`src/infinite-scroll.js`):** nutzt `loadTuning()` für Lade-/Vorlade-/
+  Park-Abstand, Parken an/aus und „Page N“-Trenner an/aus.
+- **Init (`src/init.js`):** `setupFastView()` bei `CONFIG.fastView`;
+  `setupStatsTracking()` bei einem der Stats-Flags; `markThumbs(ctx)` pro Batch,
+  Post-View über `trackCurrentPost()`.
+- **CSS (`src/css.js`):** `FASTVIEW_CSS`, `STATS_CSS` sowie Panel-Styles für
+  Zahlenfelder und die API-Key-Seite.
+- **Tests:** `test/panel.test.mjs` auf **143 Prüfungen** erweitert; neu
+  `test/full-combined.test.mjs` (**114 Prüfungen**, `npm run test:full`);
+  `test/infinite-scroll-setup.test.mjs` um 2 Tuning-Tests erweitert (**64**); neu
+  `tools/brave-e2e.mjs` (`npm run test:brave`, **37 Prüfungen**, Brave Nightly bzw.
+  Playwright-Chromium-Fallback, wenn Remote-Debugging per System-Policy blockiert ist);
+  `tools/check-imports.mjs` um neue Module/Exports erweitert.
+- **Doku:** README und `docs/architecture.md` auf v5.46, 20 Module und neue
+  Storage-Keys aktualisiert.
+
+**Betroffen:** neu `src/tuning.js`, `src/stats.js`, `src/fastview.js`,
+`test/full-combined.test.mjs`, `tools/brave-e2e.mjs`; geändert `src/api.js`,
+`src/css.js`, `src/core.js`, `src/infinite-scroll.js`, `src/init.js`, `src/panel.js`,
+`src/version.js`, `test/panel.test.mjs`, `test/infinite-scroll-setup.test.mjs`,
+`tools/check-imports.mjs`, `package.json`, `package-lock.json`, README,
+`docs/architecture.md`; Build-Artefakt `Rule34 Combined Scripts.js` (@version 5.46).
+
+---
+
+## v5.45 (Branch `test/New-UI-Panel`) – Neues Control-Panel im Steamy34-Stil + `test:panel`
 
 **Ziel:** Das alte Panel durch ein Einstellungsfenster im Steamy34-Stil ersetzen und das
 neue Verhalten mit einem eigenen Panel-Test absichern. Die Version bleibt v5.45 (Build
@@ -83,7 +137,7 @@ Build-Artefakt `Rule34 Combined Scripts.js` (@version 5.45, mit `--no-bump` geba
 
 > **Hinweis zur Historie:** Die folgenden Versions-Einträge (bis v5.44) beschreiben den
 > jeweiligen historischen Stand – einschließlich des **alten** Panels. Für das aktuelle
-> Panel gilt der Aktuell-Abschnitt „Neues Control-Panel im Steamy34-Stil“ oben; dort
+> Panel gilt der Aktuell-Abschnitt oben (v5.46, Branch `testing/Full-Combined`); dort
 > steht auch, dass Rechtsklick heute nur noch auf den Button `.r34-panel-btn` reagiert.
 
 ## v4.51 – Ausgangsbasis (erster beigefügter Stand)

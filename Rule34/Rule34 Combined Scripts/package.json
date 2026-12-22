@@ -11,6 +11,8 @@
     "test:infinite": "node test/infinite-scroll.test.mjs && node test/infinite-scroll-setup.test.mjs && node test/page-queue.test.mjs && node test/saved-searches.test.mjs && node test/support.test.mjs",
     "test:webm": "node test/tag-hider-webm.test.mjs",
     "test:panel": "node test/panel.test.mjs",
+    "test:full": "node test/full-combined.test.mjs",
+    "test:brave": "node tools/brave-e2e.mjs",
     "test:features": "node test/features.test.mjs",
     "test:smoke": "node --no-experimental-webstorage tools/smoke-test.js",
     "test:imports": "node tools/check-imports.mjs"
@@ -22,6 +24,7 @@
     "esbuild": "^0.28.2",
     "eslint": "^10.8.1",
     "globals": "^17.11.0",
-    "linkedom": "^0.18.13"
+    "linkedom": "^0.18.13",
+    "playwright-core": "^1.66.1"
   }
 }

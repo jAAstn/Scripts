@@ -2,6 +2,8 @@ import { TAG } from './tag-hider.js';
 import { readJson, safeStorageGet, safeStorageSet, DEFAULT_CONFIG, CONFIG, isTyping } from './core.js';
 import { PANEL_CSS } from './css.js';
 import { getSavedSearches, removeSavedSearch, labelForSavedSearch } from './saved-searches.js';
+import { parseApiKeyInput, getStoredCredentials, getStoredCredentialsSync, saveApiCredentials, removeApiCredentials, validateCredentials } from './api.js';
+import { loadTuning, saveTuning, TUNING_LIMITS } from './tuning.js';
 import { VERSION } from './version.js';
 
 // Control panel in the style of steamy34's settings window:
@@ -19,6 +21,9 @@ const ICONS = {
     visual: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 16l5-5 4 4 3-3 6 6" stroke-linecap="round"/></svg>',
     smartskip: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.4" fill="currentColor"/></svg>',
     saved: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6 3h12v18l-6-4-6 4z"/></svg>',
+    scroll: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v14"/><path d="M6 12l6 6 6-6"/></svg>',
+    eye: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+    key: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l2.5 2.5M14 9l2 2"/></svg>',
     help: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.4"/><circle cx="12" cy="17" r=".8" fill="currentColor"/></svg>',
     lock: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
 };
@@ -34,7 +39,11 @@ const FEATURE_GROUPS = [
     },
     {
         id: 'visual', title: 'Visual', icon: ICONS.visual,
-        keys: ['collapsibleHeader', 'hideBlacklisted', 'hideEmptyThumbSpans', 'faviconChanger', 'pageIndicator', 'removeThumbTitles', 'cleanupFavoritesArtifacts', 'favoriteMarker', 'thumbOverlay'],
+        keys: ['collapsibleHeader', 'hideBlacklisted', 'hideEmptyThumbSpans', 'faviconChanger', 'pageIndicator', 'removeThumbTitles', 'cleanupFavoritesArtifacts', 'favoriteMarker', 'thumbOverlay', 'fastView'],
+    },
+    {
+        id: 'tracking', title: 'Viewed & downloaded', icon: ICONS.eye,
+        keys: ['trackViewed', 'trackDownloaded', 'thumbMarks'],
     },
 ];
 
@@ -56,9 +65,20 @@ const DESCRIPTIONS = {
     favoriteMarker: 'Markiert favorisierte Posts auf Suchergebnis-Seiten',
     thumbOverlay: 'Zeigt Tags beim Hovern über Thumbnails',
     infiniteScroll: 'Lädt Suchergebnis-Seiten automatisch nach (ersetzt Pagetual)',
+    fastView: 'Öffnet Posts per Rechtsklick sofort im Overlay (Pfeiltasten, Mausrad)',
+    trackViewed: 'Merkt sich geöffnete Posts lokal und markiert sie mit einem Auge',
+    trackDownloaded: 'Merkt sich heruntergeladene Posts lokal und markiert sie mit ✓',
+    thumbMarks: 'Zeigt die Viewed-/Downloaded-Markierung auf Thumbnails',
 };
 
-const featureLabel = (key) => key.replace(/([A-Z])/g, ' $1').replace(/^./, str => str.toUpperCase());
+const LABELS = {
+    fastView: 'FastView++ (instant viewer)',
+    trackViewed: 'Remember viewed posts',
+    trackDownloaded: 'Remember downloaded posts',
+    thumbMarks: 'Viewed / downloaded marks on thumbnails',
+};
+
+const featureLabel = (key) => LABELS[key] || key.replace(/([A-Z])/g, ' $1').replace(/^./, str => str.toUpperCase());
 
 // classList.add/remove are guarded so the minimal DOM mocks in the smoke test
 // (classList only has add/contains) keep working.
@@ -146,9 +166,14 @@ const setupControlPanel = () => {
     const saveBtn = panel.querySelector('.r34-save');
 
     const fields = {};
+    const tuningFields = {};
     const pages = {};
     const navButtons = {};
     let savedHost = null;
+    let apiInput = null;
+    let apiStatusEl = null;
+    let apiTestBtn = null;
+    let apiRemoveBtn = null;
     let dirty = false;
     let discardArmed = 0;
     let dirtyTimer = null;
@@ -182,6 +207,22 @@ const setupControlPanel = () => {
         dirtyNote.style.display = '';
     };
 
+    const createSwitch = (id, checked, onChange) => {
+        const sw = document.createElement('label');
+        sw.className = 'r34-sw';
+        sw.htmlFor = id;
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.id = id;
+        input.checked = !!checked;
+        input.addEventListener('change', onChange);
+        const track = document.createElement('span');
+        track.className = 'r34-sw-track';
+        sw.appendChild(input);
+        sw.appendChild(track);
+        return { sw, input };
+    };
+
     const makeFeatureRow = (key) => {
         const row = document.createElement('div');
         row.className = 'r34-panel-row';
@@ -202,19 +243,8 @@ const setupControlPanel = () => {
 
         const ctl = document.createElement('div');
         ctl.className = 'r34-panel-ctl';
-        const sw = document.createElement('label');
-        sw.className = 'r34-sw';
-        sw.htmlFor = id;
-        const input = document.createElement('input');
-        input.type = 'checkbox';
-        input.id = id;
+        const { sw, input } = createSwitch(id, CONFIG[key], markDirty);
         input.name = key;
-        input.checked = !!CONFIG[key];
-        input.addEventListener('change', markDirty);
-        const track = document.createElement('span');
-        track.className = 'r34-sw-track';
-        sw.appendChild(input);
-        sw.appendChild(track);
         ctl.appendChild(sw);
 
         row.appendChild(label);
@@ -259,6 +289,189 @@ const setupControlPanel = () => {
         row.appendChild(label);
         row.appendChild(ctl);
         return row;
+    };
+
+    const makeNumberRow = (key, labelText, hintText, limit) => {
+        const row = document.createElement('div');
+        row.className = 'r34-panel-row';
+        row.dataset.key = key;
+        const inputId = 'r34-panel-num-' + key;
+        const label = document.createElement('label');
+        label.className = 'r34-panel-label';
+        label.htmlFor = inputId;
+        const title = document.createElement('span');
+        title.textContent = labelText;
+        label.appendChild(title);
+        if (hintText) {
+            const hint = document.createElement('small');
+            hint.textContent = hintText;
+            label.appendChild(hint);
+        }
+        const ctl = document.createElement('div');
+        ctl.className = 'r34-panel-ctl';
+        const input = document.createElement('input');
+        input.type = 'number';
+        input.className = 'r34-panel-num';
+        input.id = inputId;
+        input.name = key;
+        input.min = String(limit.min);
+        input.max = String(limit.max);
+        input.step = String(limit.step);
+        input.inputMode = 'numeric';
+        input.addEventListener('input', markDirty);
+        input.addEventListener('change', markDirty);
+        const unit = document.createElement('span');
+        unit.className = 'r34-panel-unit';
+        unit.textContent = 'px';
+        ctl.appendChild(input);
+        ctl.appendChild(unit);
+        row.appendChild(label);
+        row.appendChild(ctl);
+        tuningFields[key] = input;
+        return row;
+    };
+
+    const makeTuningSwitchRow = (key, labelText, hintText) => {
+        const row = document.createElement('div');
+        row.className = 'r34-panel-row';
+        row.dataset.key = key;
+        const id = 'r34-panel-tune-' + key;
+        const label = document.createElement('label');
+        label.className = 'r34-panel-label';
+        label.htmlFor = id;
+        const title = document.createElement('span');
+        title.textContent = labelText;
+        label.appendChild(title);
+        if (hintText) {
+            const hint = document.createElement('small');
+            hint.textContent = hintText;
+            label.appendChild(hint);
+        }
+        const ctl = document.createElement('div');
+        ctl.className = 'r34-panel-ctl';
+        const { sw, input } = createSwitch(id, loadTuning()[key], markDirty);
+        input.name = key;
+        ctl.appendChild(sw);
+        row.appendChild(label);
+        row.appendChild(ctl);
+        tuningFields[key] = input;
+        return row;
+    };
+
+    const makeScrollPage = () => {
+        const page = document.createElement('div');
+        page.className = 'r34-panel-page';
+        const card = document.createElement('div');
+        card.className = 'r34-panel-card';
+        card.appendChild(makeNumberRow('loadDistance', 'Start loading the next page',
+            'Distance before the end of the page at which the next page starts loading.', TUNING_LIMITS.loadDistance));
+        card.appendChild(makeNumberRow('preloadDistance', 'Preload distance',
+            'Distance before the end of the page at which the next page is preloaded in the background. Set it higher than the load distance.', TUNING_LIMITS.preloadDistance));
+        card.appendChild(makeTuningSwitchRow('parkEnabled', 'Unload far-away pages',
+            'Park pages far outside the window to save memory. Their height stays, so the scroll position does not jump.'));
+        card.appendChild(makeNumberRow('parkDistance', 'Unload distance',
+            'Distance outside the window before a page is unloaded.', TUNING_LIMITS.parkDistance));
+        card.appendChild(makeTuningSwitchRow('pageDividers', '"Page N" dividers',
+            'Show a small "Page N" line between the loaded pages.'));
+        page.appendChild(card);
+        return page;
+    };
+
+    const setApiStatus = (text, kind) => {
+        if (!apiStatusEl) return;
+        apiStatusEl.textContent = text;
+        apiStatusEl.className = 'r34-panel-apikey-status' + (kind ? ' r34-panel-apikey-' + kind : '');
+    };
+
+    const renderApiState = () => {
+        if (!apiStatusEl) return;
+        const creds = getStoredCredentialsSync();
+        const on = !!(creds.apiKey && creds.userId);
+        if (apiTestBtn) apiTestBtn.disabled = !on;
+        if (apiRemoveBtn) apiRemoveBtn.disabled = !on;
+        if (on) setApiStatus('✓ A key is saved in this browser (user ID ' + creds.userId + ').', 'ok');
+        else setApiStatus('No key – the script uses the normal pages, as always.', '');
+    };
+
+    const makeApiPage = () => {
+        const page = document.createElement('div');
+        page.className = 'r34-panel-page';
+        const card = document.createElement('div');
+        card.className = 'r34-panel-card r34-panel-plain r34-panel-api';
+        card.innerHTML = [
+            '<div class="r34-panel-apihero">',
+            `<div class="r34-panel-apiicon">${ICONS.key}</div>`,
+            '<div><b>Optional.</b> The script works without a key – nothing is missing if you leave this empty.</div>',
+            '</div>',
+            '<div class="r34-panel-cardhead">What it\'s for</div>',
+            '<p>rule34 offers an API: the same posts as plain data instead of whole web pages. With your key, the script uses it for FastView++ (finding the file) and for restoring deleted posts.</p>',
+            '<p>That is far less for rule34 to send – fewer Cloudflare checks and quicker background work. Anything that does not work through the API uses the normal pages.</p>',
+            '<div class="r34-panel-cardhead">Your key</div>',
+            '<p>On rule34: <b>My Account → Options → API access</b>. Copy the whole line – it starts with <code>&amp;api_key=</code> – and paste it here.</p>',
+            '<div class="r34-panel-apikey-row">',
+            '<input type="password" class="r34-panel-apikey-input" placeholder="&amp;api_key=…&amp;user_id=…" autocomplete="off" spellcheck="false" aria-label="Your rule34 API key line">',
+            '<button type="button" class="r34-panel-action r34-primary r34-panel-apikey-save">Save key</button>',
+            '</div>',
+            '<div class="r34-panel-apikey-status" role="status"></div>',
+            '<div class="r34-panel-apikey-actions">',
+            '<button type="button" class="r34-panel-pillbtn r34-panel-apikey-test">Test the key</button>',
+            '<button type="button" class="r34-panel-pillbtn r34-panel-apikey-remove">Remove key</button>',
+            '</div>',
+            '<p>Your key is only sent to rule34\'s own API (api.rule34.xxx) – nowhere else. It stays in this browser; “Remove key” deletes it right away. rule34\'s API rules: one key per person, no ads or paywalls.</p>',
+            '<p class="r34-panel-api-terms">FastView++ also works without a key (HTML fallback).</p>',
+        ].join('');
+        apiInput = card.querySelector('.r34-panel-apikey-input');
+        apiStatusEl = card.querySelector('.r34-panel-apikey-status');
+        apiTestBtn = card.querySelector('.r34-panel-apikey-test');
+        apiRemoveBtn = card.querySelector('.r34-panel-apikey-remove');
+        const saveKeyBtn = card.querySelector('.r34-panel-apikey-save');
+        saveKeyBtn.addEventListener('click', async () => {
+            const existing = await getStoredCredentials();
+            const parsed = parseApiKeyInput(apiInput.value, existing.userId);
+            if (!parsed.ok) {
+                const message = parsed.error === 'empty'
+                    ? 'Paste your rule34 API line first.'
+                    : parsed.error === 'user'
+                        ? 'The line needs a user_id – copy the whole line from Options.'
+                        : 'That does not look like an API line – it must contain api_key= and user_id=.';
+                setApiStatus(message, 'bad');
+                return;
+            }
+            const saved = await saveApiCredentials(parsed.apiKey, parsed.userId);
+            if (!saved) {
+                setApiStatus('Could not save the key in this browser.', 'bad');
+                return;
+            }
+            apiInput.value = '';
+            const prompt = document.getElementById('r34-modal-overlay');
+            if (prompt && prompt.querySelector && prompt.querySelector('#r34-credential-input')) prompt.remove();
+            renderApiState();
+            setApiStatus('Saved in this browser. “Test the key” checks it with rule34.', 'ok');
+        });
+        apiInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                saveKeyBtn.click();
+            }
+        });
+        apiTestBtn.addEventListener('click', async () => {
+            const creds = await getStoredCredentials();
+            if (!creds.apiKey || !creds.userId) { renderApiState(); return; }
+            apiTestBtn.disabled = true;
+            setApiStatus('Asking rule34…', '');
+            const ok = await validateCredentials(creds.apiKey, creds.userId);
+            setApiStatus(ok
+                ? '✓ It works – rule34 answered.'
+                : 'rule34 did not accept it. Paste the line from Options again – or remove the key.', ok ? 'ok' : 'bad');
+            apiTestBtn.disabled = false;
+        });
+        apiRemoveBtn.addEventListener('click', async () => {
+            await removeApiCredentials();
+            renderApiState();
+            setApiStatus('Key removed. The script uses the normal pages again.', '');
+        });
+        page.appendChild(card);
+        return page;
     };
 
     const makeSmartSkipPage = () => {
@@ -371,6 +584,10 @@ const setupControlPanel = () => {
             '<p><span class="r34-panel-keys"><kbd>Alt</kbd> + <kbd>P</kbd></span> shows or hides the panel button. A right-click on the button hides it completely – <span class="r34-panel-keys"><kbd>Alt</kbd> + <kbd>P</kbd></span> brings it back.</p>',
             '<div class="r34-panel-cardhead">SmartSkip+</div>',
             '<p>Turn the blacklist on or off and edit your rules in the SmartSkip+ section. Changes apply live, no reload needed.</p>',
+            '<div class="r34-panel-cardhead">FastView++</div>',
+            '<p>Right-click a thumbnail to open the post in the overlay. Use the arrow keys or the mouse wheel to move on; right-click or Esc closes it. The Download button marks the post as downloaded.</p>',
+            '<div class="r34-panel-cardhead">Viewed &amp; downloaded</div>',
+            '<p>Opened posts get an eye mark, downloaded posts a green check on the thumbnail. Both lists stay in this browser.</p>',
             '<p class="r34-panel-ver">All settings stay in this browser.</p>',
         ].join('');
         page.appendChild(card);
@@ -381,6 +598,8 @@ const setupControlPanel = () => {
         id: group.id, title: group.title, icon: group.icon,
         build: () => makeFeaturePage(group),
     })).concat([
+        { id: 'scroll', title: 'Infinite scroll', icon: ICONS.scroll, build: makeScrollPage },
+        { id: 'api', title: 'API key', icon: ICONS.key, build: makeApiPage },
         { id: 'smartskip', title: 'SmartSkip+', icon: ICONS.smartskip, build: makeSmartSkipPage },
         { id: 'saved', title: 'Saved searches', icon: ICONS.saved, build: makeSavedPage },
         { id: 'help', title: 'Help', icon: ICONS.help, build: makeHelpPage },
@@ -414,6 +633,7 @@ const setupControlPanel = () => {
             if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(PANEL_TAB_KEY, id);
         } catch { /* storage can be blocked */ }
         if (id === 'saved') renderSavedSearches();
+        if (id === 'api') renderApiState();
         // Re-sync the SmartSkip toggle with the now-mounted page
         // (#toggleSkip lives in the page, not in the document while detached).
         TAG.updatePanelState();
@@ -435,6 +655,12 @@ const setupControlPanel = () => {
         { sec: 'smartskip', key: 'toggleSkip', label: 'SmartSkip+ toggle', hint: 'Turn the tag blacklist on or off' },
         { sec: 'smartskip', key: 'editTags', label: 'Edit blacklist rules', hint: 'Rules with AND / OR / NOT and wildcards' },
         { sec: 'smartskip', key: 'importCookie', label: 'Import cookie', hint: 'Import tags from your tag_blacklist cookie' },
+        { sec: 'scroll', key: 'loadDistance', label: 'Start loading the next page', hint: 'Distance before the page end at which the next page starts loading (px)' },
+        { sec: 'scroll', key: 'preloadDistance', label: 'Preload distance', hint: 'Distance before the page end at which the next page is preloaded (px)' },
+        { sec: 'scroll', key: 'parkEnabled', label: 'Unload far-away pages', hint: 'Park pages far outside the window to save memory' },
+        { sec: 'scroll', key: 'parkDistance', label: 'Unload distance', hint: 'Distance outside the window before a page is unloaded (px)' },
+        { sec: 'scroll', key: 'pageDividers', label: 'Page N dividers', hint: 'Show a small Page N line between the loaded pages' },
+        { sec: 'api', key: null, label: 'API key (optional)', hint: 'Save, test or remove your rule34 API key – only sent to rule34' },
         { sec: 'saved', key: null, label: 'Saved searches', hint: 'Open or remove saved searches' },
         { sec: 'help', key: null, label: 'Help', hint: 'Shortcuts and about this panel' },
     ].forEach(item => {
@@ -509,6 +735,14 @@ const setupControlPanel = () => {
     // edit never leaks into the next open.
     const syncDraft = () => {
         Object.keys(fields).forEach(key => { fields[key].checked = !!CONFIG[key]; });
+        const tuning = loadTuning();
+        Object.keys(tuningFields).forEach(key => {
+            const input = tuningFields[key];
+            if (!input) return;
+            if (input.type === 'checkbox') input.checked = !!tuning[key];
+            else input.value = String(tuning[key]);
+        });
+        if (apiInput) apiInput.value = '';
         resetDirtyState();
         searchBox.value = '';
     };
@@ -563,6 +797,13 @@ const setupControlPanel = () => {
             newConfig[key] = fields[key] ? !!fields[key].checked : !!CONFIG[key];
         });
         safeStorageSet('r34_feature_flags', JSON.stringify(newConfig));
+        const nextTuning = {};
+        Object.keys(tuningFields).forEach(key => {
+            const input = tuningFields[key];
+            if (!input) return;
+            nextTuning[key] = input.type === 'checkbox' ? !!input.checked : Number(input.value);
+        });
+        saveTuning(nextTuning);
         try {
             if (typeof location !== 'undefined' && typeof location.reload === 'function') location.reload();
         } catch { /* ignore */ }

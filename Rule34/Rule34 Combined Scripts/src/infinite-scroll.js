@@ -20,17 +20,15 @@ import { INFINITE_SCROLL_CSS } from './css.js';
 import { loadPage, fetchPageWithTimeout, getPageQueue } from './page-queue.js';
 import { cloudflareInline } from './cloudflare.js';
 import { isSearchSaved, saveCurrentSearch, currentSearchUrl } from './saved-searches.js';
+import { loadTuning } from './tuning.js';
 
 export { fetchPageWithTimeout };
 
 const THROTTLE_MS = 200;        // Scroll-Throttle
 const FETCH_DELAY_MS = 250;     // Debounce vor dem Fetch (nahe Seitenende)
-const BOTTOM_THRESHOLD = 600;   // px vor dem Seitenende auslösen
-const PRELOAD_THRESHOLD = 2200; // px vor dem Seitenende: nächste Seite vorladen
 const FETCH_TIMEOUT_MS = 30000; // Scroll-Seiten dürfen etwas länger laden
 const PRELOAD_TIMEOUT_MS = 12000;
 const AUTO_CONTINUE_DELAY_MS = 400; // Re-Check nach dem Anhängen (kurze Seiten)
-const PARK_DISTANCE_PX = 4000;  // px außerhalb des Fensters, bevor geparkt wird
 const MAX_RETRIES = 3;          // Wiederholungen bei Fehlern
 const RETRY_BASE_MS = 2500;     // 2,5 s, 5 s, 7,5 s (linear)
 const ROUTE_RECHECK_DEBOUNCE_MS = 150; // Ruhephase nach dem Content-Tausch (SPA)
@@ -225,6 +223,9 @@ export const unparkBlock = (block, parked) => {
 
 const setupInfiniteScroll = () => {
     GM_addStyle(INFINITE_SCROLL_CSS);
+    // Justierbare Werte aus dem Panel (src/tuning.js): Lade-/Vorlade-Abstand,
+    // Parken + Park-Abstand, „Page N“-Trenner. Defaults wie bisher.
+    const tuning = loadTuning();
 
     const state = {
         baseUrl: null,
@@ -417,14 +418,16 @@ const setupInfiniteScroll = () => {
         }
         const parent = list.parentNode;
         if (parent) {
-            const firstDivider = makeDivider(info.page + 1, true);
-            parent.insertBefore(firstDivider, list);
-            layout.dividers.add(firstDivider);
+            if (tuning.pageDividers) {
+                const firstDivider = makeDivider(info.page + 1, true);
+                parent.insertBefore(firstDivider, list);
+                layout.dividers.add(firstDivider);
+            }
             const status = createStatusEl();
             parent.insertBefore(status, list.nextSibling);
             layout.statusEl = status;
         }
-        if (typeof IntersectionObserver !== 'undefined') {
+        if (tuning.parkEnabled && typeof IntersectionObserver !== 'undefined') {
             layout.observer = new IntersectionObserver(entries => {
                 entries.forEach(entry => {
                     const block = entry.target;
@@ -435,7 +438,7 @@ const setupInfiniteScroll = () => {
                         parkBlock(block, layout.parked);
                     }
                 });
-            }, { rootMargin: `${PARK_DISTANCE_PX}px 0px ${PARK_DISTANCE_PX}px 0px` });
+            }, { rootMargin: `${tuning.parkDistance}px 0px ${tuning.parkDistance}px 0px` });
             layout.blocks.forEach(block => layout.observer.observe(block));
         }
         state.layout = layout;
@@ -809,15 +812,15 @@ const setupInfiniteScroll = () => {
             const status = layout.statusEl;
             const parent = (status && status.parentNode) || layout.firstBlock.parentNode;
             if (parent) {
-                const divider = makeDivider(page + 1);
+                const divider = tuning.pageDividers ? makeDivider(page + 1) : null;
                 if (status && status.parentNode === parent) {
-                    parent.insertBefore(divider, status);
+                    if (divider) parent.insertBefore(divider, status);
                     parent.insertBefore(block, status);
                 } else {
-                    parent.appendChild(divider);
+                    if (divider) parent.appendChild(divider);
                     parent.appendChild(block);
                 }
-                layout.dividers.add(divider);
+                if (divider) layout.dividers.add(divider);
                 layout.blocks.add(block);
                 if (layout.observer) layout.observer.observe(block);
             } else {
@@ -870,13 +873,13 @@ const setupInfiniteScroll = () => {
 
         const docEl = document.documentElement;
         const remaining = docEl.scrollHeight - (window.innerHeight + window.scrollY);
-        if (remaining <= BOTTOM_THRESHOLD) {
+        if (remaining <= tuning.loadDistance) {
             if (state.fetchTimer) clearTimeout(state.fetchTimer);
             state.fetchTimer = setTimeout(() => {
                 state.fetchTimer = null;
                 loadMore();
             }, FETCH_DELAY_MS);
-        } else if (remaining <= PRELOAD_THRESHOLD) {
+        } else if (remaining <= tuning.preloadDistance) {
             preloadNext();
         }
     };
