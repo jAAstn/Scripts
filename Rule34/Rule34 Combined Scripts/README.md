@@ -6,12 +6,12 @@
 > einstellbares Infinite-Scroll-Tuning, Viewed-/Downloaded-Markierungen auf Thumbnails
 > und Google-Drive-Export/Import (optional).
 >
-> Aktueller Stand: v5.48 (Branch `testing/Full-Fav-Combined`, aufgebaut auf
+> Aktueller Stand: v5.49 (Branch `testing/Full-Fav-Combined`, aufgebaut auf
 > `test/New-UI-Panel`; enthält die Panel-/FastView-/Tuning-Arbeit aus
 > `testing/Full-Combined`). Die fortgeschriebene Changelog-Historie liegt in
 > [`CHANGELOG.md`](CHANGELOG.md).
 
-## ✨ Aktuelles Control-Panel (Branch `testing/Full-Fav-Combined`, v5.48)
+## ✨ Aktuelles Control-Panel (Branch `testing/Full-Fav-Combined`, v5.49)
 
 Das Panel im Steamy34-Stil (Basis: `test/New-UI-Panel`) ist um Infinite-Scroll-Tuning,
 FastView++, den integrierten Rule34 Favorites Enhancer, einen gemeinsamen
@@ -125,13 +125,14 @@ API-Key-/Google-Drive-Bereich und Viewed-/Downloaded-Stats erweitert:
   Saved searches, Entwurf/Cancel/Save/Esc, Scroll-Lock, Drag-Position, Alt+P und
   Rechtsklick auf den Button. `npm run test:full` prüft Tuning, API-Parsing/Validierung
   und Stats in **127 Prüfungen**. `npm run test:favs` prüft die Favorites-Integration in
-  **99 Prüfungen** (Core-Helfer, IndexedDB-Cache/Queues, Score-Nachtrag mit
-  Panel-Credentials, Drive-Helfer/Client-ID, Highlight + addFav-Hook, Toolbar + Scan).
+  **104 Prüfungen** (Core-Helfer, IndexedDB-Cache/Queues, Score-Nachtrag mit
+  Panel-Credentials, Drive-Helfer/Client-ID, Highlight inkl. Infinite-Scroll-Blöcke + addFav-Hook, Toolbar + Scan).
   `npm run test:brave` startet eine Browser-E2E-Prüfung (Brave Nightly oder
-  Playwright-Chromium-Fallback) mit gemockten rule34-Seiten (**69 Prüfungen**:
+  Playwright-Chromium-Fallback) mit gemockten rule34-Seiten (**72 Prüfungen**:
   Bundle-/Panel-Version, FastView++-Overlay/Download, Tuning-Save+Reload, Dividers aus,
   API-Key- und Drive-Seite, Favorites-Highlight, Favorites-Sektion, Toolbar/Scan/Export
-  auf einer gemockten Favoriten-Seite, Infinite Scroll auf Favoriten (Seite 2 + pid),
+  auf einer gemockten Favoriten-Seite, Infinite Scroll auf Favoriten (Seite 2 + pid +
+  roter Rahmen im nachgeladenen Block), SPA-Content-Tausch mit neuem #content,
   Enhancer-Galerie stoppt Infinite Scroll, kein Reload beim Tab-Wechsel auf Suchlisten,
   Stats-Marken).
 
@@ -143,7 +144,7 @@ und per esbuild zu einer installierbaren Einzeldatei gebaut:
 ```bash
 npm install          # einmalig – holt esbuild + ESLint + linkedom + playwright-core (Dev-Dependencies)
 npm run build              # überschreibt Rule34 Combined Scripts.js und erhöht danach
-                           # automatisch die Minor-Version (v5.48 → v5.49 → …)
+                           # automatisch die Minor-Version (v5.49 → v5.50 → …)
 npm run build -- --no-bump # baut, ohne die Version zu erhöhen (lokales Testen)
 npm run test:parser        # Unit-Tests für den Regel-Parser (26 Fälle, ohne DOM/GM)
 npm run test:overlay       # Unit-Tests für den Post-Seiten-Parser (12 Fälle, linkedom)
@@ -151,11 +152,11 @@ npm run test:infinite      # Infinite-Scroll/Page-Queue/Saved Searches/Support (
 npm run test:webm          # webm-Thumb-Integration in die Blacklist (40 Prüfungen, linkedom)
 npm run test:panel         # Control-Panel im Steamy34-Stil (178 Prüfungen, linkedom)
 npm run test:full          # Tuning, API-Key-Parsing/-Test, Stats-Markierung (127 Prüfungen, linkedom)
-npm run test:favs          # Favorites-Enhancer-Integration (99 Prüfungen, linkedom)
+npm run test:favs          # Favorites-Enhancer-Integration (104 Prüfungen, linkedom)
 npm run test:features      # DOM-Tweaks/Features (16 Prüfungen, linkedom)
 npm run test:smoke         # Mock-Browser-Test: Bundle vs. Git-Stand
 npm run test:imports       # prüft, ob alle Module-Imports vollständig sind
-npm run test:brave         # Browser-E2E (Brave Nightly oder Playwright-Chromium, 69 Prüfungen)
+npm run test:brave         # Browser-E2E (Brave Nightly oder Playwright-Chromium, 72 Prüfungen)
 npm run lint               # ESLint – eslint:recommended + eqeqeq
 ```
 
@@ -242,7 +243,7 @@ npm run lint               # ESLint – eslint:recommended + eqeqeq
 > **Hinweis zur Historie:** Die Einträge **v5.40, v5.41, v5.43 und v5.44** stehen nur in
 > [`CHANGELOG.md`](CHANGELOG.md) (volle Texte); hier werden sie nicht doppelt geführt.
 > **v5.45** (Branch `test/New-UI-Panel`), **v5.46** (Branch `testing/Full-Combined`),
-> **v5.47** und **v5.48** (Branch `testing/Full-Fav-Combined`) stehen oben unter
+> **v5.47**, **v5.48** und **v5.49** (Branch `testing/Full-Fav-Combined`) stehen oben unter
 > „Aktuelles Control-Panel“.
 > **v5.42** hat in keiner der beiden Dateien einen Eintrag.
 >
@@ -879,7 +880,7 @@ Kurzreferenz für den täglichen Workflow – alle Befehle im Projektordner `Rul
 | Befehl | Wirkung |
 |---|---|
 | `npm install` | einmalig – holt esbuild + ESLint + linkedom (Dev-Dependencies) |
-| `npm run build` | baut `Rule34 Combined Scripts.js` aus `src/` und erhöht die Minor-Version (v5.48 → v5.49) |
+| `npm run build` | baut `Rule34 Combined Scripts.js` aus `src/` und erhöht die Minor-Version (v5.49 → v5.50) |
 | `npm run build -- --no-bump` | baut, ohne die Version zu erhöhen (lokales Testen) |
 | `node build.js --watch` | baut einmal, dann bei jeder Änderung unter `src/` automatisch neu (Bump nur beim ersten Build) |
 | `node build.js --help` | zeigt Hilfe zu allen Optionen |
@@ -889,17 +890,17 @@ Kurzreferenz für den täglichen Workflow – alle Befehle im Projektordner `Rul
 | `npm run test:webm` | 40 Unit-Tests für die webm-Thumb-Integration in die Blacklist (linkedom) |
 | `npm run test:panel` | 178 Unit-Tests für das Control-Panel im Steamy34-Stil (Aufbau, 24 Schalter, Suche, Tuning, API-Key, Drive-Client-ID, Favorites, SmartSkip+-Sync, Entwurf/Save/Esc, Alt+P/Rechtsklick) |
 | `npm run test:full` | 127 Unit-Tests für Tuning, API-Key-Parsing/-Validierung und Viewed/Downloaded-Stats (linkedom) |
-| `npm run test:favs` | 99 Unit-Tests für die Favorites-Enhancer-Integration (Core, Storage/IndexedDB, API-Score-Nachtrag, Drive, Highlight, Toolbar/Scan, linkedom) |
+| `npm run test:favs` | 104 Unit-Tests für die Favorites-Enhancer-Integration (Core, Storage/IndexedDB, API-Score-Nachtrag, Drive, Highlight inkl. Infinite-Scroll-Blöcke, Toolbar/Scan, linkedom) |
 | `npm run test:features` | 16 Unit-Tests für DOM-Tweaks/Features (linkedom) |
 | `npm run test:smoke` | Mock-Browser-Test: gebautes Bundle vs. Git-Stand |
 | `npm run test:imports` | prüft, ob alle Module-Imports vollständig sind |
-| `npm run test:brave` | Browser-E2E mit Brave Nightly (bzw. Playwright-Chromium-Fallback): 69 Prüfungen für Panel, Tuning, API-Key, Drive-Client-ID, Favorites, Infinite Scroll auf Favoriten, FastView++ und Stats |
+| `npm run test:brave` | Browser-E2E mit Brave Nightly (bzw. Playwright-Chromium-Fallback): 72 Prüfungen für Panel, Tuning, API-Key, Drive-Client-ID, Favorites, Infinite Scroll auf Favoriten (inkl. rotem Rahmen im nachgeladenen Block), SPA-Content-Tausch, FastView++ und Stats |
 | `npm run lint` | ESLint – eslint:recommended + eqeqeq |
 
 **Beispiele:**
 
 ```bash
-npm run build                            # Release: bauen + Version 5.48 → 5.49
+npm run build                            # Release: bauen + Version 5.49 → 5.50
 npm run build -- --no-bump               # nur bauen, Version bleibt unverändert
 node build.js --watch                    # während der Entwicklung offen lassen
 npm run test:parser && npm run test:overlay && npm run test:infinite && npm run test:webm && npm run test:panel && npm run test:full && npm run test:favs && npm run test:features && npm run test:smoke && npm run test:imports && npm run test:brave   # alles testen

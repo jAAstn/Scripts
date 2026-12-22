@@ -217,6 +217,10 @@ import { refreshFavoriteHighlights } from './fav-highlight.js';
                     removeDuplicateThumbnails.reset();
                 }
                 runAll();
+                // Ersetzt rule34 bei der SPA-Navigation #content selbst, hängt der
+                // Highlight-Observer noch am alten (abgehängten) Container. Nach
+                // dem Content-Tausch deshalb neu binden + neuen Bestand markieren.
+                if (CONFIG.favoritesEnhancer && CONFIG.favHighlight) refreshFavoriteHighlights();
                 routeTransitionBaselineNodes = null;
                 if (CONFIG.pageIndicator) updatePageIndicator();
                 if (CONFIG.restoreDeletedPost && canRestore && getRoute(routeTransitionHref).isPostView) {

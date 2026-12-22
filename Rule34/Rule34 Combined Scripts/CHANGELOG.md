@@ -40,7 +40,35 @@
 
 ---
 
-## ✨ Aktuell (Branch `testing/Full-Fav-Combined`, v5.48) – Infinite Scroll auf Favoriten-Seiten wieder aktiv
+## ✨ Aktuell (Branch `testing/Full-Fav-Combined`, v5.49) – Roter Favoriten-Rahmen auch in Infinite-Scroll-Seitenblöcken
+
+**Ziel:** Regression beheben: Auf Favoriten-URLs wurden gecachte Favoriten nur in der
+zuerst geladenen `div.image-list` rot umrandet. Die per Infinite Scroll nachgeladenen
+Seitenblöcke (`div.image-list.r34th-page-block`) blieben ohne Rahmen. Version per
+`npm run build` auf **v5.49** erhöht.
+
+**Änderungen:**
+- **`fav-highlight.js`:** Der MutationObserver beobachtet nicht mehr nur die erste
+  `div.image-list`, sondern den gemeinsamen Parent (`#content`, in dem alle Blöcke
+  liegen). Neue Seitenblöcke und einzeln eingefügte `span.thumb` werden sofort über
+  `processAddedNode()` markiert; `processImg()` bleibt über das WeakSet geschützt.
+- **`init.js`:** Nach dem SPA-Content-Tausch in `scheduleRouteScan()` wird
+  `refreshFavoriteHighlights()` erneut aufgerufen – ersetzt rule34 `#content` selbst,
+  bindet der Observer danach an den neuen Container und markiert die neue Liste.
+- **Tests:** `test/favorites-integration.test.mjs` auf **104 Prüfungen** erweitert
+  (Observer-Ziel `#content`, neuer Block mit gecachtem Favoriten, Nicht-Favorit bleibt
+  frei, einzeln eingefügter `span.thumb`). `tools/brave-e2e.mjs` auf **72 Prüfungen**
+  erweitert (Seite 2 mit gecachtem Favorit 1005 bekommt roten Rahmen; SPA-Content-Tausch
+  nach `pushState` mit neuem `#content` samt Fehlerfreiheit).
+- **Doku:** README und `docs/architecture.md` auf v5.49 und die neuen Testzahlen aktualisiert.
+
+**Betroffen:** `src/fav-highlight.js`, `src/init.js`, `src/version.js`, `test/favorites-integration.test.mjs`,
+`tools/brave-e2e.mjs`, README, `docs/architecture.md`, `CHANGELOG.md`; Build-Artefakt
+`Rule34 Combined Scripts.js` (@version 5.49).
+
+---
+
+## v5.48 (Branch `testing/Full-Fav-Combined`) – Infinite Scroll auf Favoriten-Seiten wieder aktiv
 
 **Ziel:** Regression aus v5.47 beheben: Der eingebaute Infinite Scroll lud auf
 Favoriten-URLs (`index.php?page=favorites&s=view&id=…`) keine weiteren Seiten mehr,

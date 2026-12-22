@@ -2,7 +2,7 @@
 // @name         Rule34 Combined Scripts
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      5.48
+// @version      5.49
 // @description  Combines multiple scripts for rule34 with performance improvements, UI Panel, API key support + integrated Tag Hider++ (live toggle, no reload).
 // @match        https://rule34.xxx/*
 // @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAAAAGVQALYondf////+67aQPAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC
@@ -2150,7 +2150,7 @@
   };
 
   // src/version.js
-  var VERSION = "5.48";
+  var VERSION = "5.49";
 
   // src/fav-core.js
   var DB_NAME = "R34FavDB";
@@ -4592,6 +4592,22 @@
       });
     }
   }
+  function getObserveContainer() {
+    const list = document.querySelector("#content > div.image-list") || document.querySelector("div.image-list");
+    return list && list.parentElement || document.querySelector("#content") || document.body || document.documentElement;
+  }
+  function processAddedNode(node) {
+    if (!node || node.nodeType !== 1) return;
+    if (node.matches?.("span.thumb img")) {
+      processImg(node);
+      return;
+    }
+    if (node.matches?.("span.thumb")) {
+      node.querySelectorAll?.("img").forEach(processImg);
+      return;
+    }
+    node.querySelectorAll?.("span.thumb img").forEach(processImg);
+  }
   var thumbObserver = null;
   function observeNewThumbs() {
     if (thumbObserver) {
@@ -4600,21 +4616,13 @@
       } catch {
       }
     }
-    const container = document.querySelector("#content > div.image-list") || document.body;
     const mo = new MutationObserver((mutations) => {
       if (!cachesReady) return;
       for (const mutation of mutations) {
-        mutation.addedNodes.forEach((node) => {
-          if (node.nodeType !== 1) return;
-          if (node.matches?.("span.thumb img")) {
-            processImg(node);
-          } else {
-            node.querySelectorAll?.("span.thumb img").forEach(processImg);
-          }
-        });
+        mutation.addedNodes.forEach(processAddedNode);
       }
     });
-    mo.observe(container, { childList: true, subtree: true });
+    mo.observe(getObserveContainer(), { childList: true, subtree: true });
     thumbObserver = mo;
     return mo;
   }
@@ -9486,6 +9494,7 @@
           removeDuplicateThumbnails.reset();
         }
         runAll();
+        if (CONFIG.favoritesEnhancer && CONFIG.favHighlight) refreshFavoriteHighlights();
         routeTransitionBaselineNodes = null;
         if (CONFIG.pageIndicator) updatePageIndicator();
         if (CONFIG.restoreDeletedPost && canRestore && getRoute(routeTransitionHref).isPostView) {

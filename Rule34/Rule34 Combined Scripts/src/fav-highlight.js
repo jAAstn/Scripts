@@ -93,6 +93,30 @@ function handleUserReturn() {
   }
 }
 
+// Container, der ALLE Seitenblöcke enthält: Der Infinite Scroll hängt jede
+// nachgeladene Seite als eigenen Block `div.image-list.r34th-page-block` neben
+// die erste div.image-list in #content. Ein Observer nur auf der ersten Liste
+// würde diese Blöcke nie sehen – deshalb den gemeinsamen Parent beobachten.
+function getObserveContainer() {
+  const list = document.querySelector('#content > div.image-list') || document.querySelector('div.image-list');
+  return (list && list.parentElement) || document.querySelector('#content') || document.body || document.documentElement;
+}
+
+// Verarbeitet einen neu eingefügten Knoten (einzelnes Bild, span.thumb oder
+// ganzer Seitenblock mit vielen Thumbs).
+function processAddedNode(node) {
+  if (!node || node.nodeType !== 1) return; // nur Elemente
+  if (node.matches?.('span.thumb img')) {
+    processImg(node);
+    return;
+  }
+  if (node.matches?.('span.thumb')) {
+    node.querySelectorAll?.('img').forEach(processImg);
+    return;
+  }
+  node.querySelectorAll?.('span.thumb img').forEach(processImg);
+}
+
 // Beobachtet den Image-List-Container und markiert neu eingefügte Bilder
 // (von pagetual / Infinite-Scroll) sofort, statt auf den nächsten Vollscan zu warten.
 let thumbObserver = null;
@@ -100,21 +124,13 @@ function observeNewThumbs() {
   if (thumbObserver) {
     try { thumbObserver.disconnect(); } catch { /* war schon getrennt */ }
   }
-  const container = document.querySelector('#content > div.image-list') || document.body;
   const mo = new MutationObserver(mutations => {
     if (!cachesReady) return;
     for (const mutation of mutations) {
-      mutation.addedNodes.forEach(node => {
-        if (node.nodeType !== 1) return; // nur Elemente
-        if (node.matches?.('span.thumb img')) {
-          processImg(node);
-        } else {
-          node.querySelectorAll?.('span.thumb img').forEach(processImg);
-        }
-      });
+      mutation.addedNodes.forEach(processAddedNode);
     }
   });
-  mo.observe(container, { childList: true, subtree: true });
+  mo.observe(getObserveContainer(), { childList: true, subtree: true });
   thumbObserver = mo;
   return mo;
 }

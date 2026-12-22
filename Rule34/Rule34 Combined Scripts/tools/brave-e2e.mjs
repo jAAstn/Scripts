@@ -5,7 +5,7 @@
 // Lauf: npm run test:brave   (Brave-Pfad per BRAVE_PATH überschreibbar)
 // Blockiert eine System-Policy Brave-remote-debugging, fällt das Skript auf
 // das Playwright-Chromium zurück (gleiche Engine, gleiche Prüfungen).
-/* global window, document, indexedDB */
+/* global window, document, indexedDB, history */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -386,12 +386,20 @@ try {
         return route.abort();
     });
     await favPage.goto(FAV_URL, { waitUntil: 'load' });
-    await seedFavoritesCache(favPage, [{ id: '1003', src: '//img.rule34.xxx/1003.jpg', link: 'index.php?page=post&s=view&id=1003', score: 1 }]);
+    await seedFavoritesCache(favPage, [
+        { id: '1003', src: '//img.rule34.xxx/1003.jpg', link: 'index.php?page=post&s=view&id=1003', score: 1 },
+        { id: '1005', src: '//img.rule34.xxx/1005.jpg', link: 'index.php?page=post&s=view&id=1005', score: 2 },
+    ]);
     await favPage.addScriptTag({ path: BUNDLE });
     await favPage.waitForSelector('#r34-fav-toolbar', { timeout: 10000 });
     check('Favoriten-Toolbar auf der Favoriten-Seite eingehängt', await favPage.locator('#r34-fav-toolbar').count() === 1);
     await favPage.waitForSelector('#p1004', { timeout: 8000 });
     check('Infinite Scroll lädt auf der Favoriten-Seite Seite 2 nach', await favPage.locator('#p1004').count() === 1);
+    await favPage.waitForFunction(() => {
+        const img = document.querySelector('.r34th-page-block #p1005 img');
+        return !!img && img.style.boxShadow.includes('255, 0, 0');
+    }, null, { timeout: 5000 });
+    check('Infinite Scroll: gecachter Favorit im nachgeladenen Block bekommt roten Rahmen', true);
     const favPidRequests = favRequests.filter((u) => /[?&]pid=/.test(u));
     check('Favoriten-Seite: Infinite Scroll fragt pid ab', favPidRequests.some((u) => /[?&]pid=50(?:&|$)/.test(u)), favPidRequests);
     const toolbarLabels = (await favPage.locator('#r34-fav-toolbar button').allTextContents()).map((t) => t.trim());
@@ -470,6 +478,49 @@ try {
     check('Score-Galerie zeigt die gescannten Favoriten', galThumbs === 3, galThumbs);
     check('Keine ungefangenen JS-Fehler in der Enhancer-Galerie', galErrors.length === 0, galErrors.slice(0, 3));
     await galPage.close();
+    // Regression: SPA-Wechsel auf eine andere Favoriten-Seite, bei dem rule34
+    // #content erst NACH pushState austauscht – Highlight muss danach neu binden.
+    const spaPage = await context.newPage();
+    const spaErrors = [];
+    spaPage.on('pageerror', (err) => spaErrors.push(String(err)));
+    await spaPage.route('**/*', async (route) => {
+        const url = new URL(route.request().url());
+        if (url.hostname === 'rule34.xxx' && url.pathname === '/index.php'
+            && url.searchParams.get('page') === 'favorites' && url.searchParams.get('s') === 'view') {
+            const pid = Number(url.searchParams.get('pid') || '0');
+            const ids = pid === 0 ? [1001, 1002, 1003] : [];
+            return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: favoritesPage(ids) });
+        }
+        if (['img.rule34.xxx', 'wimg.rule34.xxx', 'api-cdn.rule34.xxx'].includes(url.hostname)) {
+            return route.fulfill({ status: 200, contentType: 'image/png', body: PNG });
+        }
+        return route.abort();
+    });
+    await spaPage.goto(FAV_URL, { waitUntil: 'load' });
+    await seedFavoritesCache(spaPage, [{ id: '1001', src: '//img.rule34.xxx/1001.jpg', link: 'index.php?page=post&s=view&id=1001', score: 1 }]);
+    await spaPage.addScriptTag({ path: BUNDLE });
+    await spaPage.waitForSelector('#r34-fav-toolbar', { timeout: 10000 });
+    await spaPage.waitForFunction(() => {
+        const img = document.querySelector('#p1001 img');
+        return !!img && img.style.boxShadow.includes('255, 0, 0');
+    }, null, { timeout: 5000 });
+    // Erst URL-Wechsel (alte Liste noch da), dann Content-Tausch wie bei rule34.
+    await spaPage.evaluate(() => history.pushState({}, '', 'index.php?page=favorites&s=view&id=54321'));
+    await spaPage.waitForTimeout(50);
+    await spaPage.evaluate(() => {
+        const oldContent = document.getElementById('content');
+        const next = document.createElement('div');
+        next.id = 'content';
+        next.innerHTML = '<div class="image-list"><span class="thumb" id="p7777"><a href="index.php?page=post&s=view&id=1001"><img src="//img.rule34.xxx/1001.jpg" alt=""></a></span></div>';
+        oldContent.replaceWith(next);
+    });
+    await spaPage.waitForFunction(() => {
+        const img = document.querySelector('#content > div.image-list #p7777 img');
+        return !!img && img.style.boxShadow.includes('255, 0, 0');
+    }, null, { timeout: 5000 });
+    check('SPA-Content-Tausch nach pushState: neue Favoriten-Liste bekommt roten Rahmen', true);
+    check('Keine ungefangenen JS-Fehler nach SPA-Content-Tausch', spaErrors.length === 0, spaErrors.slice(0, 3));
+    await spaPage.close();
 } catch (error) {
     fail++;
     console.log('  ✗ E2E abgebrochen: ' + (error && error.message ? error.message : error));

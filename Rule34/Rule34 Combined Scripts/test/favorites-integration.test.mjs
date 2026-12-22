@@ -270,6 +270,53 @@ await test('roter Rahmen aus dem Cache + addFav-Hook', async () => {
     favHighlight.refreshFavoriteHighlights();
 });
 
+await test('Infinite-Scroll-Seitenblöcke (div.image-list.r34th-page-block) bekommen rote Rahmen', async () => {
+    // Fake-MutationObserver: löst nur für Knoten aus, die im beobachteten
+    // Ziel liegen – so fällt auf, wenn der Observer nur die erste Liste sieht.
+    const observers = [];
+    const inside = (node, root) => {
+        for (let cur = node; cur; cur = cur.parentNode) if (cur === root) return true;
+        return false;
+    };
+    class FakeMutationObserver {
+        constructor(cb) { this.cb = cb; this.target = null; observers.push(this); }
+        observe(target) { this.target = target; }
+        disconnect() { this.target = null; const i = observers.indexOf(this); if (i >= 0) observers.splice(i, 1); }
+    }
+    const fireAdded = (node) => {
+        [...observers].forEach(obs => {
+            if (obs.target && inside(node, obs.target)) obs.cb([{ addedNodes: [node] }]);
+        });
+    };
+    const original = globalThis.MutationObserver;
+    globalThis.MutationObserver = FakeMutationObserver;
+    try {
+        favHighlight.refreshFavoriteHighlights();
+        check('Observer beobachtet den Container mit allen Seitenblöcken', observers[0]?.target?.id, 'content');
+        const content = doc0.getElementById('content');
+        const block = doc0.createElement('div');
+        block.className = 'image-list r34th-page-block';
+        block.innerHTML = '<span class="thumb" id="s444"><a href="index.php?page=post&s=view&id=111"><img src="//img.rule34.xxx/111.jpg" alt=""></a></span>'
+            + '<span class="thumb" id="s555"><a href="index.php?page=post&s=view&id=999"><img src="//img.rule34.xxx/999.jpg" alt=""></a></span>';
+        content.appendChild(block);
+        fireAdded(block);
+        const favImg = block.querySelector('#s444 img');
+        const otherImg = block.querySelector('#s555 img');
+        check('nachgeladener Block: gecachter Favorit bekommt roten Rahmen', String(favImg.style.boxShadow).includes('#ff0000'), true);
+        check('nachgeladener Block: Favorit wird abgedunkelt', favImg.style.opacity, '0.3');
+        check('nachgeladener Block: Nicht-Favorit bleibt unmarkiert', otherImg.style.boxShadow, '');
+        const single = doc0.createElement('span');
+        single.className = 'thumb';
+        single.innerHTML = '<a href="index.php?page=post&s=view&id=111"><img src="//img.rule34.xxx/111.jpg" alt=""></a>';
+        block.appendChild(single);
+        fireAdded(single);
+        check('einzeln eingefügter span.thumb mit Favorit bekommt roten Rahmen', String(single.querySelector('img').style.boxShadow).includes('#ff0000'), true);
+    } finally {
+        globalThis.MutationObserver = original;
+        favHighlight.refreshFavoriteHighlights();
+    }
+});
+
 console.log('\nFavorites-Toolbar (fav-scan.js / fav-ui.js):');
 await test('Favoriten-Seite richtet Toolbar ein + Auto-Scan', async () => {
     store.clear();

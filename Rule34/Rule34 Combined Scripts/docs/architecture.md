@@ -1,6 +1,6 @@
 # Architektur & Abhängigkeiten – Rule34 Combined Scripts
 
-> Stand: v5.48 (Branch `testing/Full-Fav-Combined`) · Quelle der Wahrheit ist `src/`
+> Stand: v5.49 (Branch `testing/Full-Fav-Combined`) · Quelle der Wahrheit ist `src/`
 > (27 Module, per esbuild zu einer Einzeldatei gebaut). Der Abschnitt zum Control-Panel
 > beschreibt das Steamy34-artige Einstellungsfenster inklusive Tuning, API-Key- und
 > Google-Drive-Seite, FastView++, Viewed-/Downloaded-Stats, der integrierten
@@ -34,7 +34,7 @@
 | `fav-storage.js` | `fav-core` | `openDb`, `saveFavoritesCache`, `loadFavoritesCache`, `saveScanProgress`, `loadScanProgress`, `clearScanProgress`, `enqueueAdditional`, … | IndexedDB `R34FavDB/favoritesStore` (`allImagesPayload`, `scanPartial`) + LocalStorage-Queues |
 | `fav-api.js` | `fav-core`, `fav-storage`, `core`, `api` | `fetchAllFavorites`, `fetchFavoritePage`, `enrichMissingScores`, `mergeFavoriteData` | Favoriten-Seiten laden, Score-Nachtrag per rule34-API (nur mit Panel-Credentials via `getStoredCredentials`) |
 | `fav-drive.js` | — (Blatt) | `DRIVE_CLIENT_ID_KEY`, `normalizeClientId`, `loadDriveClientId`, `saveDriveClientId`, `removeDriveClientId`, `isDriveConfigured`, `uploadBackup`, `downloadBackup`, … | Google Drive (GIS-Token, Scope `drive.file`, `r34-favorites-*.json`); Client-ID in `localStorage: driveClientId` |
-| `fav-highlight.js` | `fav-core`, `core` | `highlightFavs`, `refreshFavoriteHighlights`, `setupFavoriteHighlight` | Roter Rahmen + `opacity` auf Favoriten-Thumbs, `addFav`-Hook (guarded `unsafeWindow`), Live-Update |
+| `fav-highlight.js` | `fav-core`, `core` | `highlightFavs`, `refreshFavoriteHighlights`, `setupFavoriteHighlight` | Roter Rahmen + `opacity` auf Favoriten-Thumbs (MutationObserver auf `#content` erfasst auch Infinite-Scroll-Blöcke `div.image-list.r34th-page-block`), `addFav`-Hook (guarded `unsafeWindow`), Live-Update |
 | `fav-ui.js` | `fav-core`, `fav-storage`, `fav-scan`, `fav-drive`, `css` | `setupFavToolbar`, `openExportDialog`, `openImportDialog`, `updateCachePanel`, … | Toolbar `#r34-fav-toolbar`, Fortschritt, Cache-Panel, Export-/Import-Dialoge (`.r34-fav-modal-overlay`, Esc) |
 | `fav-scan.js` | `fav-core`, `fav-storage`, `fav-api`, `fav-ui`, `core` | `setupFavoritesEnhancer`, `refreshFavoritesRoute`, `scan`, `retryFailedPages`, `cancelScan`, `setAutoScanInterval`, `getAutoScanInterval` | Integration/Orchestrierung: Scan, Resume, Retry, Auto-Scan (`localStorage: autoScan`) |
 | `init.js` | `core`, `tag-hider`, `features`, `api`, `panel`, `sidebar`, `overlay`, `infinite-scroll`, `cloudflare`, `support`, `fastview`, `stats`, `fav-highlight`, `fav-scan` | — (Entry) | SPA-Maschine, Mutation-Observer, Orchestrierung, Favorites-Route-Hooks |
@@ -326,10 +326,10 @@ Auslöser plus zentriertes Einstellungsfenster:
   (kein Handler), nicht aus einem eigenen Testfall. `tools/check-imports.mjs` mappt die
   neuen Module/Exports (inkl. `as`-Aliasen). Dazu kommen
   `test/full-combined.test.mjs` (`npm run test:full`, 127 Prüfungen),
-  `test/favorites-integration.test.mjs` (`npm run test:favs`, 99 Prüfungen),
+  `test/favorites-integration.test.mjs` (`npm run test:favs`, 104 Prüfungen inkl. Infinite-Scroll-Seitenblock/Highlight),
   `test/infinite-scroll-setup.test.mjs` (70 Prüfungen inkl. Favoriten-Handoff/Routenwechsel)
   und die Browser-E2E-Prüfung `tools/brave-e2e.mjs` (`npm run test:brave`,
-  69 Prüfungen).
+  72 Prüfungen inkl. rotem Rahmen im nachgeladenen Favoriten-Block und nach SPA-Content-Tausch).
 
 ## Versteckte Kopplung über das DOM (kein Import)
 
