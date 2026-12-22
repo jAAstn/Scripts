@@ -1,12 +1,23 @@
 // Unit-Tests für die Ende-/Retry-Erkennung des Infinite-Scrolls
 // (src/infinite-scroll.js): parseThumbs (isList-Erkennung), classifyLoadResult
-// (Ende/Retry/Append-Entscheidung) und backoffDelay – mit Fixtures für echte
-// Liste, leere letzte Seite, Duplikat-Seite und Challenge-Seite OHNE
-// Listen-Markup (der v5.37-Bug: solche 200er-Seiten wurden fälschlich als
-// "Ende der Ergebnisse" gewertet).
+// (Ende/Retry/Append-Entscheidung), backoffDelay sowie die Helfer der Punkte
+// 1–6 (filterNewEntries, createTrailingThrottle, RateLimiter,
+// fetchPageWithTimeout, getThumbId) – mit Fixtures für echte Liste, leere
+// letzte Seite, Duplikat-Seite und Challenge-Seite OHNE Listen-Markup (der
+// v5.37-Bug: solche 200er-Seiten wurden fälschlich als "Ende der Ergebnisse"
+// gewertet).
 // Lauf: node test/infinite-scroll.test.mjs
 import { DOMParser } from 'linkedom';
-import { parseThumbs, classifyLoadResult, backoffDelay } from '../src/infinite-scroll.js';
+import {
+    parseThumbs,
+    classifyLoadResult,
+    backoffDelay,
+    filterNewEntries,
+    getThumbId,
+    createTrailingThrottle,
+    RateLimiter,
+    fetchPageWithTimeout,
+} from '../src/infinite-scroll.js';
 
 // parseThumbs nutzt den globalen DOMParser (wie im Browser) – linkedom reicht.
 globalThis.DOMParser = DOMParser;
@@ -79,6 +90,33 @@ const CHALLENGE_FIXTURE = `<!DOCTYPE html><html><head><title>Just a moment…</t
 </div>
 </body></html>`;
 
+const BASE_HREF = 'https://rule34.xxx/index.php?page=favorites&s=view';
+
+// Kleine Fake-Uhr für deterministische Timer-Tests (createTrailingThrottle).
+const createFakeClock = () => {
+    let now = 0;
+    let nextId = 0;
+    let timers = [];
+    return {
+        now: () => now,
+        setTimeout: (fn, ms) => {
+            const id = ++nextId;
+            timers.push({ id, at: now + ms, fn });
+            return id;
+        },
+        clearTimeout: (id) => { timers = timers.filter(t => t.id !== id); },
+        advance: (ms) => {
+            now += ms;
+            const due = timers.filter(t => t.at <= now).sort((a, b) => a.at - b.at);
+            due.forEach(timer => {
+                timers = timers.filter(t => t.id !== timer.id);
+                timer.fn();
+            });
+        },
+        pending: () => timers.length,
+    };
+};
+
 // --- parseThumbs: isList-Erkennung ------------------------------------------
 
 console.log('parseThumbs:');
@@ -119,6 +157,31 @@ console.log('parseThumbs nodes:');
     check('Favoriten → zweiter Container ist der Wrapper', fav.nodes[2].querySelector('span.thumb')?.id, 's1002');
 }
 
+// --- parseThumbs: entries (ids + Container/Script-Gruppen) -------------------
+
+console.log('parseThumbs entries:');
+{
+    const list = parseThumbs(LIST_FIXTURE);
+    check('Liste → 3 Einträge mit IDs', list.entries.map(e => e.ids), [['1001'], ['1002'], ['1003']]);
+    check('Liste → Eintrag enthält Container', list.entries[0].nodes.length, 1);
+
+    const fav = parseThumbs(FAV_FIXTURE, BASE_HREF);
+    check('Favoriten → IDs je Eintrag', fav.entries.map(e => e.ids), [['1001'], ['1002']]);
+    check('Favoriten → Eintrag = Wrapper + Script', fav.entries[0].nodes.length, 2);
+}
+
+// --- getThumbId -------------------------------------------------------------
+
+console.log('getThumbId:');
+{
+    check('Liste: ID aus p1001', getThumbId(parseThumbs(LIST_FIXTURE).thumbs[0]), '1001');
+
+    const fav = parseThumbs(FAV_FIXTURE, BASE_HREF);
+    check('Favoriten: ID aus Link (s1001)', getThumbId(fav.thumbs[0], BASE_HREF), '1001');
+    check('ohne ID → null', getThumbId({ querySelector: () => null }), null);
+    check('ohne Thumb → null', getThumbId(null), null);
+}
+
 // --- classifyLoadResult: Ende/Retry/Append ----------------------------------
 
 console.log('classifyLoadResult:');
@@ -137,12 +200,182 @@ console.log('classifyLoadResult:');
     check('Challenge mit 0 Thumbs → retry, NICHT end', classifyLoadResult({ thumbs: [], isList: false, existingIds: new Set(), newIds: [] }), 'retry');
 }
 
+// --- filterNewEntries: teils duplizierte Seiten ------------------------------
+
+console.log('filterNewEntries:');
+{
+    const list = parseThumbs(LIST_FIXTURE);
+    const partial = filterNewEntries(list.entries, new Set(['1001']));
+    check('teils Duplikat → nur neue Thumbs', partial.thumbs.map(t => t.id), ['p1002', 'p1003']);
+    check('teils Duplikat → nur neue Container', partial.nodes.map(n => n.id), ['p1002', 'p1003']);
+    check('teils Duplikat → 2 Einträge', partial.entries.length, 2);
+
+    const allDup = filterNewEntries(list.entries, new Set(['1001', '1002', '1003']));
+    check('alle Duplikate → keine Knoten', allDup.nodes.length, 0);
+    check('alle Duplikate → keine Thumbs', allDup.thumbs.length, 0);
+
+    const fav = parseThumbs(FAV_FIXTURE, BASE_HREF);
+    const favPartial = filterNewEntries(fav.entries, new Set(['1001']));
+    check('Favoriten teils Duplikat → 1 Eintrag', favPartial.entries.length, 1);
+    check('Favoriten teils Duplikat → Wrapper + Script', favPartial.nodes.map(n => n.tagName), ['SPAN', 'SCRIPT']);
+    check('Favoriten: Duplikat-Container 1001 entfernt', favPartial.nodes[0].querySelector('span.thumb')?.id, 's1002');
+    check('Favoriten: Script gehört zu 1002', favPartial.nodes[1].textContent.includes('posts[1002]'), true);
+    check('Favoriten: Script 1001 entfernt', favPartial.nodes.some(n => n.textContent?.includes('posts[1001]')), false);
+
+    const noIds = filterNewEntries([{ ids: [null], thumbs: [{}], nodes: ['x'] }], new Set(['1001']));
+    check('Eintrag ohne ID bleibt erhalten', noIds.nodes, ['x']);
+    check('leere Eingabe → leer', filterNewEntries(null, new Set()).nodes.length, 0);
+
+    check('allDuplikate mit unbekannter ID → Eintrag bleibt', filterNewEntries([{ ids: ['9999'], thumbs: [], nodes: ['y'] }], new Set(['1001'])).nodes, ['y']);
+}
+
 // --- backoffDelay -----------------------------------------------------------
 
 console.log('backoffDelay:');
 check('attempt 0 → 1000 ms', backoffDelay(0), 1000);
 check('attempt 1 → 2000 ms', backoffDelay(1), 2000);
 check('attempt 2 → 4000 ms', backoffDelay(2), 4000);
+
+// --- createTrailingThrottle -------------------------------------------------
+
+console.log('createTrailingThrottle:');
+{
+    const clock = createFakeClock();
+    let calls = 0;
+    const throttled = createTrailingThrottle(() => { calls++; }, 200, {
+        now: clock.now,
+        setTimeout: clock.setTimeout,
+        clearTimeout: clock.clearTimeout,
+    });
+
+    throttled();
+    check('erster Aufruf läuft sofort', calls, 1);
+    throttled(); throttled(); throttled();
+    check('Aufrufe im Fenster werden nicht sofort ausgeführt', calls, 1);
+    check('mehrere Aufrufe im Fenster → genau ein Trailing-Timer', clock.pending(), 1);
+    clock.advance(199);
+    check('vor Fensterende noch kein Trailing-Aufruf', calls, 1);
+    clock.advance(1);
+    check('Trailing-Aufruf holt letzten Aufruf nach', calls, 2);
+    check('Timer danach aufgeräumt', clock.pending(), 0);
+
+    clock.advance(200);
+    throttled();
+    check('nach Fensterende wieder sofort', calls, 3);
+    throttled();
+    check('innerhalb des Fensters → Trailing-Timer', clock.pending(), 1);
+    throttled.cancel();
+    check('cancel verwirft Trailing-Timer', clock.pending(), 0);
+    clock.advance(500);
+    check('nach cancel kein nachgeholter Aufruf', calls, 3);
+
+    throttled();
+    check('nach cancel wieder normal', calls, 4);
+    throttled();
+    throttled.reset();
+    check('reset verwirft Timer', clock.pending(), 0);
+    throttled();
+    check('reset erlaubt sofortigen Aufruf', calls, 5);
+}
+
+// --- RateLimiter ------------------------------------------------------------
+
+console.log('RateLimiter:');
+{
+    const limiter = new RateLimiter({ minIntervalMs: 15 });
+    let active = 0;
+    let maxActive = 0;
+    const started = [];
+    const task = (name) => async () => {
+        active++;
+        maxActive = Math.max(maxActive, active);
+        started.push(name);
+        await new Promise(r => setTimeout(r, 5));
+        active--;
+        return name;
+    };
+
+    const first = await limiter.run(task('A'));
+    // B startet erst nach dem Mindestabstand; C kommt währenddessen in die Queue.
+    // Der alte _pump-Bug hätte B und C gleichzeitig gestartet.
+    const second = limiter.run(task('B'));
+    const third = limiter.run(task('C'));
+    const results = await Promise.all([second, third]);
+    check('Ergebnisse in Reihenfolge', [first, ...results], ['A', 'B', 'C']);
+    check('nie mehr als 1 Task gleichzeitig', maxActive, 1);
+    check('Startreihenfolge', started, ['A', 'B', 'C']);
+
+    let rejected = false;
+    try {
+        await limiter.run(async () => { throw new Error('boom'); });
+    } catch (e) {
+        rejected = e.message === 'boom';
+    }
+    check('Fehler wird weitergegeben', rejected, true);
+    const afterFail = await limiter.run(async () => 'ok');
+    check('Queue läuft nach Fehler weiter', afterFail, 'ok');
+}
+
+// --- fetchPageWithTimeout ---------------------------------------------------
+
+console.log('fetchPageWithTimeout:');
+{
+    let seenInit = null;
+    const html = await fetchPageWithTimeout('https://rule34.xxx/index.php?page=post&s=list', {
+        fetchImpl: async (url, init) => {
+            seenInit = init;
+            return { ok: true, status: 200, text: async () => '<html>ok</html>' };
+        },
+    });
+    check('liefert Antworttext', html, '<html>ok</html>');
+    check('nutzt credentials include', seenInit?.credentials, 'include');
+    check('übergibt Abort-Signal', !!seenInit?.signal, true);
+
+    let httpError = '';
+    try {
+        await fetchPageWithTimeout('https://rule34.xxx/', {
+            fetchImpl: async () => ({ ok: false, status: 503, text: async () => '' }),
+        });
+    } catch (e) { httpError = e.message; }
+    check('HTTP-Fehler → Error mit Status', httpError, 'HTTP 503');
+
+    let timeoutError = '';
+    try {
+        await fetchPageWithTimeout('https://rule34.xxx/', {
+            timeoutMs: 15,
+            fetchImpl: (url, init) => new Promise((resolve, reject) => {
+                init.signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+            }),
+        });
+    } catch (e) { timeoutError = e.message; }
+    check('Timeout bricht hängenden Request ab', timeoutError, 'Request timeout after 15 ms');
+
+    const routeController = new AbortController();
+    let externalError = '';
+    const pending = fetchPageWithTimeout('https://rule34.xxx/', {
+        signal: routeController.signal,
+        timeoutMs: 1000,
+        fetchImpl: (url, init) => new Promise((resolve, reject) => {
+            init.signal.addEventListener('abort', () => reject(new Error('aborted by route')), { once: true });
+        }),
+    });
+    routeController.abort();
+    try { await pending; } catch (e) { externalError = e.message; }
+    check('externes Signal bricht Request ab', externalError, 'aborted by route');
+
+    // Bereits abgebrochenes Signal: Request darf gar nicht erst erfolgreich laufen.
+    let preAbortedError = '';
+    try {
+        await fetchPageWithTimeout('https://rule34.xxx/', {
+            signal: routeController.signal,
+            fetchImpl: (url, init) => new Promise((resolve, reject) => {
+                if (init.signal.aborted) { reject(new Error('already aborted')); return; }
+                resolve({ ok: true, text: async () => 'late' });
+            }),
+        });
+    } catch (e) { preAbortedError = e.message; }
+    check('bereits abgebrochenes Signal wird durchgereicht', preAbortedError, 'already aborted');
+}
 
 console.log(`\nErgebnis: ${pass} bestanden, ${fail} fehlgeschlagen`);
 process.exit(fail === 0 ? 0 : 1);

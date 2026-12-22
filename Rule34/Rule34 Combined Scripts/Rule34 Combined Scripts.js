@@ -2,7 +2,7 @@
 // @name         Rule34 Combined Scripts
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      5.44
+// @version      5.45
 // @description  Combines multiple scripts for rule34 with performance improvements, UI Panel, API key support + integrated Tag Hider++ (live toggle, no reload).
 // @match        https://rule34.xxx/*
 // @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAAAAGVQALYondf////+67aQPAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC
@@ -827,7 +827,7 @@
         if (parsedAny) script.dataset[PARSED_SIGNATURE_ATTR] = scriptText;
       });
     };
-    const getThumbId = (thumb) => {
+    const getThumbId2 = (thumb) => {
       let id = null;
       if (thumb.id && thumb.id.indexOf("p") === 0) id = thumb.id.slice(1);
       if (!id) {
@@ -843,7 +843,7 @@
       return id;
     };
     const getThumbTags = (thumb, cache) => {
-      const id = getThumbId(thumb);
+      const id = getThumbId2(thumb);
       if (id && cache[id]) return cache[id];
       const media = thumb.querySelector("img, video");
       if (media) {
@@ -945,7 +945,7 @@
         const a = slots[i];
         const slot = a.closest(".thumb");
         if (!slot || slot.dataset[PROCESSED_ATTR] === "1") continue;
-        const id = getThumbId(slot);
+        const id = getThumbId2(slot);
         if (!id) continue;
         if (hideWebmThumb(slot)) {
           slot.dataset[PROCESSED_ATTR] = "1";
@@ -1990,7 +1990,7 @@
       activePostId = null;
       if (overlay) overlay.style.display = "none";
     };
-    const getThumbId = (thumb) => {
+    const getThumbId2 = (thumb) => {
       if (thumb.id && thumb.id[0] === "p" && /^\d+$/.test(thumb.id.slice(1))) return thumb.id.slice(1);
       const a = thumb.querySelector('a[href*="page=post"][href*="id="]');
       if (a) {
@@ -2115,7 +2115,7 @@
       el.style.top = top + "px";
     };
     const showOverlay = (thumb) => {
-      const postId = getThumbId(thumb);
+      const postId = getThumbId2(thumb);
       if (!postId) return;
       currentThumb = thumb;
       activePostId = postId;
@@ -2238,32 +2238,122 @@
   var BOTTOM_THRESHOLD = 600;
   var PRELOAD_THRESHOLD = 2200;
   var RATE_INTERVAL_MS = 500;
+  var FETCH_TIMEOUT_MS = 12e3;
+  var AUTO_CONTINUE_DELAY_MS = 400;
   var MAX_RETRIES = 3;
   var RETRY_BASE_MS = 1e3;
   var ROUTE_RECHECK_DEBOUNCE_MS = 150;
   var backoffDelay = (attempt) => RETRY_BASE_MS * Math.pow(2, attempt);
+  var createTrailingThrottle = (fn, intervalMs, {
+    now = Date.now,
+    setTimeout: schedule = setTimeout,
+    clearTimeout: cancel = clearTimeout
+  } = {}) => {
+    let lastRun = -Infinity;
+    let trailingTimer = null;
+    const invoke = () => {
+      lastRun = now();
+      fn();
+    };
+    const trigger = () => {
+      const elapsed = now() - lastRun;
+      if (elapsed >= intervalMs) {
+        if (trailingTimer !== null) {
+          cancel(trailingTimer);
+          trailingTimer = null;
+        }
+        invoke();
+        return;
+      }
+      if (trailingTimer === null) {
+        trailingTimer = schedule(() => {
+          trailingTimer = null;
+          invoke();
+        }, intervalMs - elapsed);
+      }
+    };
+    trigger.cancel = () => {
+      if (trailingTimer !== null) {
+        cancel(trailingTimer);
+        trailingTimer = null;
+      }
+    };
+    trigger.reset = () => {
+      trigger.cancel();
+      lastRun = -Infinity;
+    };
+    return trigger;
+  };
+  var fetchPageWithTimeout = async (url, {
+    signal,
+    timeoutMs = FETCH_TIMEOUT_MS,
+    fetchImpl = (...args) => fetch(...args)
+  } = {}) => {
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+    const onAbort = () => controller.abort();
+    if (signal) {
+      if (signal.aborted) controller.abort();
+      else signal.addEventListener("abort", onAbort, { once: true });
+    }
+    try {
+      const res = await fetchImpl(url, { credentials: "include", signal: controller.signal });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return await res.text();
+    } catch (error) {
+      if (timedOut) throw new Error("Request timeout after " + timeoutMs + " ms", { cause: error });
+      throw error;
+    } finally {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener("abort", onAbort);
+    }
+  };
+  var getThumbId = (thumb, baseHref = typeof location !== "undefined" ? location.href : void 0) => {
+    if (!thumb) return null;
+    if (thumb.id && thumb.id[0] === "p" && /^\d+$/.test(thumb.id.slice(1))) return thumb.id.slice(1);
+    const a = thumb.querySelector?.('a[href*="page=post"][href*="id="]');
+    if (a) {
+      try {
+        return new URL(a.href, baseHref).searchParams.get("id");
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  };
   var getPostContainer = (thumb) => {
     const parent = thumb.parentElement;
     return parent && parent.tagName === "SPAN" && !parent.classList.contains("image-list") ? parent : thumb;
   };
   var isPostScript = (node) => !!node && node.tagName === "SCRIPT" && (node.textContent || "").indexOf("posts[") !== -1;
-  var parseThumbs = (html) => {
+  var parseThumbs = (html, baseHref) => {
     const dom = new DOMParser().parseFromString(html, "text/html");
     const imageList = dom.querySelector("div.image-list");
     const thumbs = Array.from((imageList || dom).querySelectorAll("span.thumb"));
-    const nodes = [];
-    const seenContainers = /* @__PURE__ */ new Set();
+    const entries = [];
+    const entryByContainer = /* @__PURE__ */ new Map();
     thumbs.forEach((thumb) => {
       const container = getPostContainer(thumb);
-      if (seenContainers.has(container)) return;
-      seenContainers.add(container);
-      nodes.push(container);
-      const next = container.nextElementSibling;
-      if (isPostScript(next)) nodes.push(next);
+      let entry = entryByContainer.get(container);
+      if (!entry) {
+        const nodes = [container];
+        const next = container.nextElementSibling;
+        if (isPostScript(next)) nodes.push(next);
+        entry = { ids: [], thumbs: [], nodes };
+        entryByContainer.set(container, entry);
+        entries.push(entry);
+      }
+      entry.thumbs.push(thumb);
+      entry.ids.push(getThumbId(thumb, baseHref));
     });
     return {
       thumbs,
-      nodes,
+      nodes: entries.flatMap((entry) => entry.nodes),
+      entries,
       isList: !!dom.querySelector("div.image-list, #paginator, span.thumb")
     };
   };
@@ -2272,6 +2362,17 @@
     if (thumbs.length === 0) return "end";
     if (newIds.length > 0 && newIds.every((id) => existingIds.has(id))) return "end";
     return "append";
+  };
+  var filterNewEntries = (entries, existingIds) => {
+    const kept = (entries || []).filter((entry) => {
+      const ids = (entry.ids || []).filter(Boolean);
+      return ids.length === 0 || ids.some((id) => !existingIds.has(id));
+    });
+    return {
+      entries: kept,
+      thumbs: kept.flatMap((entry) => entry.thumbs || []),
+      nodes: kept.flatMap((entry) => entry.nodes || [])
+    };
   };
   var RateLimiter = class {
     constructor({ minIntervalMs = RATE_INTERVAL_MS } = {}) {
@@ -2287,16 +2388,19 @@
       });
     }
     async _pump() {
-      while (this._active === 0 && this._queue.length) {
-        const { task, resolve, reject } = this._queue.shift();
+      if (this._active || this._queue.length === 0) return;
+      this._active = 1;
+      const { task, resolve, reject } = this._queue.shift();
+      try {
         const wait = Math.max(0, this._lastRun + this.minIntervalMs - Date.now());
         if (wait > 0) await new Promise((r) => setTimeout(r, wait));
         this._lastRun = Date.now();
-        this._active = 1;
-        task().then(resolve, reject).finally(() => {
-          this._active = 0;
-          this._pump();
-        });
+        resolve(await task());
+      } catch (error) {
+        reject(error);
+      } finally {
+        this._active = 0;
+        this._pump();
       }
     }
   };
@@ -2309,10 +2413,16 @@
       hasMore: true,
       isLoading: false,
       preloading: false,
+      preloadPromise: null,
+      // laufender Preload (loadMore wartet darauf)
       prefetched: null,
-      // { page, thumbs, nodes } – vorgeladene nächste Seite
+      // { page, thumbs, nodes, entries, isList }
       fetchTimer: null,
-      scrollCheckAt: 0,
+      autoContinueTimer: null,
+      routeToken: 0,
+      // steigt bei jedem Routenwechsel
+      routeAbort: null,
+      // AbortController der aktuellen Route
       pagetualHinted: false,
       paused: false,
       // via Klick auf den Seiten-Indikator pausiert
@@ -2321,21 +2431,10 @@
       retryTimer: null
       // laufender Retry-Timer (Challenge-/Fehlerseiten)
     };
+    let scrollThrottle = null;
     const isScrollable = () => {
       const r = getRoute();
       return r.page === "post" && r.section === "list" || r.isFavoritesView;
-    };
-    const getThumbId = (thumb) => {
-      if (thumb.id && thumb.id[0] === "p" && /^\d+$/.test(thumb.id.slice(1))) return thumb.id.slice(1);
-      const a = thumb.querySelector('a[href*="page=post"][href*="id="]');
-      if (a) {
-        try {
-          return new URL(a.href, location.href).searchParams.get("id");
-        } catch {
-          return null;
-        }
-      }
-      return null;
     };
     const getRouteInfo = () => {
       const route = getRoute();
@@ -2370,31 +2469,55 @@
         detail: { page: state.currentPage + 1, paused: state.paused }
       }));
     };
-    const resetForRoute = (info2) => {
-      state.baseUrl = info2.baseUrl;
-      state.currentPage = info2.page;
-      state.hasMore = true;
-      state.isLoading = false;
-      state.preloading = false;
-      state.prefetched = null;
-      state.paused = false;
-      state.retryCount = 0;
+    const isCurrent = (token) => token === state.routeToken;
+    const clearTimers = () => {
       if (state.fetchTimer) {
         clearTimeout(state.fetchTimer);
         state.fetchTimer = null;
+      }
+      if (state.autoContinueTimer) {
+        clearTimeout(state.autoContinueTimer);
+        state.autoContinueTimer = null;
       }
       if (state.retryTimer) {
         clearTimeout(state.retryTimer);
         state.retryTimer = null;
       }
+    };
+    const markEndOfResults = () => {
+      state.hasMore = false;
+      state.prefetched = null;
+      state.retryCount = 0;
+      setStatus("\u2014 End of results \u2014");
+    };
+    const abortRouteWork = () => {
+      state.routeToken++;
+      if (state.routeAbort) {
+        state.routeAbort.abort();
+        state.routeAbort = null;
+      }
+      state.isLoading = false;
+      state.preloading = false;
+      state.preloadPromise = null;
+      state.prefetched = null;
+      clearTimers();
+      if (scrollThrottle) scrollThrottle.cancel();
+    };
+    const resetForRoute = (info2) => {
+      abortRouteWork();
+      state.routeAbort = new AbortController();
+      state.baseUrl = info2.baseUrl;
+      state.currentPage = info2.page;
+      state.hasMore = true;
+      state.paused = false;
+      state.retryCount = 0;
       clearStatus();
       broadcast();
     };
-    const fetchPage = async (url) => {
-      const res = await fetch(url, { credentials: "include" });
-      if (!res.ok) throw new Error("HTTP " + res.status);
-      return res.text();
-    };
+    const fetchPage = (url) => fetchPageWithTimeout(url, {
+      signal: state.routeAbort?.signal,
+      timeoutMs: FETCH_TIMEOUT_MS
+    });
     const canRunPostScripts = () => {
       try {
         const pageWindow = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
@@ -2436,77 +2559,109 @@
       const pid = page * getPerPage();
       return state.baseUrl + (state.baseUrl.includes("?") ? "&" : "?") + "pid=" + pid;
     };
-    const preloadNext = async () => {
-      if (state.isLoading || state.preloading || !state.hasMore || state.paused || state.retryTimer) return;
+    const preloadNext = () => {
+      if (state.isLoading || state.preloading || !state.hasMore || state.paused || state.retryTimer) return Promise.resolve();
       const info2 = getRouteInfo();
-      if (!info2.scrollable) return;
+      if (!info2.scrollable) return Promise.resolve();
       if (info2.baseUrl !== state.baseUrl) resetForRoute(info2);
       const page = state.currentPage + 1;
-      if (state.prefetched && state.prefetched.page === page) return;
+      if (state.prefetched && state.prefetched.page === page) return Promise.resolve();
+      const token = state.routeToken;
       state.preloading = true;
-      try {
-        const html = await limiter.run(() => fetchPage(pageUrl(page)));
-        parseFavoritesScripts(html);
-        const parsed = parseThumbs(html);
-        state.prefetched = { page, thumbs: parsed.thumbs, nodes: parsed.nodes, isList: parsed.isList };
-      } catch (e) {
-        console.debug("[InfiniteScroll] Preload fehlgeschlagen:", e);
-      } finally {
-        state.preloading = false;
-      }
+      const preloadPromise = (async () => {
+        try {
+          const html = await limiter.run(() => {
+            if (!isCurrent(token)) return null;
+            return fetchPage(pageUrl(page));
+          });
+          if (html === null || !isCurrent(token)) return;
+          parseFavoritesScripts(html);
+          const parsed = parseThumbs(html, location.href);
+          if (!isCurrent(token)) return;
+          state.prefetched = {
+            page,
+            thumbs: parsed.thumbs,
+            nodes: parsed.nodes,
+            entries: parsed.entries,
+            isList: parsed.isList
+          };
+        } catch (e) {
+          if (isCurrent(token)) console.debug("[InfiniteScroll] Preload fehlgeschlagen:", e);
+        } finally {
+          if (state.preloadPromise === preloadPromise) {
+            state.preloadPromise = null;
+            if (isCurrent(token)) state.preloading = false;
+          }
+        }
+      })();
+      state.preloadPromise = preloadPromise;
+      return preloadPromise;
     };
     const loadMore = async () => {
       if (state.isLoading || !state.hasMore || state.paused) return;
       const info2 = getRouteInfo();
       if (!info2.scrollable) return;
       if (info2.baseUrl !== state.baseUrl) resetForRoute(info2);
+      const token = state.routeToken;
       state.isLoading = true;
       setStatus("Loading\u2026", "r34-inf-loading");
+      let loaded = false;
       try {
+        if (state.preloading && state.preloadPromise) {
+          await state.preloadPromise;
+          if (!isCurrent(token)) return;
+          if (state.paused || !state.hasMore) {
+            clearStatus();
+            return;
+          }
+        }
         const page = state.currentPage + 1;
-        let thumbs;
-        let nodes;
-        let isList;
+        let parsed;
         if (state.prefetched && state.prefetched.page === page) {
-          thumbs = state.prefetched.thumbs;
-          nodes = state.prefetched.nodes;
-          isList = state.prefetched.isList;
+          parsed = state.prefetched;
           state.prefetched = null;
         } else {
-          const html = await limiter.run(() => fetchPage(pageUrl(page)));
+          const html = await limiter.run(() => {
+            if (!isCurrent(token)) return null;
+            return fetchPage(pageUrl(page));
+          });
+          if (!isCurrent(token)) return;
+          if (html === null) return;
           parseFavoritesScripts(html);
-          const parsed = parseThumbs(html);
-          thumbs = parsed.thumbs;
-          nodes = parsed.nodes;
-          isList = parsed.isList;
+          parsed = parseThumbs(html, location.href);
         }
+        if (!isCurrent(token)) return;
         const existingIds = /* @__PURE__ */ new Set();
         document.querySelectorAll("span.thumb").forEach((t) => {
           const id = getThumbId(t);
           if (id) existingIds.add(id);
         });
-        const newIds = thumbs.map(getThumbId).filter(Boolean);
-        const result = classifyLoadResult({ thumbs, isList, existingIds, newIds });
+        const newIds = parsed.thumbs.map((t) => getThumbId(t)).filter(Boolean);
+        const result = classifyLoadResult({ thumbs: parsed.thumbs, isList: parsed.isList, existingIds, newIds });
         if (result === "retry") throw new Error("Keine Listen-Seite (Challenge/Fehler) \u2013 Retry");
         if (result === "end") {
-          state.hasMore = false;
-          state.prefetched = null;
-          state.retryCount = 0;
-          setStatus("\u2014 End of results \u2014");
+          markEndOfResults();
           return;
         }
         const imageList = document.querySelector("#content > div.image-list") || document.querySelector("div.image-list");
         if (!imageList) {
           state.hasMore = false;
+          clearStatus();
           return;
         }
-        appendPostNodes(imageList, nodes);
+        const fresh = filterNewEntries(parsed.entries, existingIds);
+        if (fresh.nodes.length === 0) {
+          markEndOfResults();
+          return;
+        }
+        appendPostNodes(imageList, fresh.nodes);
         state.currentPage = page;
         state.retryCount = 0;
         broadcast();
         clearStatus();
-        preloadNext();
+        loaded = true;
       } catch (e) {
+        if (!isCurrent(token)) return;
         console.debug("[InfiniteScroll] Fehler beim Laden:", e);
         if (state.retryCount < MAX_RETRIES) {
           const delay = backoffDelay(state.retryCount);
@@ -2521,13 +2676,14 @@
           setStatus("\u26A0\uFE0F Load failed \u2013 scroll to retry", "r34-inf-error");
         }
       } finally {
-        state.isLoading = false;
+        if (isCurrent(token)) state.isLoading = false;
+      }
+      if (loaded && isCurrent(token)) {
+        preloadNext();
+        scheduleAutoContinue();
       }
     };
-    const onScroll = () => {
-      const now = Date.now();
-      if (now - state.scrollCheckAt < THROTTLE_MS) return;
-      state.scrollCheckAt = now;
+    const checkScrollPosition = () => {
       const info2 = getRouteInfo();
       if (!info2.scrollable) return;
       if (info2.baseUrl !== state.baseUrl) resetForRoute(info2);
@@ -2536,10 +2692,28 @@
       const remaining = docEl.scrollHeight - (window.innerHeight + window.scrollY);
       if (remaining <= BOTTOM_THRESHOLD) {
         if (state.fetchTimer) clearTimeout(state.fetchTimer);
-        state.fetchTimer = setTimeout(loadMore, FETCH_DELAY_MS);
+        state.fetchTimer = setTimeout(() => {
+          state.fetchTimer = null;
+          loadMore();
+        }, FETCH_DELAY_MS);
       } else if (remaining <= PRELOAD_THRESHOLD) {
         preloadNext();
       }
+    };
+    scrollThrottle = createTrailingThrottle(checkScrollPosition, THROTTLE_MS);
+    const onScroll = () => {
+      scrollThrottle();
+    };
+    const measureNow = () => {
+      scrollThrottle.reset();
+      scrollThrottle();
+    };
+    const scheduleAutoContinue = () => {
+      if (state.autoContinueTimer) clearTimeout(state.autoContinueTimer);
+      state.autoContinueTimer = setTimeout(() => {
+        state.autoContinueTimer = null;
+        measureNow();
+      }, AUTO_CONTINUE_DELAY_MS);
     };
     const CONTENT_SELECTOR = "#content, div.image-list, span.thumb";
     let routeCheckObserver = null;
@@ -2561,10 +2735,6 @@
         clearTimeout(routeRecheckMaxTimer);
         routeRecheckMaxTimer = null;
       }
-    };
-    const measureNow = () => {
-      state.scrollCheckAt = 0;
-      onScroll();
     };
     const isOwnAppend = (node) => !!(node && node.dataset && node.dataset.r34thInfAppended === "1");
     const contentChangedBy = (mutations) => (mutations || []).some((m) => {
@@ -2620,10 +2790,11 @@
       const info2 = getRouteInfo();
       if (info2.scrollable) {
         resetForRoute(info2);
-        state.scrollCheckAt = 0;
-        onScroll();
+        measureNow();
         watchContentSwap();
       } else {
+        abortRouteWork();
+        state.retryCount = 0;
         stopRouteCheck();
         clearStatus();
       }
@@ -2632,26 +2803,26 @@
     if (info.scrollable) {
       resetForRoute(info);
       if (detectPagetual()) showPagetualHint();
-      onScroll();
+      measureNow();
     }
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onScroll, { passive: true });
     window.addEventListener("popstate", onRouteChange);
     window.addEventListener("pushstate", onRouteChange);
     window.addEventListener("replacestate", onRouteChange);
+    if (typeof ResizeObserver !== "undefined" && document.body) {
+      const layoutObserver = new ResizeObserver(() => onScroll());
+      layoutObserver.observe(document.body);
+    }
     window.addEventListener("r34th:inf-toggle", () => {
       state.paused = !state.paused;
-      if (state.paused && state.fetchTimer) {
-        clearTimeout(state.fetchTimer);
-        state.fetchTimer = null;
+      if (state.paused) {
+        clearTimers();
+        state.retryCount = 0;
+        if (scrollThrottle) scrollThrottle.cancel();
       }
-      if (state.paused && state.retryTimer) {
-        clearTimeout(state.retryTimer);
-        state.retryTimer = null;
-      }
-      if (state.paused) state.retryCount = 0;
       broadcast();
-      if (!state.paused) onScroll();
+      if (!state.paused) measureNow();
     });
   };
 

@@ -21,12 +21,95 @@ const FETCH_DELAY_MS = 250;     // Debounce vor dem Fetch (nahe Seitenende)
 const BOTTOM_THRESHOLD = 600;   // px vor dem Seitenende auslösen
 const PRELOAD_THRESHOLD = 2200; // px vor dem Seitenende: nächste Seite vorladen
 const RATE_INTERVAL_MS = 500;   // Mindestabstand zwischen Requests
+const FETCH_TIMEOUT_MS = 12000; // Hängende Requests nach 12 s abbrechen
+const AUTO_CONTINUE_DELAY_MS = 400; // Re-Check nach dem Anhängen (kurze Seiten)
 const MAX_RETRIES = 3;          // Retry-Versuche bei Challenge-/Fehlerseiten
 const RETRY_BASE_MS = 1000;     // Backoff-Basis: 1000, 2000, 4000 ms
 const ROUTE_RECHECK_DEBOUNCE_MS = 150; // Ruhephase nach dem Content-Tausch (SPA)
 
 // Exponentieller Backoff für Retry-Versuche (pure, unit-testbar).
 export const backoffDelay = (attempt) => RETRY_BASE_MS * Math.pow(2, attempt);
+
+// Führt `fn` höchstens einmal pro `intervalMs` aus. Aufrufe innerhalb des
+// Fensters werden NICHT verworfen: ein Trailing-Timer holt den letzten Aufruf
+// am Fensterende nach (führender + nachlaufender Throttle, unit-testbar).
+export const createTrailingThrottle = (fn, intervalMs, {
+    now = Date.now,
+    setTimeout: schedule = setTimeout,
+    clearTimeout: cancel = clearTimeout,
+} = {}) => {
+    let lastRun = -Infinity;
+    let trailingTimer = null;
+
+    const invoke = () => {
+        lastRun = now();
+        fn();
+    };
+
+    const trigger = () => {
+        const elapsed = now() - lastRun;
+        if (elapsed >= intervalMs) {
+            if (trailingTimer !== null) { cancel(trailingTimer); trailingTimer = null; }
+            invoke();
+            return;
+        }
+        if (trailingTimer === null) {
+            trailingTimer = schedule(() => {
+                trailingTimer = null;
+                invoke();
+            }, intervalMs - elapsed);
+        }
+    };
+
+    trigger.cancel = () => {
+        if (trailingTimer !== null) { cancel(trailingTimer); trailingTimer = null; }
+    };
+    trigger.reset = () => {
+        trigger.cancel();
+        lastRun = -Infinity;
+    };
+    return trigger;
+};
+
+// Same-origin Fetch mit Timeout + externem Abbruchsignal (unit-testbar über
+// injizierbares fetchImpl). Verhindert, dass ein hängender Request isLoading
+// dauerhaft auf true lässt; ein Routenwechsel bricht über `signal` sofort ab.
+export const fetchPageWithTimeout = async (url, {
+    signal,
+    timeoutMs = FETCH_TIMEOUT_MS,
+    fetchImpl = (...args) => fetch(...args),
+} = {}) => {
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
+    const onAbort = () => controller.abort();
+    if (signal) {
+        if (signal.aborted) controller.abort();
+        else signal.addEventListener('abort', onAbort, { once: true });
+    }
+    try {
+        const res = await fetchImpl(url, { credentials: 'include', signal: controller.signal });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return await res.text();
+    } catch (error) {
+        if (timedOut) throw new Error('Request timeout after ' + timeoutMs + ' ms', { cause: error });
+        throw error;
+    } finally {
+        clearTimeout(timer);
+        if (signal) signal.removeEventListener('abort', onAbort);
+    }
+};
+
+// Post-ID aus einem span.thumb: id="p<id>" oder Link auf page=post&s=view&id=…
+export const getThumbId = (thumb, baseHref = (typeof location !== 'undefined' ? location.href : undefined)) => {
+    if (!thumb) return null;
+    if (thumb.id && thumb.id[0] === 'p' && /^\d+$/.test(thumb.id.slice(1))) return thumb.id.slice(1);
+    const a = thumb.querySelector?.('a[href*="page=post"][href*="id="]');
+    if (a) {
+        try { return new URL(a.href, baseHref).searchParams.get('id'); } catch { return null; }
+    }
+    return null;
+};
 
 // Container eines Posts: auf den Favoriten-Seiten steckt span.thumb in einem
 // äußeren Wrapper-<span> (thumb + <br> + "Remove"-Link), auf der normalen Liste
@@ -48,28 +131,33 @@ const isPostScript = (node) => !!node && node.tagName === 'SCRIPT' &&
 // UND Favoriten-Seiten). rule34 liefert bei Bot-Schutz/Challenge/Rate-Limit
 // gelegentlich 200er-Seiten OHNE Listen-Markup; eine solche Antwort darf
 // NICHT als "Ende der Ergebnisse" gewertet werden.
-// `nodes` sind die einzuhängenden Knoten in Original-Reihenfolge: der komplette
-// Post-Container (Favoriten-Wrapper inkl. "Remove"-Link) und das direkt darauf
-// folgende <script>posts[id] = {...}</script>. Vorher wurden nur die nackten
-// span.thumb übernommen – dadurch fehlten bei nachgeladenen Favoriten der
-// Remove-Button und die Tag-/Score-Scripts.
-export const parseThumbs = (html) => {
+// `entries` gruppiert je Post-Container: thumbs + zugehörige ids + nodes
+// (Container und direkt folgendes <script>posts[id] = {...}</script>).
+// `nodes` bleibt die flache Liste in Original-Reihenfolge.
+export const parseThumbs = (html, baseHref) => {
     const dom = new DOMParser().parseFromString(html, 'text/html');
     const imageList = dom.querySelector('div.image-list');
     const thumbs = Array.from((imageList || dom).querySelectorAll('span.thumb'));
-    const nodes = [];
-    const seenContainers = new Set();
+    const entries = [];
+    const entryByContainer = new Map();
     thumbs.forEach(thumb => {
         const container = getPostContainer(thumb);
-        if (seenContainers.has(container)) return;
-        seenContainers.add(container);
-        nodes.push(container);
-        const next = container.nextElementSibling;
-        if (isPostScript(next)) nodes.push(next);
+        let entry = entryByContainer.get(container);
+        if (!entry) {
+            const nodes = [container];
+            const next = container.nextElementSibling;
+            if (isPostScript(next)) nodes.push(next);
+            entry = { ids: [], thumbs: [], nodes };
+            entryByContainer.set(container, entry);
+            entries.push(entry);
+        }
+        entry.thumbs.push(thumb);
+        entry.ids.push(getThumbId(thumb, baseHref));
     });
     return {
         thumbs,
-        nodes,
+        nodes: entries.flatMap(entry => entry.nodes),
+        entries,
         isList: !!dom.querySelector('div.image-list, #paginator, span.thumb'),
     };
 };
@@ -85,9 +173,27 @@ export const classifyLoadResult = ({ thumbs, isList, existingIds, newIds }) => {
     return 'append';
 };
 
+// Filtert bereits geladene Posts aus geparsten Einträgen: bei teils
+// duplizierten Seiten werden nur die neuen Container (+ posts[id]-Scripts)
+// eingehängt (pure, unit-testbar). Einträge ohne erkennbare ID bleiben
+// erhalten – wie bei classifyLoadResult.
+export const filterNewEntries = (entries, existingIds) => {
+    const kept = (entries || []).filter(entry => {
+        const ids = (entry.ids || []).filter(Boolean);
+        return ids.length === 0 || ids.some(id => !existingIds.has(id));
+    });
+    return {
+        entries: kept,
+        thumbs: kept.flatMap(entry => entry.thumbs || []),
+        nodes: kept.flatMap(entry => entry.nodes || []),
+    };
+};
+
 // Minimaler RateLimiter (1 Request gleichzeitig, Mindestabstand) – angelehnt an
 // die Favorites-Search-Gallery, damit rule34 nicht mit Requests überschüttet wird.
-class RateLimiter {
+// `_active` wird VOR dem Warten auf den Mindestabstand gesetzt, damit parallele
+// run()-Aufrufe nicht zwei Tasks gleichzeitig starten (unit-testbar).
+export class RateLimiter {
     constructor({ minIntervalMs = RATE_INTERVAL_MS } = {}) {
         this.minIntervalMs = minIntervalMs;
         this._queue = [];
@@ -101,13 +207,19 @@ class RateLimiter {
         });
     }
     async _pump() {
-        while (this._active === 0 && this._queue.length) {
-            const { task, resolve, reject } = this._queue.shift();
+        if (this._active || this._queue.length === 0) return;
+        this._active = 1;
+        const { task, resolve, reject } = this._queue.shift();
+        try {
             const wait = Math.max(0, this._lastRun + this.minIntervalMs - Date.now());
             if (wait > 0) await new Promise(r => setTimeout(r, wait));
             this._lastRun = Date.now();
-            this._active = 1;
-            task().then(resolve, reject).finally(() => { this._active = 0; this._pump(); });
+            resolve(await task());
+        } catch (error) {
+            reject(error);
+        } finally {
+            this._active = 0;
+            this._pump();
         }
     }
 }
@@ -122,28 +234,23 @@ const setupInfiniteScroll = () => {
         hasMore: true,
         isLoading: false,
         preloading: false,
-        prefetched: null,       // { page, thumbs, nodes } – vorgeladene nächste Seite
+        preloadPromise: null,   // laufender Preload (loadMore wartet darauf)
+        prefetched: null,       // { page, thumbs, nodes, entries, isList }
         fetchTimer: null,
-        scrollCheckAt: 0,
+        autoContinueTimer: null,
+        routeToken: 0,          // steigt bei jedem Routenwechsel
+        routeAbort: null,       // AbortController der aktuellen Route
         pagetualHinted: false,
         paused: false,          // via Klick auf den Seiten-Indikator pausiert
         retryCount: 0,          // verbrauchte Retry-Versuche (Backoff-Zähler)
         retryTimer: null,       // laufender Retry-Timer (Challenge-/Fehlerseiten)
     };
+    let scrollThrottle = null; // wird nach checkScrollPosition() erstellt
 
     // Scrollbar auf Such-Listen (post/s=list) UND Favoriten-Seiten (favorites/s=view)
     const isScrollable = () => {
         const r = getRoute();
         return (r.page === 'post' && r.section === 'list') || r.isFavoritesView;
-    };
-
-    const getThumbId = (thumb) => {
-        if (thumb.id && thumb.id[0] === 'p' && /^\d+$/.test(thumb.id.slice(1))) return thumb.id.slice(1);
-        const a = thumb.querySelector('a[href*="page=post"][href*="id="]');
-        if (a) {
-            try { return new URL(a.href, location.href).searchParams.get('id'); } catch { return null; }
-        }
-        return null;
     };
 
     const getRouteInfo = () => {
@@ -185,26 +292,49 @@ const setupInfiniteScroll = () => {
         }));
     };
 
+    const isCurrent = (token) => token === state.routeToken;
+    const clearTimers = () => {
+        if (state.fetchTimer) { clearTimeout(state.fetchTimer); state.fetchTimer = null; }
+        if (state.autoContinueTimer) { clearTimeout(state.autoContinueTimer); state.autoContinueTimer = null; }
+        if (state.retryTimer) { clearTimeout(state.retryTimer); state.retryTimer = null; }
+    };
+    const markEndOfResults = () => {
+        state.hasMore = false;
+        state.prefetched = null;
+        state.retryCount = 0;
+        setStatus('— End of results —');
+    };
+
+    // Bricht alles ab, was zur alten Route gehört: laufende/gewartete Requests,
+    // Timer und Preload-Cache. Erhöht routeToken, damit verspätete Antworten
+    // (nach await) nicht mehr in die neue Seite geschrieben werden.
+    const abortRouteWork = () => {
+        state.routeToken++;
+        if (state.routeAbort) { state.routeAbort.abort(); state.routeAbort = null; }
+        state.isLoading = false;
+        state.preloading = false;
+        state.preloadPromise = null;
+        state.prefetched = null;
+        clearTimers();
+        if (scrollThrottle) scrollThrottle.cancel();
+    };
+
     const resetForRoute = (info) => {
+        abortRouteWork();
+        state.routeAbort = new AbortController();
         state.baseUrl = info.baseUrl;
         state.currentPage = info.page;
         state.hasMore = true;
-        state.isLoading = false;
-        state.preloading = false;
-        state.prefetched = null;
         state.paused = false; // neue Route → automatisch weiterlaufen
         state.retryCount = 0;
-        if (state.fetchTimer) { clearTimeout(state.fetchTimer); state.fetchTimer = null; }
-        if (state.retryTimer) { clearTimeout(state.retryTimer); state.retryTimer = null; }
         clearStatus();
         broadcast();
     };
 
-    const fetchPage = async (url) => {
-        const res = await fetch(url, { credentials: 'include' });
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        return res.text();
-    };
+    const fetchPage = (url) => fetchPageWithTimeout(url, {
+        signal: state.routeAbort?.signal,
+        timeoutMs: FETCH_TIMEOUT_MS,
+    });
 
     // posts[id]-Scripts müssen im Live-Dokument NEU angelegt werden: die aus dem
     // DOMParser-Dokument übernommenen sind dort inert und laufen beim Einhängen
@@ -259,24 +389,44 @@ const setupInfiniteScroll = () => {
     };
 
     // Nächste Seite im Hintergrund vorladen (Cache in state.prefetched).
-    const preloadNext = async () => {
-        if (state.isLoading || state.preloading || !state.hasMore || state.paused || state.retryTimer) return;
+    const preloadNext = () => {
+        if (state.isLoading || state.preloading || !state.hasMore || state.paused || state.retryTimer) return Promise.resolve();
         const info = getRouteInfo();
-        if (!info.scrollable) return;
+        if (!info.scrollable) return Promise.resolve();
         if (info.baseUrl !== state.baseUrl) resetForRoute(info);
         const page = state.currentPage + 1;
-        if (state.prefetched && state.prefetched.page === page) return;
+        if (state.prefetched && state.prefetched.page === page) return Promise.resolve();
+
+        const token = state.routeToken;
         state.preloading = true;
-        try {
-            const html = await limiter.run(() => fetchPage(pageUrl(page)));
-            parseFavoritesScripts(html);
-            const parsed = parseThumbs(html);
-            state.prefetched = { page, thumbs: parsed.thumbs, nodes: parsed.nodes, isList: parsed.isList };
-        } catch (e) {
-            console.debug('[InfiniteScroll] Preload fehlgeschlagen:', e);
-        } finally {
-            state.preloading = false;
-        }
+        const preloadPromise = (async () => {
+            try {
+                const html = await limiter.run(() => {
+                    if (!isCurrent(token)) return null;
+                    return fetchPage(pageUrl(page));
+                });
+                if (html === null || !isCurrent(token)) return;
+                parseFavoritesScripts(html);
+                const parsed = parseThumbs(html, location.href);
+                if (!isCurrent(token)) return;
+                state.prefetched = {
+                    page,
+                    thumbs: parsed.thumbs,
+                    nodes: parsed.nodes,
+                    entries: parsed.entries,
+                    isList: parsed.isList,
+                };
+            } catch (e) {
+                if (isCurrent(token)) console.debug('[InfiniteScroll] Preload fehlgeschlagen:', e);
+            } finally {
+                if (state.preloadPromise === preloadPromise) {
+                    state.preloadPromise = null;
+                    if (isCurrent(token)) state.preloading = false;
+                }
+            }
+        })();
+        state.preloadPromise = preloadPromise;
+        return preloadPromise;
     };
 
     const loadMore = async () => {
@@ -285,26 +435,36 @@ const setupInfiniteScroll = () => {
         if (!info.scrollable) return;
         if (info.baseUrl !== state.baseUrl) resetForRoute(info);
 
+        const token = state.routeToken;
         state.isLoading = true;
         setStatus('Loading…', 'r34-inf-loading');
+        let loaded = false;
         try {
+            // Laufenden Preload für die nächste Seite abwarten, statt dieselbe
+            // Seite doppelt zu fetchen (Punkt 3).
+            if (state.preloading && state.preloadPromise) {
+                await state.preloadPromise;
+                if (!isCurrent(token)) return;
+                if (state.paused || !state.hasMore) { clearStatus(); return; }
+            }
+
             const page = state.currentPage + 1;
-            let thumbs;
-            let nodes;
-            let isList;
+            let parsed;
             if (state.prefetched && state.prefetched.page === page) {
-                thumbs = state.prefetched.thumbs;
-                nodes = state.prefetched.nodes;
-                isList = state.prefetched.isList;
+                parsed = state.prefetched;
                 state.prefetched = null;
             } else {
-                const html = await limiter.run(() => fetchPage(pageUrl(page)));
+                const html = await limiter.run(() => {
+                    if (!isCurrent(token)) return null;
+                    return fetchPage(pageUrl(page));
+                });
+                // Routenwechsel während des Requests: alte Antwort verwerfen.
+                if (!isCurrent(token)) return;
+                if (html === null) return;
                 parseFavoritesScripts(html);
-                const parsed = parseThumbs(html);
-                thumbs = parsed.thumbs;
-                nodes = parsed.nodes;
-                isList = parsed.isList;
+                parsed = parseThumbs(html, location.href);
             }
+            if (!isCurrent(token)) return;
 
             // Ende/Retry-Entscheidung: classifyLoadResult (pure, unit-testbar).
             // 'retry' → keine echte Listen-Seite (Challenge/Bot-Schutz/Fehler):
@@ -315,31 +475,39 @@ const setupInfiniteScroll = () => {
             // 'append'→ neue Posts vorhanden → einhängen.
             const existingIds = new Set();
             document.querySelectorAll('span.thumb').forEach(t => { const id = getThumbId(t); if (id) existingIds.add(id); });
-            const newIds = thumbs.map(getThumbId).filter(Boolean);
-            const result = classifyLoadResult({ thumbs, isList, existingIds, newIds });
+            const newIds = parsed.thumbs.map(t => getThumbId(t)).filter(Boolean);
+            const result = classifyLoadResult({ thumbs: parsed.thumbs, isList: parsed.isList, existingIds, newIds });
 
             if (result === 'retry') throw new Error('Keine Listen-Seite (Challenge/Fehler) – Retry');
             if (result === 'end') {
-                state.hasMore = false;
-                state.prefetched = null;
-                state.retryCount = 0;
-                setStatus('— End of results —');
+                markEndOfResults();
                 return;
             }
 
             const imageList = document.querySelector('#content > div.image-list') || document.querySelector('div.image-list');
-            if (!imageList) { state.hasMore = false; return; }
+            if (!imageList) { state.hasMore = false; clearStatus(); return; }
+
+            // Teils duplizierte Seiten: nur die neuen Post-Container + Scripts
+            // einhängen (Punkt 6), statt die ganze Seite inkl. Duplikaten anzuhängen.
+            const fresh = filterNewEntries(parsed.entries, existingIds);
+            if (fresh.nodes.length === 0) {
+                markEndOfResults();
+                return;
+            }
+
             // Einfügen in den Live-DOM (komplette Post-Container + posts[id]-Scripts)
             // → die bestehende runAll()-Batch-Verarbeitung (MutationObserver in
             // init.js) übernimmt Tag-Hider, Marker, Dedup usw.
-            appendPostNodes(imageList, nodes);
+            appendPostNodes(imageList, fresh.nodes);
 
             state.currentPage = page;
             state.retryCount = 0; // Erfolg → Backoff-Zähler zurücksetzen
             broadcast(); // Seiten-Indikator (features.js) über die neue Seite informieren
             clearStatus();
-            preloadNext(); // übernächste Seite bereits im Hintergrund nachladen
+            loaded = true;
         } catch (e) {
+            // Routenwechsel während des Requests → kein Retry/Status für alte Route.
+            if (!isCurrent(token)) return;
             console.debug('[InfiniteScroll] Fehler beim Laden:', e);
             // Automatischer Retry mit Backoff bei Challenge-/Fehlerseiten:
             // bis zu MAX_RETRIES Versuche mit wachsendem Abstand (1000/2000/
@@ -355,15 +523,15 @@ const setupInfiniteScroll = () => {
                 setStatus('⚠️ Load failed – scroll to retry', 'r34-inf-error');
             }
         } finally {
-            state.isLoading = false;
+            if (isCurrent(token)) state.isLoading = false;
+        }
+        if (loaded && isCurrent(token)) {
+            preloadNext(); // übernächste Seite bereits im Hintergrund nachladen
+            scheduleAutoContinue();
         }
     };
 
-    const onScroll = () => {
-        const now = Date.now();
-        if (now - state.scrollCheckAt < THROTTLE_MS) return;
-        state.scrollCheckAt = now;
-
+    const checkScrollPosition = () => {
         const info = getRouteInfo();
         if (!info.scrollable) return;
         if (info.baseUrl !== state.baseUrl) resetForRoute(info);
@@ -373,10 +541,30 @@ const setupInfiniteScroll = () => {
         const remaining = docEl.scrollHeight - (window.innerHeight + window.scrollY);
         if (remaining <= BOTTOM_THRESHOLD) {
             if (state.fetchTimer) clearTimeout(state.fetchTimer);
-            state.fetchTimer = setTimeout(loadMore, FETCH_DELAY_MS);
+            state.fetchTimer = setTimeout(() => {
+                state.fetchTimer = null;
+                loadMore();
+            }, FETCH_DELAY_MS);
         } else if (remaining <= PRELOAD_THRESHOLD) {
             preloadNext();
         }
+    };
+
+    // Scroll-Events werden gedrosselt, gehen aber nicht verloren: der
+    // Trailing-Aufruf prüft die Endposition nach dem Throttle-Fenster (Punkt 5).
+    scrollThrottle = createTrailingThrottle(checkScrollPosition, THROTTLE_MS);
+    const onScroll = () => { scrollThrottle(); };
+    const measureNow = () => { scrollThrottle.reset(); scrollThrottle(); };
+
+    // Nach jedem erfolgreichen Anhängen erneut prüfen: ist die neue Seite
+    // kürzer als der Viewport (oder bleibt das Seitenende im Viewport), wird
+    // automatisch weiter geladen – nicht erst beim nächsten Scroll-Event.
+    const scheduleAutoContinue = () => {
+        if (state.autoContinueTimer) clearTimeout(state.autoContinueTimer);
+        state.autoContinueTimer = setTimeout(() => {
+            state.autoContinueTimer = null;
+            measureNow();
+        }, AUTO_CONTINUE_DELAY_MS);
     };
 
     // --- Route-Recheck nach dem Content-Tausch -----------------------------
@@ -393,7 +581,6 @@ const setupInfiniteScroll = () => {
         if (routeRecheckTimer) { clearTimeout(routeRecheckTimer); routeRecheckTimer = null; }
         if (routeRecheckMaxTimer) { clearTimeout(routeRecheckMaxTimer); routeRecheckMaxTimer = null; }
     };
-    const measureNow = () => { state.scrollCheckAt = 0; onScroll(); };
     const isOwnAppend = node => !!(node && node.dataset && node.dataset.r34thInfAppended === '1');
     const contentChangedBy = mutations => (mutations || []).some(m => {
         if (m.type !== 'childList') return false;
@@ -449,14 +636,14 @@ const setupInfiniteScroll = () => {
             resetForRoute(info);
             // Sofort messen (falls der Content bereits getauscht ist): Steht die
             // neue Liste am (oder nahe am) Ende, lädt der Infinite-Scroll direkt
-            // nach, statt auf den nächsten Scroll zu warten. scrollCheckAt wird
-            // zurückgesetzt, damit der Scroll-Throttle den Check nicht verschluckt.
-            state.scrollCheckAt = 0;
-            onScroll();
+            // nach, statt auf den nächsten Scroll zu warten.
+            measureNow();
             // Und nach dem eigentlichen Content-Tausch noch einmal: rule34
             // ersetzt #content oft erst NACH pushState.
             watchContentSwap();
         } else {
+            abortRouteWork();
+            state.retryCount = 0;
             stopRouteCheck();
             clearStatus();
         }
@@ -469,7 +656,7 @@ const setupInfiniteScroll = () => {
     if (info.scrollable) {
         resetForRoute(info);
         if (detectPagetual()) showPagetualHint();
-        onScroll();
+        measureNow();
     }
 
     window.addEventListener('scroll', onScroll, { passive: true });
@@ -478,15 +665,24 @@ const setupInfiniteScroll = () => {
     window.addEventListener('pushstate', onRouteChange);
     window.addEventListener('replacestate', onRouteChange);
 
+    // Layout-Änderungen ohne Scroll-Event (z.B. ausgeblendete Posts oder
+    // Bildfehler) können das Seitenende wieder in den Viewport schieben.
+    if (typeof ResizeObserver !== 'undefined' && document.body) {
+        const layoutObserver = new ResizeObserver(() => onScroll());
+        layoutObserver.observe(document.body);
+    }
+
     // Pause-Toggle vom Seiten-Indikator (Linksklick auf #page-indicator).
     // Pausiert stoppt das Nachladen; Entpausieren prüft sofort die Scroll-Position.
     window.addEventListener('r34th:inf-toggle', () => {
         state.paused = !state.paused;
-        if (state.paused && state.fetchTimer) { clearTimeout(state.fetchTimer); state.fetchTimer = null; }
-        if (state.paused && state.retryTimer) { clearTimeout(state.retryTimer); state.retryTimer = null; }
-        if (state.paused) state.retryCount = 0;
+        if (state.paused) {
+            clearTimers();
+            state.retryCount = 0;
+            if (scrollThrottle) scrollThrottle.cancel();
+        }
         broadcast();
-        if (!state.paused) onScroll();
+        if (!state.paused) measureNow();
     });
 };
 
