@@ -6,12 +6,12 @@
 > einstellbares Infinite-Scroll-Tuning, Viewed-/Downloaded-Markierungen auf Thumbnails
 > und Google-Drive-Export/Import (optional).
 >
-> Aktueller Stand: v5.47 (Branch `testing/Full-Fav-Combined`, aufgebaut auf
+> Aktueller Stand: v5.48 (Branch `testing/Full-Fav-Combined`, aufgebaut auf
 > `test/New-UI-Panel`; enthält die Panel-/FastView-/Tuning-Arbeit aus
 > `testing/Full-Combined`). Die fortgeschriebene Changelog-Historie liegt in
 > [`CHANGELOG.md`](CHANGELOG.md).
 
-## ✨ Aktuelles Control-Panel (Branch `testing/Full-Fav-Combined`, v5.47)
+## ✨ Aktuelles Control-Panel (Branch `testing/Full-Fav-Combined`, v5.48)
 
 Das Panel im Steamy34-Stil (Basis: `test/New-UI-Panel`) ist um Infinite-Scroll-Tuning,
 FastView++, den integrierten Rule34 Favorites Enhancer, einen gemeinsamen
@@ -85,11 +85,15 @@ API-Key-/Google-Drive-Bereich und Viewed-/Downloaded-Stats erweitert:
   Client-ID-Einrichtung). Bei aktivem `favHighlight` überspringt der einfache
   `favoriteMarker` seine Markierung, damit kein Doppelrahmen entsteht; `favHighlight`
   ist der Eigentümer des roten Rahmens (der alte `borderFavs`-Wert wird ignoriert).
-  Solange `favoritesEnhancer && favGallery` an sind, übernimmt der Enhancer die
-  Favoriten-Seite allein – der eingebaute Infinite Scroll lädt dort nicht zusätzlich.
-  Auto-Scan, Tab-Wechsel-Check und Scan-Rendering laufen nur auf der eigenen
-  Favoriten-Seite; beim Verlassen (SPA-Route) werden Timer und laufender Scan gestoppt
-  (Module:
+  Der eingebaute Infinite Scroll bleibt auf Favoriten-Seiten (`favorites/s=view`)
+  aktiv und lädt weitere Seiten per `pid` nach. Übernimmt die Enhancer-Galerie die
+  Liste (Sortieren/Suchen/Import), feuert `fav-ui.js` `r34th:fav-gallery-rendered`;
+  der Infinite Scroll bricht dann ab und pausiert bis zum nächsten Routenwechsel oder
+  Reload (keine doppelten Seitenblöcke). `renderResultsToGalleryChunked()` rendert nur
+  auf `PageType.FAVORITE_VIEW`, damit ein Import auf einer Suchliste die rule34-Ergebnisse
+  nicht ersetzt. Auto-Scan, Tab-Wechsel-Check und Scan-Rendering laufen nur auf der
+  eigenen Favoriten-Seite; beim Verlassen (SPA-Route) werden Timer und laufender Scan
+  gestoppt (Module:
   `fav-core.js`, `fav-storage.js`, `fav-api.js`, `fav-drive.js`, `fav-highlight.js`,
   `fav-ui.js`, `fav-scan.js`).
 - **Viewed & downloaded:** Schalter `trackViewed`, `trackDownloaded`, `thumbMarks`
@@ -124,11 +128,12 @@ API-Key-/Google-Drive-Bereich und Viewed-/Downloaded-Stats erweitert:
   **98 Prüfungen** (Core-Helfer, IndexedDB-Cache/Queues, Score-Nachtrag mit
   Panel-Credentials, Drive-Helfer/Client-ID, Highlight + addFav-Hook, Toolbar + Scan).
   `npm run test:brave` startet eine Browser-E2E-Prüfung (Brave Nightly oder
-  Playwright-Chromium-Fallback) mit gemockten rule34-Seiten (**67 Prüfungen**:
+  Playwright-Chromium-Fallback) mit gemockten rule34-Seiten (**69 Prüfungen**:
   Bundle-/Panel-Version, FastView++-Overlay/Download, Tuning-Save+Reload, Dividers aus,
   API-Key- und Drive-Seite, Favorites-Highlight, Favorites-Sektion, Toolbar/Scan/Export
-  auf einer gemockten Favoriten-Seite, kein Doppel-Infinite-Scroll auf Favoriten,
-  kein Reload beim Tab-Wechsel auf Suchlisten, Stats-Marken).
+  auf einer gemockten Favoriten-Seite, Infinite Scroll auf Favoriten (Seite 2 + pid),
+  Enhancer-Galerie stoppt Infinite Scroll, kein Reload beim Tab-Wechsel auf Suchlisten,
+  Stats-Marken).
 
 ## 🔨 Build / Entwicklung (seit dem Modul-Split)
 
@@ -138,7 +143,7 @@ und per esbuild zu einer installierbaren Einzeldatei gebaut:
 ```bash
 npm install          # einmalig – holt esbuild + ESLint + linkedom + playwright-core (Dev-Dependencies)
 npm run build              # überschreibt Rule34 Combined Scripts.js und erhöht danach
-                           # automatisch die Minor-Version (v5.47 → v5.48 → …)
+                           # automatisch die Minor-Version (v5.48 → v5.49 → …)
 npm run build -- --no-bump # baut, ohne die Version zu erhöhen (lokales Testen)
 npm run test:parser        # Unit-Tests für den Regel-Parser (26 Fälle, ohne DOM/GM)
 npm run test:overlay       # Unit-Tests für den Post-Seiten-Parser (12 Fälle, linkedom)
@@ -150,7 +155,7 @@ npm run test:favs          # Favorites-Enhancer-Integration (98 Prüfungen, link
 npm run test:features      # DOM-Tweaks/Features (16 Prüfungen, linkedom)
 npm run test:smoke         # Mock-Browser-Test: Bundle vs. Git-Stand
 npm run test:imports       # prüft, ob alle Module-Imports vollständig sind
-npm run test:brave         # Browser-E2E (Brave Nightly oder Playwright-Chromium, 67 Prüfungen)
+npm run test:brave         # Browser-E2E (Brave Nightly oder Playwright-Chromium, 69 Prüfungen)
 npm run lint               # ESLint – eslint:recommended + eqeqeq
 ```
 
@@ -236,9 +241,9 @@ npm run lint               # ESLint – eslint:recommended + eqeqeq
 
 > **Hinweis zur Historie:** Die Einträge **v5.40, v5.41, v5.43 und v5.44** stehen nur in
 > [`CHANGELOG.md`](CHANGELOG.md) (volle Texte); hier werden sie nicht doppelt geführt.
-> **v5.45** (Branch `test/New-UI-Panel`), **v5.46** (Branch `testing/Full-Combined`)
-> und **v5.47** (Branch `testing/Full-Fav-Combined`) stehen oben unter „Aktuelles
-> Control-Panel“.
+> **v5.45** (Branch `test/New-UI-Panel`), **v5.46** (Branch `testing/Full-Combined`),
+> **v5.47** und **v5.48** (Branch `testing/Full-Fav-Combined`) stehen oben unter
+> „Aktuelles Control-Panel“.
 > **v5.42** hat in keiner der beiden Dateien einen Eintrag.
 >
 > Die folgenden Versions-Einträge beschreiben den jeweiligen historischen Stand –
@@ -874,7 +879,7 @@ Kurzreferenz für den täglichen Workflow – alle Befehle im Projektordner `Rul
 | Befehl | Wirkung |
 |---|---|
 | `npm install` | einmalig – holt esbuild + ESLint + linkedom (Dev-Dependencies) |
-| `npm run build` | baut `Rule34 Combined Scripts.js` aus `src/` und erhöht die Minor-Version (v5.47 → v5.48) |
+| `npm run build` | baut `Rule34 Combined Scripts.js` aus `src/` und erhöht die Minor-Version (v5.48 → v5.49) |
 | `npm run build -- --no-bump` | baut, ohne die Version zu erhöhen (lokales Testen) |
 | `node build.js --watch` | baut einmal, dann bei jeder Änderung unter `src/` automatisch neu (Bump nur beim ersten Build) |
 | `node build.js --help` | zeigt Hilfe zu allen Optionen |
@@ -888,7 +893,7 @@ Kurzreferenz für den täglichen Workflow – alle Befehle im Projektordner `Rul
 | `npm run test:features` | 16 Unit-Tests für DOM-Tweaks/Features (linkedom) |
 | `npm run test:smoke` | Mock-Browser-Test: gebautes Bundle vs. Git-Stand |
 | `npm run test:imports` | prüft, ob alle Module-Imports vollständig sind |
-| `npm run test:brave` | Browser-E2E mit Brave Nightly (bzw. Playwright-Chromium-Fallback): 67 Prüfungen für Panel, Tuning, API-Key, Drive-Client-ID, Favorites, FastView++ und Stats |
+| `npm run test:brave` | Browser-E2E mit Brave Nightly (bzw. Playwright-Chromium-Fallback): 69 Prüfungen für Panel, Tuning, API-Key, Drive-Client-ID, Favorites, Infinite Scroll auf Favoriten, FastView++ und Stats |
 | `npm run lint` | ESLint – eslint:recommended + eqeqeq |
 
 **Beispiele:**

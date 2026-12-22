@@ -40,7 +40,39 @@
 
 ---
 
-## ✨ Aktuell (Branch `testing/Full-Fav-Combined`, v5.47) – Favorites Enhancer integriert, API-Key & Google Drive im Panel
+## ✨ Aktuell (Branch `testing/Full-Fav-Combined`, v5.48) – Infinite Scroll auf Favoriten-Seiten wieder aktiv
+
+**Ziel:** Regression aus v5.47 beheben: Der eingebaute Infinite Scroll lud auf
+Favoriten-URLs (`index.php?page=favorites&s=view&id=…`) keine weiteren Seiten mehr,
+weil `isScrollable()` die Favoriten-Seite bei aktivem Favorites Enhancer pauschal
+ausgeschlossen hatte. Version per `npm run build` auf **v5.48** erhöht.
+
+**Änderungen:**
+- **`infinite-scroll.js`:** `isScrollable()` liefert für `favorites/s=view` wieder
+  `true` – Favoriten-Seiten laden per `pid` weiter (Page-N-Trenner, Parken, Endkarte
+  wie auf Suchlisten). Neuer Flag `galleryOwnsPage`: Übernimmt die Enhancer-Galerie
+  die Liste, feuert `fav-ui.js` `r34th:fav-gallery-rendered`; der Infinite Scroll
+  bricht die Route-Arbeit ab und pausiert bis zum nächsten Routenwechsel/Reload.
+  `preloadNext`, `loadMore` und `checkScrollPosition` respektieren den Flag,
+  `resetForRoute` setzt ihn zurück.
+- **`fav-ui.js`:** `renderResultsToGalleryChunked()` rendert nur bei
+  `PageType.FAVORITE_VIEW` (ein Import/Scan auf einer Suchliste ersetzt nicht mehr die
+  rule34-Ergebnisse) und feuert vor dem Leeren der Liste das Event
+  `r34th:fav-gallery-rendered`.
+- **Tests:** `tools/brave-e2e.mjs` auf **69 Prüfungen** erweitert (Infinite Scroll
+  lädt auf der gemockten Favoriten-Seite Seite 2 per `pid=50` nach; Enhancer-Galerie
+  per Score stoppt weitere `pid`-Abrufe; Score-Galerie zeigt die gescannten Favoriten).
+  `test:panel` 178, `test:favs` 98, `test:full` 127, `test:infinite` und übrige grün.
+- **Doku:** README und `docs/architecture.md` auf v5.48 und die neue
+  Favoriten-Route-Ownership aktualisiert.
+
+**Betroffen:** `src/infinite-scroll.js`, `src/fav-ui.js`, `src/version.js`,
+`tools/brave-e2e.mjs`, README, `docs/architecture.md`, `CHANGELOG.md`;
+Build-Artefakt `Rule34 Combined Scripts.js` (@version 5.48).
+
+---
+
+## v5.47 (Branch `testing/Full-Fav-Combined`) – Favorites Enhancer integriert, API-Key & Google Drive im Panel
 
 **Ziel:** Branch `testing/Full-Fav-Combined` auf Basis von `test/New-UI-Panel` (mit der
 Panel-/FastView-/Tuning-Arbeit aus `testing/Full-Combined` gemergt): den kompletten
@@ -101,7 +133,9 @@ Client-ID auf. Version per `npm run build` auf **v5.47** erhöht.
     gespeicherter `userId` die Seite neu.
   - `infinite-scroll.js`: `isScrollable()` nimmt die Favoriten-Seite aus, solange
     `favoritesEnhancer && favGallery` aktiv sind (kein doppeltes Nachladen, kein
-    "Page 1"-Trenner/Endkarte neben der Enhancer-Galerie).
+    "Page 1"-Trenner/Endkarte neben der Enhancer-Galerie). *(In v5.48 korrigiert:
+    Infinite Scroll lädt auf Favoriten wieder; die Enhancer-Galerie stoppt ihn per
+    `r34th:fav-gallery-rendered`, sobald sie die Liste übernimmt.)*
   - `fav-highlight.js`: `favHighlight` ist der Eigentümer des roten Rahmens und
     ignoriert das alte `borderFavs=false` des Standalone-Scripts.
   - `panel.js`: `requireFavPage()` prüft zusätzlich die aktuelle Route; die
@@ -110,7 +144,7 @@ Client-ID auf. Version per `npm run build` auf **v5.47** erhöht.
 - **Übernommen aus `testing/Full-Combined` (Merge `b486912`):** Infinite-Scroll-Tuning
   (Preload-/Park-Distanz, Load-Distanz, Dividers/Parken), FastView++ als Feature,
   API-Key-Bereich, Viewed-/Downloaded-Stats (v5.46, Details im folgenden Eintrag).
-- **Doku:** README und `docs/architecture.md` auf v5.47, 27 Module, neue Sektionen,
+- **Doku:** README und `docs/architecture.md` auf v5.47 (in v5.48 fortgeschrieben), 27 Module, neue Sektionen,
   Modul-Tabelle und Storage-Keys (Favorites) aktualisiert.
 
 **Betroffen:** neu `src/fav-core.js`, `src/fav-storage.js`, `src/fav-api.js`,

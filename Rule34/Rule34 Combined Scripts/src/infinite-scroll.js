@@ -14,7 +14,7 @@
 //   - Cloudflare-Checks: Erkennung über Header/Marker in page-queue.js, Pause
 //     aller Hintergrund-Abrufe, „Solve“-Hinweis + automatisches Weiterladen.
 //   - Fehler: 3 Wiederholungen mit 2,5/5/7,5 s Abstand, danach klickbarer Retry.
-import { getRoute, getPerPage, CONSTANTS, CONFIG } from './core.js';
+import { getRoute, getPerPage, CONSTANTS } from './core.js';
 import { normalizeTag } from './parser.js';
 import { INFINITE_SCROLL_CSS } from './css.js';
 import { loadPage, fetchPageWithTimeout, getPageQueue } from './page-queue.js';
@@ -250,16 +250,15 @@ const setupInfiniteScroll = () => {
         challengePending: false, // Cloudflare-Hinweis steht, warten aufs Lösen
     };
     let scrollThrottle = null; // wird nach checkScrollPosition() erstellt
+    // True, sobald die Enhancer-Galerie (Sortieren/Suchen/Import) die Liste auf
+    // dieser Favoriten-Seite übernommen hat. Dann stoppt das Nachladen bis zum
+    // nächsten Routenwechsel/Reload – so gibt es keine doppelten Seitenblöcke.
+    let galleryOwnsPage = false;
 
     // Scrollbar auf Such-Listen (post/s=list) UND Favoriten-Seiten (favorites/s=view).
-    // Achtung: Ist der integrierte Favorites Enhancer mit Galerie aktiv, besitzt
-    // er die Favoriten-Seite (eigene Galerie + Toolbar) – dann kein zweites Nachladen.
     const isScrollable = () => {
         const r = getRoute();
-        if (r.isFavoritesView) {
-            return !(CONFIG.favoritesEnhancer && CONFIG.favGallery);
-        }
-        return r.page === 'post' && r.section === 'list';
+        return (r.page === 'post' && r.section === 'list') || r.isFavoritesView;
     };
 
     const getRouteInfo = () => {
@@ -494,6 +493,7 @@ const setupInfiniteScroll = () => {
 
     const resetForRoute = (info) => {
         abortRouteWork();
+        galleryOwnsPage = false;
         state.routeAbort = new AbortController();
         state.baseUrl = info.baseUrl;
         state.currentPage = info.page;
@@ -675,6 +675,7 @@ const setupInfiniteScroll = () => {
 
     // Nächste Seite im Hintergrund vorladen (Cache in state.prefetched).
     const preloadNext = () => {
+        if (galleryOwnsPage) return Promise.resolve();
         if (state.isLoading || state.preloading || !state.hasMore || state.paused ||
             state.retryTimer || state.retryBlocked || state.challengePending ||
             getPageQueue().isPaused()) return Promise.resolve();
@@ -722,6 +723,7 @@ const setupInfiniteScroll = () => {
     };
 
     const loadMore = async () => {
+        if (galleryOwnsPage) return;
         if (state.isLoading || !state.hasMore || state.paused || state.retryBlocked || state.challengePending) return;
         const info = getRouteInfo();
         if (!info.scrollable) return;
@@ -869,6 +871,7 @@ const setupInfiniteScroll = () => {
     };
 
     const checkScrollPosition = () => {
+        if (galleryOwnsPage) return;
         const info = getRouteInfo();
         if (!info.scrollable) return;
         if (info.baseUrl !== state.baseUrl) resetForRoute(info);
@@ -1022,6 +1025,16 @@ const setupInfiniteScroll = () => {
         }
         broadcast();
         if (!state.paused) measureNow();
+    });
+
+    // Die Enhancer-Galerie (Sortieren/Suchen/Import) ersetzt die Favoriten-Liste
+    // durch ihre eigene Darstellung aller Favoriten. Dann stoppt der Infinite
+    // Scroll für diese Seite; beim nächsten Routenwechsel oder Reload läuft er
+    // wieder normal (resetForRoute setzt galleryOwnsPage zurück).
+    window.addEventListener('r34th:fav-gallery-rendered', () => {
+        if (!getRoute().isFavoritesView) return;
+        galleryOwnsPage = true;
+        abortRouteWork();
     });
 };
 

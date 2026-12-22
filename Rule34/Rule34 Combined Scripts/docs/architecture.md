@@ -1,6 +1,6 @@
 # Architektur & Abhängigkeiten – Rule34 Combined Scripts
 
-> Stand: v5.47 (Branch `testing/Full-Fav-Combined`) · Quelle der Wahrheit ist `src/`
+> Stand: v5.48 (Branch `testing/Full-Fav-Combined`) · Quelle der Wahrheit ist `src/`
 > (27 Module, per esbuild zu einer Einzeldatei gebaut). Der Abschnitt zum Control-Panel
 > beschreibt das Steamy34-artige Einstellungsfenster inklusive Tuning, API-Key- und
 > Google-Drive-Seite, FastView++, Viewed-/Downloaded-Stats, der integrierten
@@ -268,12 +268,20 @@ Auslöser plus zentriertes Einstellungsfenster:
   `markFavoritedThumbs()` in `features.js` wird übersprungen, wenn
   `favoritesEnhancer && favHighlight` aktiv ist (kein Doppelrahmen). `favHighlight`
   besitzt den roten Rahmen und ignoriert das alte `borderFavs` des Standalone-Scripts.
-  **Route-Ownership:** Solange `favoritesEnhancer && favGallery` an sind, ist die
-  Favoriten-Seite dem Enhancer zugeordnet (`isScrollable()` in `infinite-scroll.js`
-  liefert dort `false`). Visibility-/Delete-Listener, Auto-Scan und Scan-Rendering
-  hängen an `favPageActive`; `refreshFavoritesRoute()` stoppt Timer und Scan, sobald
-  die Route keine Favoriten-Seite mehr ist, und `requireFavPage()` im Panel prüft
-  die aktuelle Route zusätzlich zum gespeicherten `state.userId`.
+  **Route-Ownership:** Die Favoriten-Seite (`favorites/s=view`) gehört dem Infinite
+  Scroll (solange `infiniteScroll` an ist) und dem Enhancer gemeinsam: `isScrollable()`
+  in `infinite-scroll.js` liefert für Favoriten weiterhin `true`, sodass weitere
+  `pid`-Seiten nachgeladen werden. Übernimmt die Enhancer-Galerie die Liste
+  (Sortieren/Suchen/Import), feuert `renderResultsToGalleryChunked()` in `fav-ui.js`
+  das Event `r34th:fav-gallery-rendered`; `infinite-scroll.js` setzt daraufhin
+  `galleryOwnsPage`, bricht die Route-Arbeit ab und pausiert bis zum nächsten
+  Routenwechsel/Reload (`resetForRoute` setzt den Flag zurück).
+  `renderResultsToGalleryChunked()` rendert nur bei `PageType.FAVORITE_VIEW`, damit
+  ein Import/Scan auf einer Suchliste die rule34-Ergebnisse nicht ersetzt.
+  Visibility-/Delete-Listener, Auto-Scan und Scan-Rendering hängen an
+  `favPageActive`; `refreshFavoritesRoute()` stoppt Timer und Scan, sobald die Route
+  keine Favoriten-Seite mehr ist, und `requireFavPage()` im Panel prüft die aktuelle
+  Route zusätzlich zum gespeicherten `state.userId`.
 - **FastView++ & Stats:** `init.js` startet `setupFastView()` bei `CONFIG.fastView` und
   `setupStatsTracking()` bei `trackViewed`/`trackDownloaded`/`thumbMarks`; pro Batch
   markiert `markThumbs(ctx)` die Thumbnails, die Post-Ansicht zählt über
@@ -316,7 +324,7 @@ Auslöser plus zentriertes Einstellungsfenster:
   neuen Module/Exports (inkl. `as`-Aliasen). Dazu kommen
   `test/full-combined.test.mjs` (`npm run test:full`, 127 Prüfungen),
   `test/favorites-integration.test.mjs` (`npm run test:favs`, 98 Prüfungen) und die
-  Browser-E2E-Prüfung `tools/brave-e2e.mjs` (`npm run test:brave`, 67 Prüfungen).
+  Browser-E2E-Prüfung `tools/brave-e2e.mjs` (`npm run test:brave`, 69 Prüfungen).
 
 ## Versteckte Kopplung über das DOM (kein Import)
 

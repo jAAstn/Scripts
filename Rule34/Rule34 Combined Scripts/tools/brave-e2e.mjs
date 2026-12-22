@@ -376,7 +376,9 @@ try {
         const url = new URL(route.request().url());
         if (url.hostname === 'rule34.xxx' && url.pathname === '/index.php'
             && url.searchParams.get('page') === 'favorites' && url.searchParams.get('s') === 'view') {
-            return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: favoritesPage([1001, 1002, 1003]) });
+            const pid = Number(url.searchParams.get('pid') || '0');
+            const ids = pid === 0 ? [1001, 1002, 1003] : (pid === 50 ? [1004, 1005, 1006] : []);
+            return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: favoritesPage(ids) });
         }
         if (['img.rule34.xxx', 'wimg.rule34.xxx', 'api-cdn.rule34.xxx'].includes(url.hostname)) {
             return route.fulfill({ status: 200, contentType: 'image/png', body: PNG });
@@ -388,11 +390,10 @@ try {
     await favPage.addScriptTag({ path: BUNDLE });
     await favPage.waitForSelector('#r34-fav-toolbar', { timeout: 10000 });
     check('Favoriten-Toolbar auf der Favoriten-Seite eingehängt', await favPage.locator('#r34-fav-toolbar').count() === 1);
-    await favPage.waitForTimeout(500);
-    check('Favoriten-Seite: kein Infinite-Scroll-Trenner', await favPage.locator('.r34th-page-divider').count() === 0);
-    check('Favoriten-Seite: keine Infinite-Scroll-Endkarte', await favPage.locator('.r34-inf-end').count() === 0);
+    await favPage.waitForSelector('#p1004', { timeout: 8000 });
+    check('Infinite Scroll lädt auf der Favoriten-Seite Seite 2 nach', await favPage.locator('#p1004').count() === 1);
     const favPidRequests = favRequests.filter((u) => /[?&]pid=/.test(u));
-    check('Favoriten-Seite: kein pid-Abruf durch Infinite Scroll', favPidRequests.length === 0, favPidRequests);
+    check('Favoriten-Seite: Infinite Scroll fragt pid ab', favPidRequests.some((u) => /[?&]pid=50(?:&|$)/.test(u)), favPidRequests);
     const toolbarLabels = (await favPage.locator('#r34-fav-toolbar button').allTextContents()).map((t) => t.trim());
     check('Toolbar hat Search, Export, Import',
         ['Search', 'Export', 'Import'].every((label) => toolbarLabels.includes(label)), toolbarLabels);
@@ -428,6 +429,47 @@ try {
         await favPage.locator('.r34-panel-overlay').evaluate((el) => el.style.display === 'flex'));
     check('Keine ungefangenen JS-Fehler auf der Favoriten-Seite', favErrors.length === 0, favErrors.slice(0, 3));
     await favPage.close();
+    // Regression: Die Enhancer-Galerie (hier: Klick auf Score) übernimmt die Liste und
+    // stoppt den Infinite Scroll – danach darf kein weiterer pid-Abruf dazukommen.
+    const galPage = await context.newPage();
+    const galErrors = [];
+    const galRequests = [];
+    galPage.on('pageerror', (err) => galErrors.push(String(err)));
+    galPage.on('request', (req) => galRequests.push(req.url()));
+    await galPage.route('**/*', async (route) => {
+        const url = new URL(route.request().url());
+        if (url.hostname === 'rule34.xxx' && url.pathname === '/index.php'
+            && url.searchParams.get('page') === 'favorites' && url.searchParams.get('s') === 'view') {
+            const pid = Number(url.searchParams.get('pid') || '0');
+            const ids = pid === 0 ? [1001, 1002, 1003] : (pid === 50 ? [1004, 1005, 1006] : []);
+            return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: favoritesPage(ids) });
+        }
+        if (['img.rule34.xxx', 'wimg.rule34.xxx', 'api-cdn.rule34.xxx'].includes(url.hostname)) {
+            return route.fulfill({ status: 200, contentType: 'image/png', body: PNG });
+        }
+        return route.abort();
+    });
+    await galPage.goto(FAV_URL, { waitUntil: 'load' });
+    await seedFavoritesCache(galPage, [
+        { id: '1001', src: '//img.rule34.xxx/1001.jpg', link: 'index.php?page=post&s=view&id=1001', score: 1 },
+        { id: '1002', src: '//img.rule34.xxx/1002.jpg', link: 'index.php?page=post&s=view&id=1002', score: 2 },
+        { id: '1003', src: '//img.rule34.xxx/1003.jpg', link: 'index.php?page=post&s=view&id=1003', score: 3 },
+    ]);
+    await galPage.addScriptTag({ path: BUNDLE });
+    await galPage.waitForSelector('#r34-fav-toolbar', { timeout: 10000 });
+    await galPage.waitForSelector('#p1004', { timeout: 8000 });
+    await galPage.locator('#r34-fav-toolbar button', { hasText: 'Search' }).click();
+    await galPage.waitForSelector('#content > div.image-list a#p1002', { timeout: 15000 });
+    const pidsBeforeScore = galRequests.filter((u) => /[?&]pid=/.test(u)).length;
+    await galPage.locator('#r34-fav-toolbar button', { hasText: 'Score' }).click();
+    await galPage.waitForTimeout(700);
+    const pidsAfterScore = galRequests.filter((u) => /[?&]pid=/.test(u)).length;
+    check('Enhancer-Galerie (Score) stoppt Infinite Scroll auf der Favoriten-Seite',
+        pidsAfterScore === pidsBeforeScore, { pidsBeforeScore, pidsAfterScore });
+    const galThumbs = await galPage.locator('#content > div.image-list span.thumb').count();
+    check('Score-Galerie zeigt die gescannten Favoriten', galThumbs === 3, galThumbs);
+    check('Keine ungefangenen JS-Fehler in der Enhancer-Galerie', galErrors.length === 0, galErrors.slice(0, 3));
+    await galPage.close();
 } catch (error) {
     fail++;
     console.log('  ✗ E2E abgebrochen: ' + (error && error.message ? error.message : error));

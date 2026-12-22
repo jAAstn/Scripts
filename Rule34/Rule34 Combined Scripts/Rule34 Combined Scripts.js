@@ -2,7 +2,7 @@
 // @name         Rule34 Combined Scripts
 // @namespace    jAstn
 // @author       It's a Me, jAstn!
-// @version      5.47
+// @version      5.48
 // @description  Combines multiple scripts for rule34 with performance improvements, UI Panel, API key support + integrated Tag Hider++ (live toggle, no reload).
 // @match        https://rule34.xxx/*
 // @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEABAMAAACuXLVVAAAAElBMVEX///8AAAAAGVQALYondf////+67aQPAAAAAXRSTlMBN+Ho8AAAAShJREFUeNrt3c0RgyAQBlBbsIW0kBbSgv23kotcNsPwM0xck/fdkAUfNwdG3bYzzy9niwEAAAAAAAC4DBA7jkr2kN4btcYDAAAAAAAA5AHUCktGIb0LAAAAAAAAAMgD2BvpBcQ6AAAAAAAAgPsCRjcaav0AAAAAAAAA9wHMHljM9pcAAAAAAAAA5AOMblAckwEAAAAAAAD4HcDsQQcAAAAAAABAPkAsHD2wqC0EAAAAAAAA4D6A1oZDbYJlLzwCAAAAAAAApAH0pvcDCK1xAAAAAAAAAHkAvZBS92gkzlcbBwAAAAAAAJAHUC68zpSBsb26DgAAAAAAACAfoDXh6joAAAAAAACAfABPRAAAAAAAAP8HKIkPELX2qrqPPzwCAAAAAAAAXAV4A8N+Sq06PvkiAAAAAElFTkSuQmCC
@@ -2149,7 +2149,7 @@
   };
 
   // src/version.js
-  var VERSION = "5.47";
+  var VERSION = "5.48";
 
   // src/fav-core.js
   var DB_NAME = "R34FavDB";
@@ -3743,9 +3743,14 @@
   }
   var galleryObserver = null;
   function renderResultsToGalleryChunked(items = state.results, batchSize = 50) {
+    if (getPageType() !== PageType.FAVORITE_VIEW) return;
     const imageList = document.querySelector("#content > div.image-list");
     if (!imageList) return;
     if (galleryObserver) galleryObserver.disconnect();
+    try {
+      window.dispatchEvent(new CustomEvent("r34th:fav-gallery-rendered"));
+    } catch {
+    }
     imageList.innerHTML = "";
     let index = 0;
     let isRendering = false;
@@ -7496,12 +7501,10 @@
       // Cloudflare-Hinweis steht, warten aufs Lösen
     };
     let scrollThrottle = null;
+    let galleryOwnsPage = false;
     const isScrollable = () => {
       const r = getRoute();
-      if (r.isFavoritesView) {
-        return !(CONFIG.favoritesEnhancer && CONFIG.favGallery);
-      }
-      return r.page === "post" && r.section === "list";
+      return r.page === "post" && r.section === "list" || r.isFavoritesView;
     };
     const getRouteInfo = () => {
       const route = getRoute();
@@ -7740,6 +7743,7 @@
     };
     const resetForRoute = (info2) => {
       abortRouteWork();
+      galleryOwnsPage = false;
       state2.routeAbort = new AbortController();
       state2.baseUrl = info2.baseUrl;
       state2.currentPage = info2.page;
@@ -7905,6 +7909,7 @@
       return result.html;
     };
     const preloadNext = () => {
+      if (galleryOwnsPage) return Promise.resolve();
       if (state2.isLoading || state2.preloading || !state2.hasMore || state2.paused || state2.retryTimer || state2.retryBlocked || state2.challengePending || getPageQueue().isPaused()) return Promise.resolve();
       const info2 = getRouteInfo();
       if (!info2.scrollable) return Promise.resolve();
@@ -7945,6 +7950,7 @@
       return preloadPromise;
     };
     const loadMore = async () => {
+      if (galleryOwnsPage) return;
       if (state2.isLoading || !state2.hasMore || state2.paused || state2.retryBlocked || state2.challengePending) return;
       const info2 = getRouteInfo();
       if (!info2.scrollable) return;
@@ -8069,6 +8075,7 @@
       }
     };
     const checkScrollPosition = () => {
+      if (galleryOwnsPage) return;
       const info2 = getRouteInfo();
       if (!info2.scrollable) return;
       if (info2.baseUrl !== state2.baseUrl) resetForRoute(info2);
@@ -8209,6 +8216,11 @@
       }
       broadcast();
       if (!state2.paused) measureNow();
+    });
+    window.addEventListener("r34th:fav-gallery-rendered", () => {
+      if (!getRoute().isFavoritesView) return;
+      galleryOwnsPage = true;
+      abortRouteWork();
     });
   };
 

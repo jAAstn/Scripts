@@ -1,7 +1,7 @@
 // ui.js – Header-UI, Status-Anzeige und Chunked-Gallery-Renderer.
 // v4.29: Tag-Filter entfernt (Feld + Awesomplete + Tags im Cache) – geblieben
 // sind Sortierung, Scan, Diff-Modus, Export/Import und Cache-Panel/Auto-Scan.
-import { state, CACHE_VERSION, parseStoredJson } from './fav-core.js';
+import { state, CACHE_VERSION, parseStoredJson, getPageType, PageType } from './fav-core.js';
 import { idbGet, idbSet, idbDelete, getRemovalQueue, removeFromAdditionalQueue, addToRemovalQueue, removeFromRemovalQueue, collectStorageSnapshot, restoreStorageSnapshot, clearPartialScan } from './fav-storage.js';
 import { addFavorite, removeFavorite } from './fav-api.js';
 import { scan, retryFailedPages, applyAutoScanSetting, cancelScan } from './fav-scan.js';
@@ -73,10 +73,16 @@ let galleryObserver = null;
 
 // Rendert Favoriten in die existierende rule34-Gallery (#content > div.image-list)
 export function renderResultsToGalleryChunked(items = state.results, batchSize = 50) {
+  // Die Enhancer-Galerie gehört nur auf die eigene Favoriten-Seite – auf
+  // Suchlisten darf ein Import/Scan die Regel34-Ergebnisse nicht ersetzen.
+  if (getPageType() !== PageType.FAVORITE_VIEW) return;
   const imageList = document.querySelector('#content > div.image-list');
   if (!imageList) return;
 
   if (galleryObserver) galleryObserver.disconnect();
+  // Infinite Scroll darüber informieren, dass die Enhancer-Galerie die Liste
+  // übernommen hat (stoppt das Nachladen für diese Seite, kein Doppel-Append).
+  try { window.dispatchEvent(new CustomEvent('r34th:fav-gallery-rendered')); } catch { /* ignore */ }
   imageList.innerHTML = '';
   let index       = 0;
   let isRendering = false;
