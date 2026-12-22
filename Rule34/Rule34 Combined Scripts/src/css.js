@@ -59,7 +59,13 @@ export const PANEL_CSS = [
   '.r34-panel .save-btn{background:#0af}',
   '.r34-panel .cancel-btn{background:#444}',
   '.tooltip-info{cursor:help;margin-left:4px;opacity:.7}',
-  '.tooltip-info:hover{opacity:1}',
+      '.tooltip-info:hover{opacity:1}',
+  '.r34-saved-list{display:flex;flex-direction:column;gap:3px;margin-top:5px;max-height:130px;overflow-y:auto}',
+  '.r34-saved-row{display:flex;align-items:center;gap:4px}',
+  '.r34-saved-row a{flex:1;color:#9cf;font-size:11px;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  '.r34-saved-row a:hover{text-decoration:underline}',
+  '.r34-saved-remove{background:transparent!important;border:1px solid #555!important;color:#bbb!important;border-radius:50%!important;width:18px;height:18px;line-height:14px;padding:0!important;margin:0!important;font-size:10px;flex:none}',
+  '.r34-saved-remove:hover{color:#fff!important;border-color:#888!important}',
 ].join('\n');
 
 // --- webm/mp4/gif-Thumbs (tag-hider.js) ---
@@ -78,8 +84,53 @@ export const INFINITE_SCROLL_CSS = [
     '#r34-inf-scroll-status{text-align:center;padding:10px 0;color:#888;font-size:12px;font-family:ui-sans-serif,system-ui,sans-serif;user-select:none}',
     '#r34-inf-scroll-status.r34-inf-loading{color:#6cf}',
     '#r34-inf-scroll-status.r34-inf-error{color:#f66}',
+    '#r34-inf-scroll-status.r34-inf-end{padding:0}',
     '#r34-inf-pagetual-hint{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:100000;background:#3a2a00;color:#ffd27a;border:1px solid #7a5a00;border-radius:6px;padding:8px 14px;font-size:13px;font-family:ui-sans-serif,system-ui,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.5)}',
+    '.r34th-page-divider{display:flex;align-items:center;gap:8px;margin:14px 0 8px;color:#888;font-size:12px;font-family:ui-sans-serif,system-ui,sans-serif;user-select:none}',
+    '.r34th-page-divider::before,.r34th-page-divider::after{content:"";flex:1;border-top:1px solid #333}',
+    '.r34th-page-divider span{padding:2px 10px;border:1px solid #333;border-radius:10px;background:rgba(30,30,30,.6)}',
+    '.r34th-page-divider.r34th-first{margin-top:4px}',
+    '.r34th-page-block.r34th-page-parked{overflow:hidden}',
+    '.r34th-end-card{max-width:520px;margin:18px auto;padding:16px 18px;border:1px solid #3a3a3a;border-radius:8px;background:rgba(28,28,28,.7);color:#ddd;text-align:center;font-family:ui-sans-serif,system-ui,sans-serif}',
+    '.r34th-end-card h3{margin:0 0 6px;font-size:15px;color:#fff}',
+    '.r34th-end-card p{margin:0 0 12px;font-size:12px;color:#aaa}',
+    '.r34th-end-acts{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}',
+    '.r34th-end-acts button,.r34-inf-retry-btn{background:#333;color:#eee;border:1px solid #555;border-radius:5px;padding:6px 12px;font-size:12px;cursor:pointer}',
+    '.r34th-end-acts button:hover,.r34-inf-retry-btn:hover{background:#444}',
 ].join('\n');
+
+// --- Cloudflare-Check: Hinweis-Pill, Solve-Fenster, Inline-Hinweis ---
+export const CLOUDFLARE_CSS = [
+    '#r34th-cf-pill{position:fixed;left:12px;bottom:12px;z-index:100001;display:flex;align-items:center;gap:10px;max-width:min(440px,calc(100vw - 24px));padding:10px 12px;border-radius:10px;background:rgba(24,24,24,.97);color:#eee;border:1px solid #7a5a00;box-shadow:0 6px 20px rgba(0,0,0,.55);font-family:ui-sans-serif,system-ui,sans-serif;font-size:12px}',
+    '#r34th-cf-pill .r34th-cf-icon{font-size:18px;flex:none}',
+    '#r34th-cf-pill .r34th-cf-text{display:flex;flex-direction:column;gap:2px;line-height:1.35}',
+    '#r34th-cf-pill small{color:#bbb}',
+    '#r34th-cf-pill button{background:#333;color:#eee;border:1px solid #666;border-radius:5px;padding:5px 9px;font-size:12px;cursor:pointer;flex:none}',
+    '#r34th-cf-pill button:hover{background:#444}',
+    '#r34th-cf-pill .r34th-cf-close{background:transparent;border-color:#555;color:#aaa;padding:3px 7px}',
+    '#r34th-cf-overlay{position:fixed;inset:0;z-index:100002;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center}',
+    '#r34th-cf-panel{width:min(720px,92vw);height:min(560px,88vh);display:flex;flex-direction:column;background:#1c1c1c;color:#eee;border:1px solid #555;border-radius:8px;font-family:ui-sans-serif,system-ui,sans-serif;overflow:hidden}',
+    '#r34th-cf-panel .r34th-cf-head{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-bottom:1px solid #333}',
+    '#r34th-cf-panel h2{margin:0;font-size:15px}',
+    '#r34th-cf-panel .r34th-cf-panel-close{background:transparent;border:1px solid #555;color:#bbb;border-radius:4px;cursor:pointer;padding:2px 7px}',
+    '#r34th-cf-panel .r34th-cf-note{padding:8px 14px;font-size:12px;color:#bbb;line-height:1.4}',
+    '#r34th-cf-panel .r34th-cf-frame{flex:1;width:100%;border:0;background:#fff}',
+    '#r34th-cf-panel .r34th-cf-foot{display:flex;gap:8px;justify-content:flex-end;padding:10px 14px;border-top:1px solid #333}',
+    '#r34th-cf-panel .r34th-cf-foot button,.r34th-cf-inline button{background:#333;color:#eee;border:1px solid #666;border-radius:5px;padding:6px 11px;font-size:12px;cursor:pointer}',
+    '#r34th-cf-panel .r34th-cf-foot button:hover,.r34th-cf-inline button:hover{background:#444}',
+    '.r34th-cf-inline{display:inline-flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;font-size:12px}',
+    '.r34th-cf-inline .r34th-cf-icon{font-size:16px}',
+].join('\n');
+
+// --- Gesundheits-Check (support.js): einmaliger Hinweis bei schwerer Seite ---
+export const PERF_WATCH_CSS = [
+    '.r34th-health-toast{position:fixed;left:12px;bottom:64px;z-index:99999;display:flex;align-items:center;gap:10px;max-width:min(480px,calc(100vw - 24px));padding:10px 12px;border-radius:8px;background:#1e1e1e;color:#eee;border:1px solid #555;box-shadow:0 6px 20px rgba(0,0,0,.5);font-family:ui-sans-serif,system-ui,sans-serif;font-size:12px}',
+    '.r34th-health-toast button{background:#333;color:#eee;border:1px solid #666;border-radius:5px;padding:5px 10px;font-size:12px;cursor:pointer;flex:none}',
+    '.r34th-health-toast button:hover{background:#444}',
+    '.r34th-health-toast .r34th-health-close{background:transparent;border-color:#555;color:#aaa;padding:3px 7px}',
+].join('\n');
+
+// --- Thumbnail-Hover-Overlay
 
 // --- Thumbnail-Hover-Overlay (overlay.js): Tags mit Kategorien-Farben ---
 export const OVERLAY_CSS = [

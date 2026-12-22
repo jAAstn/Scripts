@@ -1,34 +1,43 @@
 // src/infinite-scroll.js – Eigener Infinite-Scroll für Such- und Favoriten-Seiten (v5.31+)
-// Lädt die nächste &pid=-Seite per same-origin fetch + DOMParser und hängt die
-// kompletten Post-Container (auf Favoriten-Seiten inkl. "Remove"-Link) samt
-// posts[id]-Scripts in div.image-list ein. Die bestehende runAll()-Batch-
-// Verarbeitung (init.js) übernimmt danach automatisch Tag-Hider, Blacklist,
-// Duplikat-Check, Favoriten-Marker, Lazy-Loading usw. – kein zweiter Scan nötig.
-// Seit der Erweiterung:
-//   - Preloading: die übernächste Seite wird im Hintergrund vorgeladen, sobald
-//     der Nutzer sich dem Seitenende nähert (flüssigeres Scrollen).
-//   - Favoriten-Seiten (page=favorites&s=view) werden mitgeladen; die
-//     posts[id]-Scripts aus der Antwort werden für den Tag-Hider geparst
-//     (window.__r34thFavCache), damit SmartSkip+ die neuen Thumbs filtern kann.
-// Wird die Pagetual-Erweiterung erkannt, erscheint einmal ein Hinweis, sie zu
-// deaktivieren (sonst laden beide parallel und es gibt doppelte Posts).
+// Lädt die nächste &pid=-Seite über die gemeinsame Seiten-Warteschlange
+// (page-queue.js) und hängt jeden Seitenblock als eigenes div.image-list mit
+// data-r34th-pid ein. Die bestehende runAll()-Batch-Verarbeitung (init.js)
+// übernimmt danach Tag-Hider, Blacklist, Duplikat-Check, Favoriten-Marker,
+// Lazy-Loading usw.
+// Funktionen:
+//   - Preloading: die nächste Seite wird im Hintergrund vorgeladen.
+//   - Seitenblöcke + „Page N“-Trenner; halb volle Reihen werden nicht gestreckt.
+//   - Speicher-Verwaltung: weit entfernte Blöcke werden geparkt (Höhe bleibt,
+//     img-src/srcset werden freigegeben, Kinder wandern in ein DocumentFragment)
+//     und beim Näherkommen wiederhergestellt (nach Steamy34-Vorbild).
+//   - End-Karte mit Anzahl geladener Posts, „Save this search“ + „Back to the top“.
+//   - Cloudflare-Checks: Erkennung über Header/Marker in page-queue.js, Pause
+//     aller Hintergrund-Abrufe, „Solve“-Hinweis + automatisches Weiterladen.
+//   - Fehler: 3 Wiederholungen mit 2,5/5/7,5 s Abstand, danach klickbarer Retry.
 import { getRoute, getPerPage, CONSTANTS } from './core.js';
 import { normalizeTag } from './parser.js';
 import { INFINITE_SCROLL_CSS } from './css.js';
+import { loadPage, fetchPageWithTimeout, getPageQueue } from './page-queue.js';
+import { cloudflareInline } from './cloudflare.js';
+import { isSearchSaved, saveCurrentSearch, currentSearchUrl } from './saved-searches.js';
+
+export { fetchPageWithTimeout };
 
 const THROTTLE_MS = 200;        // Scroll-Throttle
 const FETCH_DELAY_MS = 250;     // Debounce vor dem Fetch (nahe Seitenende)
 const BOTTOM_THRESHOLD = 600;   // px vor dem Seitenende auslösen
 const PRELOAD_THRESHOLD = 2200; // px vor dem Seitenende: nächste Seite vorladen
-const RATE_INTERVAL_MS = 500;   // Mindestabstand zwischen Requests
-const FETCH_TIMEOUT_MS = 12000; // Hängende Requests nach 12 s abbrechen
+const FETCH_TIMEOUT_MS = 30000; // Scroll-Seiten dürfen etwas länger laden
+const PRELOAD_TIMEOUT_MS = 12000;
 const AUTO_CONTINUE_DELAY_MS = 400; // Re-Check nach dem Anhängen (kurze Seiten)
-const MAX_RETRIES = 3;          // Retry-Versuche bei Challenge-/Fehlerseiten
-const RETRY_BASE_MS = 1000;     // Backoff-Basis: 1000, 2000, 4000 ms
+const PARK_DISTANCE_PX = 4000;  // px außerhalb des Fensters, bevor geparkt wird
+const MAX_RETRIES = 3;          // Wiederholungen bei Fehlern
+const RETRY_BASE_MS = 2500;     // 2,5 s, 5 s, 7,5 s (linear)
 const ROUTE_RECHECK_DEBOUNCE_MS = 150; // Ruhephase nach dem Content-Tausch (SPA)
 
-// Exponentieller Backoff für Retry-Versuche (pure, unit-testbar).
-export const backoffDelay = (attempt) => RETRY_BASE_MS * Math.pow(2, attempt);
+// Linear wachsender Backoff für Retry-Versuche (pure, unit-testbar):
+// Versuch 0 → 2,5 s, Versuch 1 → 5 s, Versuch 2 → 7,5 s.
+export const backoffDelay = (attempt) => RETRY_BASE_MS * (attempt + 1);
 
 // Führt `fn` höchstens einmal pro `intervalMs` aus. Aufrufe innerhalb des
 // Fensters werden NICHT verworfen: ein Trailing-Timer holt den letzten Aufruf
@@ -69,35 +78,6 @@ export const createTrailingThrottle = (fn, intervalMs, {
         lastRun = -Infinity;
     };
     return trigger;
-};
-
-// Same-origin Fetch mit Timeout + externem Abbruchsignal (unit-testbar über
-// injizierbares fetchImpl). Verhindert, dass ein hängender Request isLoading
-// dauerhaft auf true lässt; ein Routenwechsel bricht über `signal` sofort ab.
-export const fetchPageWithTimeout = async (url, {
-    signal,
-    timeoutMs = FETCH_TIMEOUT_MS,
-    fetchImpl = (...args) => fetch(...args),
-} = {}) => {
-    const controller = new AbortController();
-    let timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
-    const onAbort = () => controller.abort();
-    if (signal) {
-        if (signal.aborted) controller.abort();
-        else signal.addEventListener('abort', onAbort, { once: true });
-    }
-    try {
-        const res = await fetchImpl(url, { credentials: 'include', signal: controller.signal });
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        return await res.text();
-    } catch (error) {
-        if (timedOut) throw new Error('Request timeout after ' + timeoutMs + ' ms', { cause: error });
-        throw error;
-    } finally {
-        clearTimeout(timer);
-        if (signal) signal.removeEventListener('abort', onAbort);
-    }
 };
 
 // Post-ID aus einem span.thumb: id="p<id>" oder Link auf page=post&s=view&id=…
@@ -189,44 +169,62 @@ export const filterNewEntries = (entries, existingIds) => {
     };
 };
 
-// Minimaler RateLimiter (1 Request gleichzeitig, Mindestabstand) – angelehnt an
-// die Favorites-Search-Gallery, damit rule34 nicht mit Requests überschüttet wird.
-// `_active` wird VOR dem Warten auf den Mindestabstand gesetzt, damit parallele
-// run()-Aufrufe nicht zwei Tasks gleichzeitig starten (unit-testbar).
-export class RateLimiter {
-    constructor({ minIntervalMs = RATE_INTERVAL_MS } = {}) {
-        this.minIntervalMs = minIntervalMs;
-        this._queue = [];
-        this._active = 0;
-        this._lastRun = 0;
-    }
-    run(task) {
-        return new Promise((resolve, reject) => {
-            this._queue.push({ task, resolve, reject });
-            this._pump();
-        });
-    }
-    async _pump() {
-        if (this._active || this._queue.length === 0) return;
-        this._active = 1;
-        const { task, resolve, reject } = this._queue.shift();
-        try {
-            const wait = Math.max(0, this._lastRun + this.minIntervalMs - Date.now());
-            if (wait > 0) await new Promise(r => setTimeout(r, wait));
-            this._lastRun = Date.now();
-            resolve(await task());
-        } catch (error) {
-            reject(error);
-        } finally {
-            this._active = 0;
-            this._pump();
-        }
-    }
-}
+// --- Speicher-Verwaltung: weit entfernte Seitenblöcke parken ----------------
+// Die Blockhöhe bleibt als Inline-Style stehen (kein Scroll-Sprung), die Bilder
+// werden aus dem DOM genommen (src/srcset gespeichert und entfernt – der
+// Browser kann die dekodierten Bilder freigeben), und alle Kinder wandern in
+// ein DocumentFragment. Beim Näherkommen wird alles wiederhergestellt.
+export const parkBlock = (block, parked) => {
+    if (!block || !parked || parked.has(block)) return false;
+    const rect = typeof block.getBoundingClientRect === 'function' ? block.getBoundingClientRect() : null;
+    const height = rect ? rect.height : 0;
+    const doc = block.ownerDocument || (typeof document !== 'undefined' ? document : null);
+    if (!height || !doc || typeof doc.createDocumentFragment !== 'function') return false;
+
+    block.style.height = height + 'px';
+    block.querySelectorAll?.('img[src]').forEach(img => {
+        const src = img.getAttribute('src');
+        if (!src) return;
+        img.dataset.r34thParkedSrc = src;
+        img.removeAttribute('src');
+    });
+    block.querySelectorAll?.('img[srcset], source[srcset]').forEach(el => {
+        const srcset = el.getAttribute('srcset');
+        if (!srcset) return;
+        el.dataset.r34thParkedSrcset = srcset;
+        el.removeAttribute('srcset');
+    });
+    const fragment = doc.createDocumentFragment();
+    while (block.firstChild) fragment.appendChild(block.firstChild);
+    parked.set(block, fragment);
+    if (block.dataset) block.dataset.r34thParked = '1';
+    block.classList?.add('r34th-page-parked');
+    return true;
+};
+
+export const unparkBlock = (block, parked) => {
+    const fragment = parked && parked.get(block);
+    if (!block || !fragment) return false;
+    parked.delete(block);
+    fragment.querySelectorAll?.('img[data-r34th-parked-src]').forEach(img => {
+        const src = img.dataset.r34thParkedSrc;
+        if (src) img.setAttribute('src', src);
+        delete img.dataset.r34thParkedSrc;
+    });
+    fragment.querySelectorAll?.('[data-r34th-parked-srcset]').forEach(el => {
+        const srcset = el.dataset.r34thParkedSrcset;
+        if (srcset) el.setAttribute('srcset', srcset);
+        delete el.dataset.r34thParkedSrcset;
+    });
+    block.appendChild(fragment);
+    block.style.height = '';
+    if (block.dataset) delete block.dataset.r34thParked;
+    block.classList?.remove('r34th-page-parked');
+    return true;
+};
 
 const setupInfiniteScroll = () => {
     GM_addStyle(INFINITE_SCROLL_CSS);
-    const limiter = new RateLimiter();
 
     const state = {
         baseUrl: null,
@@ -238,12 +236,17 @@ const setupInfiniteScroll = () => {
         prefetched: null,       // { page, thumbs, nodes, entries, isList }
         fetchTimer: null,
         autoContinueTimer: null,
+        retryTimer: null,
+        cfRetryTimer: null,
         routeToken: 0,          // steigt bei jedem Routenwechsel
         routeAbort: null,       // AbortController der aktuellen Route
+        cfPassedHandler: null,  // wartet auf r34th:cf-passed
+        layout: null,           // { firstBlock, blocks, dividers, parked, observer, statusEl }
         pagetualHinted: false,
         paused: false,          // via Klick auf den Seiten-Indikator pausiert
         retryCount: 0,          // verbrauchte Retry-Versuche (Backoff-Zähler)
-        retryTimer: null,       // laufender Retry-Timer (Challenge-/Fehlerseiten)
+        retryBlocked: false,    // nach 3 Fehlern: warten auf Klick auf „Retry“
+        challengePending: false, // Cloudflare-Hinweis steht, warten aufs Lösen
     };
     let scrollThrottle = null; // wird nach checkScrollPosition() erstellt
 
@@ -264,23 +267,54 @@ const setupInfiniteScroll = () => {
         };
     };
 
-    const getStatusEl = () => {
-        let el = document.getElementById('r34-inf-scroll-status');
-        if (!el) {
-            el = document.createElement('div');
-            el.id = 'r34-inf-scroll-status';
-            document.body.appendChild(el);
-        }
+    const getImageList = () => {
+        const existing = state.layout && state.layout.firstBlock;
+        if (existing && existing.isConnected) return existing;
+        return document.querySelector('#content > div.image-list') || document.querySelector('div.image-list');
+    };
+
+    const clearElement = (el) => {
+        if (!el) return;
+        if (typeof el.replaceChildren === 'function') { el.replaceChildren(); return; }
+        el.textContent = '';
+    };
+
+    const createStatusEl = () => {
+        const el = document.createElement('div');
+        el.id = 'r34-inf-scroll-status';
+        if (el.dataset) el.dataset.r34thInfAppended = '1';
+        el.style.display = 'none';
         return el;
     };
+
+    const getStatusEl = () => {
+        if (state.layout && state.layout.statusEl && state.layout.statusEl.isConnected) return state.layout.statusEl;
+        let el = document.getElementById('r34-inf-scroll-status');
+        if (!el) {
+            el = createStatusEl();
+            const list = getImageList();
+            if (list && list.parentNode) list.parentNode.insertBefore(el, list.nextSibling);
+            else document.body.appendChild(el);
+        }
+        if (el.dataset) el.dataset.r34thInfAppended = '1';
+        if (state.layout) state.layout.statusEl = el;
+        return el;
+    };
+
     const setStatus = (text, cls) => {
         const el = getStatusEl();
-        el.textContent = text || '';
+        clearElement(el);
         el.className = cls || '';
+        el.style.display = 'block';
+        if (text) el.textContent = text;
     };
+
     const clearStatus = () => {
-        const el = document.getElementById('r34-inf-scroll-status');
-        if (el) el.remove();
+        const el = (state.layout && state.layout.statusEl) || document.getElementById('r34-inf-scroll-status');
+        if (!el) return;
+        clearElement(el);
+        el.className = '';
+        el.style.display = 'none';
     };
 
     // Zustand an den Seiten-Indikator melden (updatePageIndicator in features.js):
@@ -297,17 +331,145 @@ const setupInfiniteScroll = () => {
         if (state.fetchTimer) { clearTimeout(state.fetchTimer); state.fetchTimer = null; }
         if (state.autoContinueTimer) { clearTimeout(state.autoContinueTimer); state.autoContinueTimer = null; }
         if (state.retryTimer) { clearTimeout(state.retryTimer); state.retryTimer = null; }
+        if (state.cfRetryTimer) { clearTimeout(state.cfRetryTimer); state.cfRetryTimer = null; }
     };
-    const markEndOfResults = () => {
-        state.hasMore = false;
-        state.prefetched = null;
-        state.retryCount = 0;
-        setStatus('— End of results —');
+    const clearChallengeWait = () => {
+        if (state.cfPassedHandler) {
+            window.removeEventListener('r34th:cf-passed', state.cfPassedHandler);
+            state.cfPassedHandler = null;
+        }
+        if (state.cfRetryTimer) { clearTimeout(state.cfRetryTimer); state.cfRetryTimer = null; }
+        state.challengePending = false;
+    };
+
+    // --- Seitenblöcke, Trenner + Parken ------------------------------------
+    const makeDivider = (pageNumber, first = false) => {
+        const div = document.createElement('div');
+        div.className = 'r34th-page-divider' + (first ? ' r34th-first' : '');
+        if (div.dataset) div.dataset.r34thInfAppended = '1';
+        const label = document.createElement('span');
+        label.textContent = 'Page ' + pageNumber;
+        div.appendChild(label);
+        return div;
+    };
+
+    const teardownPageLayout = () => {
+        const layout = state.layout;
+        if (!layout) return;
+        if (layout.observer) { try { layout.observer.disconnect(); } catch { /* ignore */ } }
+        // Geparkte Blöcke zuerst wiederherstellen: der erste Block bleibt im DOM
+        // (evtl. sogar wiederverwendet) und darf nicht leer mit fester Höhe oder
+        // Park-Flag zurückbleiben.
+        layout.parked.forEach((fragment, block) => { unparkBlock(block, layout.parked); });
+        const detach = (node) => {
+            if (node && node.isConnected && typeof node.remove === 'function') node.remove();
+        };
+        layout.blocks.forEach(block => { if (block !== layout.firstBlock) detach(block); });
+        layout.dividers.forEach(detach);
+        detach(layout.statusEl);
+        const first = layout.firstBlock;
+        if (first) {
+            if (first.classList) first.classList.remove('r34th-page-parked');
+            if (first.style && first.style.height) first.style.height = '';
+            if (first.dataset) {
+                delete first.dataset.r34thParked;
+                delete first.dataset.r34thNear;
+                delete first.dataset.r34thPid;
+                delete first.dataset.r34thBlock;
+            }
+        }
+        state.layout = null;
+    };
+
+    const ensurePageLayout = () => {
+        const list = getImageList();
+        if (!list) return null;
+        if (state.layout && state.layout.firstBlock === list && list.isConnected) {
+            if (!state.layout.statusEl || !state.layout.statusEl.isConnected) {
+                const status = createStatusEl();
+                const lastBlock = Array.from(state.layout.blocks).pop();
+                const parent = (lastBlock && lastBlock.parentNode) || list.parentNode;
+                if (parent) {
+                    if (lastBlock && lastBlock.parentNode === parent) parent.insertBefore(status, lastBlock.nextSibling);
+                    else parent.appendChild(status);
+                } else {
+                    document.body.appendChild(status);
+                }
+                state.layout.statusEl = status;
+            }
+            return state.layout;
+        }
+
+        teardownPageLayout();
+        const info = getRouteInfo();
+        const startPid = info.page * getPerPage();
+        const layout = {
+            firstBlock: list,
+            blocks: new Set([list]),
+            dividers: new Set(),
+            parked: new Map(),
+            observer: null,
+            statusEl: null,
+        };
+        if (list.dataset) {
+            list.dataset.r34thPid = String(startPid);
+            list.dataset.r34thBlock = '1';
+        }
+        const parent = list.parentNode;
+        if (parent) {
+            const firstDivider = makeDivider(info.page + 1, true);
+            parent.insertBefore(firstDivider, list);
+            layout.dividers.add(firstDivider);
+            const status = createStatusEl();
+            parent.insertBefore(status, list.nextSibling);
+            layout.statusEl = status;
+        }
+        if (typeof IntersectionObserver !== 'undefined') {
+            layout.observer = new IntersectionObserver(entries => {
+                entries.forEach(entry => {
+                    const block = entry.target;
+                    if (entry.isIntersecting) {
+                        if (block.dataset) block.dataset.r34thNear = '1';
+                        unparkBlock(block, layout.parked);
+                    } else if (block.dataset && block.dataset.r34thNear === '1') {
+                        parkBlock(block, layout.parked);
+                    }
+                });
+            }, { rootMargin: `${PARK_DISTANCE_PX}px 0px ${PARK_DISTANCE_PX}px 0px` });
+            layout.blocks.forEach(block => layout.observer.observe(block));
+        }
+        state.layout = layout;
+        return layout;
+    };
+
+    // IDs ALLER geladenen Posts (auch geparkter Blöcke) für den Duplikat-Check.
+    const collectLoadedIds = () => {
+        const ids = new Set();
+        const addThumb = (thumb) => { const id = getThumbId(thumb); if (id) ids.add(id); };
+        document.querySelectorAll('span.thumb').forEach(addThumb);
+        if (state.layout) {
+            state.layout.parked.forEach(fragment => fragment.querySelectorAll?.('span.thumb').forEach(addThumb));
+        }
+        return ids;
+    };
+
+    const countLoadedPosts = () => {
+        let count = 0;
+        const addVisible = (thumb) => {
+            if (thumb.closest?.('[data-r34th-hider-hidden="1"]')) return;
+            count++;
+        };
+        document.querySelectorAll('span.thumb').forEach(addVisible);
+        if (state.layout) {
+            state.layout.parked.forEach(fragment => fragment.querySelectorAll?.('span.thumb').forEach(addVisible));
+        }
+        return count;
     };
 
     // Bricht alles ab, was zur alten Route gehört: laufende/gewartete Requests,
-    // Timer und Preload-Cache. Erhöht routeToken, damit verspätete Antworten
-    // (nach await) nicht mehr in die neue Seite geschrieben werden.
+    // Timer, Cloudflare-Warter, Preload-Cache, Seitenblöcke/Parkfragmente.
+    // Erhöht routeToken, damit verspätete Antworten (nach await) nicht mehr in
+    // die neue Seite geschrieben werden.
     const abortRouteWork = () => {
         state.routeToken++;
         if (state.routeAbort) { state.routeAbort.abort(); state.routeAbort = null; }
@@ -315,8 +477,11 @@ const setupInfiniteScroll = () => {
         state.preloading = false;
         state.preloadPromise = null;
         state.prefetched = null;
+        state.retryBlocked = false;
         clearTimers();
+        clearChallengeWait();
         if (scrollThrottle) scrollThrottle.cancel();
+        teardownPageLayout();
     };
 
     const resetForRoute = (info) => {
@@ -327,14 +492,10 @@ const setupInfiniteScroll = () => {
         state.hasMore = true;
         state.paused = false; // neue Route → automatisch weiterlaufen
         state.retryCount = 0;
-        clearStatus();
+        state.retryBlocked = false;
+        state.challengePending = false;
         broadcast();
     };
-
-    const fetchPage = (url) => fetchPageWithTimeout(url, {
-        signal: state.routeAbort?.signal,
-        timeoutMs: FETCH_TIMEOUT_MS,
-    });
 
     // posts[id]-Scripts müssen im Live-Dokument NEU angelegt werden: die aus dem
     // DOMParser-Dokument übernommenen sind dort inert und laufen beim Einhängen
@@ -388,9 +549,127 @@ const setupInfiniteScroll = () => {
         return state.baseUrl + (state.baseUrl.includes('?') ? '&' : '?') + 'pid=' + pid;
     };
 
+    // --- Status: End-Karte, Retry, Cloudflare-Hinweis ----------------------
+    const showEndCard = () => {
+        const el = getStatusEl();
+        clearElement(el);
+        el.className = 'r34-inf-end';
+        el.style.display = 'block';
+        const card = document.createElement('div');
+        card.className = 'r34th-end-card';
+        const title = document.createElement('h3');
+        title.textContent = 'End of results';
+        const count = countLoadedPosts();
+        const text = document.createElement('p');
+        text.textContent = count
+            ? `That's every post for this search – ${count} shown.`
+            : "That's every post for this search.";
+        const acts = document.createElement('div');
+        acts.className = 'r34th-end-acts';
+
+        const route = getRoute();
+        const searchUrl = (route.page === 'post' && route.section === 'list') ? currentSearchUrl() : '';
+        if (searchUrl && !isSearchSaved(searchUrl)) {
+            const save = document.createElement('button');
+            save.type = 'button';
+            save.textContent = '💾 Save this search';
+            save.title = 'Save this search for later (shown in the control panel)';
+            save.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (saveCurrentSearch()) save.remove();
+            });
+            acts.appendChild(save);
+        }
+
+        const top = document.createElement('button');
+        top.type = 'button';
+        top.textContent = '↑ Back to the top';
+        top.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            try { window.scrollTo({ top: 0, behavior: 'smooth' }); }
+            catch { try { window.scrollTo(0, 0); } catch { /* ignore */ } }
+        });
+        acts.appendChild(top);
+        card.appendChild(title);
+        card.appendChild(text);
+        card.appendChild(acts);
+        el.appendChild(card);
+    };
+
+    const markEndOfResults = () => {
+        state.hasMore = false;
+        state.prefetched = null;
+        state.retryCount = 0;
+        state.retryBlocked = false;
+        state.challengePending = false;
+        showEndCard();
+    };
+
+    const showRetryStatus = (reason) => {
+        const el = getStatusEl();
+        clearElement(el);
+        el.className = 'r34-inf-error';
+        el.style.display = 'block';
+        const text = document.createElement('span');
+        text.textContent = 'Could not load more' + (reason ? ' (' + reason + ')' : '') + ' – ';
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.className = 'r34-inf-retry-btn';
+        retry.textContent = 'Retry';
+        retry.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            state.retryBlocked = false;
+            state.retryCount = 0;
+            clearStatus();
+            loadMore();
+        });
+        el.appendChild(text);
+        el.appendChild(retry);
+    };
+
+    const handleChallenge = (token) => {
+        clearChallengeWait();
+        state.retryCount = 0;
+        state.challengePending = true;
+        const el = getStatusEl();
+        clearElement(el);
+        el.className = 'r34-inf-error r34-inf-cf';
+        el.style.display = 'block';
+        el.appendChild(cloudflareInline('Loading more waits for a quick Cloudflare check.'));
+
+        const resume = () => {
+            if (!isCurrent(token) || !state.challengePending) return;
+            clearChallengeWait();
+            clearStatus();
+            loadMore();
+        };
+        state.cfPassedHandler = resume;
+        window.addEventListener('r34th:cf-passed', resume, { once: true });
+        const queue = getPageQueue();
+        const wait = Math.max(1000, queue.pauseRemaining() + 1000);
+        state.cfRetryTimer = setTimeout(() => { state.cfRetryTimer = null; resume(); }, wait);
+    };
+
+    // --- Laden --------------------------------------------------------------
+    const requestPageHtml = async (page, kind, token, timeoutMs) => {
+        const result = await loadPage(pageUrl(page), kind, {
+            signal: state.routeAbort?.signal,
+            timeoutMs,
+            wanted: () => isCurrent(token),
+        });
+        if (!isCurrent(token)) return null;
+        if (!result || !result.ok) throw new Error('HTTP ' + (result ? result.status : '?'));
+        return result.html;
+    };
+
     // Nächste Seite im Hintergrund vorladen (Cache in state.prefetched).
     const preloadNext = () => {
-        if (state.isLoading || state.preloading || !state.hasMore || state.paused || state.retryTimer) return Promise.resolve();
+        if (state.isLoading || state.preloading || !state.hasMore || state.paused ||
+            state.retryTimer || state.retryBlocked || state.challengePending ||
+            getPageQueue().isPaused()) return Promise.resolve();
         const info = getRouteInfo();
         if (!info.scrollable) return Promise.resolve();
         if (info.baseUrl !== state.baseUrl) resetForRoute(info);
@@ -401,10 +680,7 @@ const setupInfiniteScroll = () => {
         state.preloading = true;
         const preloadPromise = (async () => {
             try {
-                const html = await limiter.run(() => {
-                    if (!isCurrent(token)) return null;
-                    return fetchPage(pageUrl(page));
-                });
+                const html = await requestPageHtml(page, 'preload', token, PRELOAD_TIMEOUT_MS);
                 if (html === null || !isCurrent(token)) return;
                 parseFavoritesScripts(html);
                 const parsed = parseThumbs(html, location.href);
@@ -417,7 +693,15 @@ const setupInfiniteScroll = () => {
                     isList: parsed.isList,
                 };
             } catch (e) {
-                if (isCurrent(token)) console.debug('[InfiniteScroll] Preload fehlgeschlagen:', e);
+                if (!isCurrent(token)) return;
+                if (e && e.cloudflare) {
+                    // Challenge beim Vorladen: Hinweis + „Solve“ inline zeigen
+                    // und auf r34th:cf-passed warten – sonst bliebe ein späterer
+                    // Scroll-Abruf stumm in der pausierten Warteschlange hängen.
+                    handleChallenge(token);
+                } else if (!e.cancelled && !e.paused) {
+                    console.debug('[InfiniteScroll] Preload fehlgeschlagen:', e);
+                }
             } finally {
                 if (state.preloadPromise === preloadPromise) {
                     state.preloadPromise = null;
@@ -430,22 +714,36 @@ const setupInfiniteScroll = () => {
     };
 
     const loadMore = async () => {
-        if (state.isLoading || !state.hasMore || state.paused) return;
+        if (state.isLoading || !state.hasMore || state.paused || state.retryBlocked || state.challengePending) return;
         const info = getRouteInfo();
         if (!info.scrollable) return;
         if (info.baseUrl !== state.baseUrl) resetForRoute(info);
+        const layout = ensurePageLayout();
+        if (!layout) return;
 
         const token = state.routeToken;
         state.isLoading = true;
+        // Wolke/Challenge hat die Warteschlange schon pausiert (z.B. beim
+        // Vorladen/Hover erkannt): Hinweis mit „Solve“ inline zeigen, statt
+        // stumm auf das Pausenende zu warten.
+        if (getPageQueue().isPaused()) {
+            state.isLoading = false;
+            handleChallenge(token);
+            return;
+        }
         setStatus('Loading…', 'r34-inf-loading');
         let loaded = false;
         try {
             // Laufenden Preload für die nächste Seite abwarten, statt dieselbe
-            // Seite doppelt zu fetchen (Punkt 3).
+            // Seite doppelt zu fetchen.
             if (state.preloading && state.preloadPromise) {
                 await state.preloadPromise;
                 if (!isCurrent(token)) return;
                 if (state.paused || !state.hasMore) { clearStatus(); return; }
+                if (state.challengePending || getPageQueue().isPaused()) {
+                    if (!state.challengePending) handleChallenge(token);
+                    return;
+                }
             }
 
             const page = state.currentPage + 1;
@@ -454,10 +752,7 @@ const setupInfiniteScroll = () => {
                 parsed = state.prefetched;
                 state.prefetched = null;
             } else {
-                const html = await limiter.run(() => {
-                    if (!isCurrent(token)) return null;
-                    return fetchPage(pageUrl(page));
-                });
+                const html = await requestPageHtml(page, 'scroll', token, FETCH_TIMEOUT_MS);
                 // Routenwechsel während des Requests: alte Antwort verwerfen.
                 if (!isCurrent(token)) return;
                 if (html === null) return;
@@ -468,13 +763,10 @@ const setupInfiniteScroll = () => {
 
             // Ende/Retry-Entscheidung: classifyLoadResult (pure, unit-testbar).
             // 'retry' → keine echte Listen-Seite (Challenge/Bot-Schutz/Fehler):
-            //           NICHT als Ende werten, sondern wie einen Netzwerkfehler
-            //           behandeln – der automatische Retry versucht es erneut.
-            // 'end'   → leere Seite ODER nur bereits geladene Posts (rule34
-            //           wiederholt auf pid > letzter Seite die letzte Seite).
+            //           NICHT als Ende werten.
+            // 'end'   → leere Seite ODER nur bereits geladene Posts.
             // 'append'→ neue Posts vorhanden → einhängen.
-            const existingIds = new Set();
-            document.querySelectorAll('span.thumb').forEach(t => { const id = getThumbId(t); if (id) existingIds.add(id); });
+            const existingIds = collectLoadedIds();
             const newIds = parsed.thumbs.map(t => getThumbId(t)).filter(Boolean);
             const result = classifyLoadResult({ thumbs: parsed.thumbs, isList: parsed.isList, existingIds, newIds });
 
@@ -484,49 +776,86 @@ const setupInfiniteScroll = () => {
                 return;
             }
 
-            const imageList = document.querySelector('#content > div.image-list') || document.querySelector('div.image-list');
+            const imageList = getImageList();
             if (!imageList) { state.hasMore = false; clearStatus(); return; }
 
             // Teils duplizierte Seiten: nur die neuen Post-Container + Scripts
-            // einhängen (Punkt 6), statt die ganze Seite inkl. Duplikaten anzuhängen.
+            // einhängen, statt die ganze Seite inkl. Duplikaten anzuhängen.
             const fresh = filterNewEntries(parsed.entries, existingIds);
             if (fresh.nodes.length === 0) {
                 markEndOfResults();
                 return;
             }
 
-            // Einfügen in den Live-DOM (komplette Post-Container + posts[id]-Scripts)
-            // → die bestehende runAll()-Batch-Verarbeitung (MutationObserver in
-            // init.js) übernimmt Tag-Hider, Marker, Dedup usw.
-            appendPostNodes(imageList, fresh.nodes);
+            // Jede Seite wird ein eigener Block (div.image-list mit data-r34th-pid)
+            // mit „Page N“-Trenner davor; halb volle Reihen werden so nicht gestreckt.
+            // Basisklassen vom ersten Block übernehmen, aber Park-/Block-Zustand
+            // NICHT mitkopieren (ein geparkter erster Block hätte sonst
+            // overflow:hidden/Park-Optik am neuen, sichtbaren Block).
+            const baseClass = String(layout.firstBlock.className || '')
+                .split(/\s+/)
+                .filter(c => c && c !== 'r34th-page-block' && c !== 'r34th-page-parked')
+                .join(' ');
+            const block = document.createElement('div');
+            block.className = baseClass || 'image-list';
+            if (!/\bimage-list\b/.test(block.className)) block.className += ' image-list';
+            block.classList?.add('r34th-page-block');
+            if (block.dataset) {
+                block.dataset.r34thPid = String(page * getPerPage());
+                block.dataset.r34thInfAppended = '1';
+            }
+            appendPostNodes(block, fresh.nodes);
+
+            const status = layout.statusEl;
+            const parent = (status && status.parentNode) || layout.firstBlock.parentNode;
+            if (parent) {
+                const divider = makeDivider(page + 1);
+                if (status && status.parentNode === parent) {
+                    parent.insertBefore(divider, status);
+                    parent.insertBefore(block, status);
+                } else {
+                    parent.appendChild(divider);
+                    parent.appendChild(block);
+                }
+                layout.dividers.add(divider);
+                layout.blocks.add(block);
+                if (layout.observer) layout.observer.observe(block);
+            } else {
+                // Fallback ohne DOM-Baum (z.B. Mock-Umgebung): direkt in die Liste.
+                appendPostNodes(layout.firstBlock, fresh.nodes);
+            }
 
             state.currentPage = page;
-            state.retryCount = 0; // Erfolg → Backoff-Zähler zurücksetzen
+            state.retryCount = 0;
+            state.retryBlocked = false;
+            state.challengePending = false;
             broadcast(); // Seiten-Indikator (features.js) über die neue Seite informieren
             clearStatus();
             loaded = true;
         } catch (e) {
             // Routenwechsel während des Requests → kein Retry/Status für alte Route.
             if (!isCurrent(token)) return;
+            if (e && e.cloudflare) {
+                handleChallenge(token);
+                return;
+            }
             console.debug('[InfiniteScroll] Fehler beim Laden:', e);
-            // Automatischer Retry mit Backoff bei Challenge-/Fehlerseiten:
-            // bis zu MAX_RETRIES Versuche mit wachsendem Abstand (1000/2000/
-            // 4000 ms), danach weicher Fallback auf "scroll to retry" – kein
-            // Endlos-Loop, der den Bot-Schutz weiter füttert.
+            const reason = String((e && e.message) || e).slice(0, 60);
             if (state.retryCount < MAX_RETRIES) {
                 const delay = backoffDelay(state.retryCount);
                 state.retryCount++;
-                setStatus(`⚠️ Challenge – Retry in ${delay / 1000}s…`, 'r34-inf-error');
+                setStatus(`Site is busy (${reason}) – retry in ${Math.round(delay / 1000)}s…`, 'r34-inf-error');
                 state.retryTimer = setTimeout(() => { state.retryTimer = null; loadMore(); }, delay);
             } else {
                 state.retryCount = 0;
-                setStatus('⚠️ Load failed – scroll to retry', 'r34-inf-error');
+                state.retryBlocked = true;
+                showRetryStatus(reason);
             }
         } finally {
             if (isCurrent(token)) state.isLoading = false;
         }
         if (loaded && isCurrent(token)) {
-            preloadNext(); // übernächste Seite bereits im Hintergrund nachladen
+            preloadNext(); // nächste Seite bereits im Hintergrund nachladen
             scheduleAutoContinue();
         }
     };
@@ -535,7 +864,9 @@ const setupInfiniteScroll = () => {
         const info = getRouteInfo();
         if (!info.scrollable) return;
         if (info.baseUrl !== state.baseUrl) resetForRoute(info);
-        if (!state.hasMore || state.isLoading || state.paused || state.retryTimer) return;
+        ensurePageLayout();
+        if (!state.hasMore || state.isLoading || state.paused || state.retryTimer ||
+            state.retryBlocked || state.challengePending) return;
 
         const docEl = document.documentElement;
         const remaining = docEl.scrollHeight - (window.innerHeight + window.scrollY);
@@ -551,7 +882,7 @@ const setupInfiniteScroll = () => {
     };
 
     // Scroll-Events werden gedrosselt, gehen aber nicht verloren: der
-    // Trailing-Aufruf prüft die Endposition nach dem Throttle-Fenster (Punkt 5).
+    // Trailing-Aufruf prüft die Endposition nach dem Throttle-Fenster.
     scrollThrottle = createTrailingThrottle(checkScrollPosition, THROTTLE_MS);
     const onScroll = () => { scrollThrottle(); };
     const measureNow = () => { scrollThrottle.reset(); scrollThrottle(); };
@@ -645,7 +976,6 @@ const setupInfiniteScroll = () => {
             abortRouteWork();
             state.retryCount = 0;
             stopRouteCheck();
-            clearStatus();
         }
     };
 
@@ -679,6 +1009,7 @@ const setupInfiniteScroll = () => {
         if (state.paused) {
             clearTimers();
             state.retryCount = 0;
+            state.retryBlocked = false;
             if (scrollThrottle) scrollThrottle.cancel();
         }
         broadcast();

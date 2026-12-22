@@ -9,8 +9,8 @@
 // Die Kategorien kommen per Post-Seiten-Scrape (li[class*="tag-type-*"]) –
 // kein Backend nötig. Der Fetch läuft über GM.xmlHttpRequest (gmRequest), da
 // das Script im Userscript-Sandbox läuft und die API bereits granted ist.
-import { gmRequest } from './core.js';
 import { OVERLAY_CSS } from './css.js';
+import { loadPage } from './page-queue.js';
 import { extractSidebarTags, extractUploader, CATEGORY_COLORS, CATEGORY_ORDER } from './overlay-parser.js';
 
 const CACHE_LIMIT = 200;
@@ -76,9 +76,11 @@ const setupThumbOverlay = () => {
     // Post-Seite scrapen: Tags + Kategorien aus der Tag-Sidebar, Uploader aus #stats.
     const fetchPostTags = async (postId) => {
         const url = 'https://rule34.xxx/index.php?page=post&s=view&id=' + postId;
-        const res = await gmRequest(url, { responseType: 'text' });
-        if (res.status !== 200) throw new Error('HTTP ' + res.status);
-        const html = res.response;
+        // Läuft über die gemeinsame Seiten-Warteschlange (page-queue.js):
+        // gleiche Abstände, Cloudflare-Pause und Vorrang wie Scroll/Vorladen.
+        const res = await loadPage(url, 'hover', { timeoutMs: 12000 });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const html = res.html;
         if (typeof html !== 'string' || !html.length) throw new Error('Leere Antwort');
         const doc = new DOMParser().parseFromString(html, 'text/html');
         return {

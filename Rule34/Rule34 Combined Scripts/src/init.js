@@ -6,6 +6,8 @@ import { setupControlPanel } from './panel.js';
 import { setupSidebarIntegration } from './sidebar.js';
 import { setupThumbOverlay } from './overlay.js';
 import { setupInfiniteScroll } from './infinite-scroll.js';
+import { setupCloudflareUi } from './cloudflare.js';
+import { setupPerformanceWatch } from './support.js';
 
     // --- CLEANUP FUNKTION ---
     const cleanup = () => {
@@ -30,6 +32,8 @@ import { setupInfiniteScroll } from './infinite-scroll.js';
         if (CONFIG.restoreDeletedPost) canRestore = await checkApiKey();
         if (CONFIG.favoriteOnMouse) setupFavoriteOnHover();
         if (CONFIG.collapsibleHeader) setupCollapsibleHeader();
+        setupCloudflareUi();
+        setupPerformanceWatch();
         setupControlPanel();
         setupSidebarIntegration();
         if (CONFIG.thumbOverlay) setupThumbOverlay();

@@ -1,6 +1,7 @@
 import { TAG } from './tag-hider.js';
 import { readJson, safeStorageGet, safeStorageSet, DEFAULT_CONFIG, CONFIG, isTyping } from './core.js';
 import { PANEL_CSS } from './css.js';
+import { getSavedSearches, removeSavedSearch, labelForSavedSearch } from './saved-searches.js';
 
     const setupControlPanel = () => {
         // Panel-Styles zentral aus src/css.js (inkl. Tooltip-Info)
@@ -39,6 +40,49 @@ import { PANEL_CSS } from './css.js';
             '<div id="skipLockedHint" style="display:none;color:#fc6;font-size:11px;margin-top:4px;line-height:1.4">🔒 Tag-Hider is disabled on this page (post view / your own favorites). Rules stay active on other pages.</div>',
         ].join('');
         panel.appendChild(smartSkip);
+
+        // --- Gespeicherte Suchen (End-Karte „Save this search“ + Panel-Liste) ---
+        const savedSection = document.createElement('div');
+        savedSection.className = 'r34-panel-section';
+        savedSection.style.borderBottom = '1px solid #444';
+        savedSection.style.marginBottom = '8px';
+        savedSection.style.paddingBottom = '8px';
+        panel.appendChild(savedSection);
+        const renderSavedSearches = () => {
+            const saved = getSavedSearches();
+            savedSection.innerHTML = '';
+            savedSection.style.display = saved.length ? '' : 'none';
+            if (!saved.length) return;
+            const heading = document.createElement('strong');
+            heading.textContent = 'Saved searches';
+            savedSection.appendChild(heading);
+            const list = document.createElement('div');
+            list.className = 'r34-saved-list';
+            saved.slice().reverse().forEach(entry => {
+                const row = document.createElement('div');
+                row.className = 'r34-saved-row';
+                const link = document.createElement('a');
+                link.href = entry.url;
+                link.textContent = labelForSavedSearch(entry);
+                link.title = entry.url;
+                row.appendChild(link);
+                const remove = document.createElement('button');
+                remove.type = 'button';
+                remove.className = 'r34-saved-remove';
+                remove.textContent = '✕';
+                remove.title = 'Remove saved search';
+                remove.setAttribute('aria-label', 'Remove saved search');
+                remove.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    removeSavedSearch(entry.url);
+                });
+                row.appendChild(remove);
+                list.appendChild(row);
+            });
+            savedSection.appendChild(list);
+        };
+        renderSavedSearches();
+        window.addEventListener('r34th:saved-searches', renderSavedSearches);
 
         const form = document.createElement('form');
         const groupedFeatures = {

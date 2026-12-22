@@ -457,7 +457,13 @@
     ".r34-panel .save-btn{background:#0af}",
     ".r34-panel .cancel-btn{background:#444}",
     ".tooltip-info{cursor:help;margin-left:4px;opacity:.7}",
-    ".tooltip-info:hover{opacity:1}"
+    ".tooltip-info:hover{opacity:1}",
+    ".r34-saved-list{display:flex;flex-direction:column;gap:3px;margin-top:5px;max-height:130px;overflow-y:auto}",
+    ".r34-saved-row{display:flex;align-items:center;gap:4px}",
+    ".r34-saved-row a{flex:1;color:#9cf;font-size:11px;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+    ".r34-saved-row a:hover{text-decoration:underline}",
+    ".r34-saved-remove{background:transparent!important;border:1px solid #555!important;color:#bbb!important;border-radius:50%!important;width:18px;height:18px;line-height:14px;padding:0!important;margin:0!important;font-size:10px;flex:none}",
+    ".r34-saved-remove:hover{color:#fff!important;border-color:#888!important}"
   ].join("\n");
   var WEBM_HIDE_CSS = [
     "span.thumb:has(img.webm-thumb){display:none!important}",
@@ -467,7 +473,46 @@
     "#r34-inf-scroll-status{text-align:center;padding:10px 0;color:#888;font-size:12px;font-family:ui-sans-serif,system-ui,sans-serif;user-select:none}",
     "#r34-inf-scroll-status.r34-inf-loading{color:#6cf}",
     "#r34-inf-scroll-status.r34-inf-error{color:#f66}",
-    "#r34-inf-pagetual-hint{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:100000;background:#3a2a00;color:#ffd27a;border:1px solid #7a5a00;border-radius:6px;padding:8px 14px;font-size:13px;font-family:ui-sans-serif,system-ui,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.5)}"
+    "#r34-inf-scroll-status.r34-inf-end{padding:0}",
+    "#r34-inf-pagetual-hint{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:100000;background:#3a2a00;color:#ffd27a;border:1px solid #7a5a00;border-radius:6px;padding:8px 14px;font-size:13px;font-family:ui-sans-serif,system-ui,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.5)}",
+    ".r34th-page-divider{display:flex;align-items:center;gap:8px;margin:14px 0 8px;color:#888;font-size:12px;font-family:ui-sans-serif,system-ui,sans-serif;user-select:none}",
+    '.r34th-page-divider::before,.r34th-page-divider::after{content:"";flex:1;border-top:1px solid #333}',
+    ".r34th-page-divider span{padding:2px 10px;border:1px solid #333;border-radius:10px;background:rgba(30,30,30,.6)}",
+    ".r34th-page-divider.r34th-first{margin-top:4px}",
+    ".r34th-page-block.r34th-page-parked{overflow:hidden}",
+    ".r34th-end-card{max-width:520px;margin:18px auto;padding:16px 18px;border:1px solid #3a3a3a;border-radius:8px;background:rgba(28,28,28,.7);color:#ddd;text-align:center;font-family:ui-sans-serif,system-ui,sans-serif}",
+    ".r34th-end-card h3{margin:0 0 6px;font-size:15px;color:#fff}",
+    ".r34th-end-card p{margin:0 0 12px;font-size:12px;color:#aaa}",
+    ".r34th-end-acts{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}",
+    ".r34th-end-acts button,.r34-inf-retry-btn{background:#333;color:#eee;border:1px solid #555;border-radius:5px;padding:6px 12px;font-size:12px;cursor:pointer}",
+    ".r34th-end-acts button:hover,.r34-inf-retry-btn:hover{background:#444}"
+  ].join("\n");
+  var CLOUDFLARE_CSS = [
+    "#r34th-cf-pill{position:fixed;left:12px;bottom:12px;z-index:100001;display:flex;align-items:center;gap:10px;max-width:min(440px,calc(100vw - 24px));padding:10px 12px;border-radius:10px;background:rgba(24,24,24,.97);color:#eee;border:1px solid #7a5a00;box-shadow:0 6px 20px rgba(0,0,0,.55);font-family:ui-sans-serif,system-ui,sans-serif;font-size:12px}",
+    "#r34th-cf-pill .r34th-cf-icon{font-size:18px;flex:none}",
+    "#r34th-cf-pill .r34th-cf-text{display:flex;flex-direction:column;gap:2px;line-height:1.35}",
+    "#r34th-cf-pill small{color:#bbb}",
+    "#r34th-cf-pill button{background:#333;color:#eee;border:1px solid #666;border-radius:5px;padding:5px 9px;font-size:12px;cursor:pointer;flex:none}",
+    "#r34th-cf-pill button:hover{background:#444}",
+    "#r34th-cf-pill .r34th-cf-close{background:transparent;border-color:#555;color:#aaa;padding:3px 7px}",
+    "#r34th-cf-overlay{position:fixed;inset:0;z-index:100002;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center}",
+    "#r34th-cf-panel{width:min(720px,92vw);height:min(560px,88vh);display:flex;flex-direction:column;background:#1c1c1c;color:#eee;border:1px solid #555;border-radius:8px;font-family:ui-sans-serif,system-ui,sans-serif;overflow:hidden}",
+    "#r34th-cf-panel .r34th-cf-head{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-bottom:1px solid #333}",
+    "#r34th-cf-panel h2{margin:0;font-size:15px}",
+    "#r34th-cf-panel .r34th-cf-panel-close{background:transparent;border:1px solid #555;color:#bbb;border-radius:4px;cursor:pointer;padding:2px 7px}",
+    "#r34th-cf-panel .r34th-cf-note{padding:8px 14px;font-size:12px;color:#bbb;line-height:1.4}",
+    "#r34th-cf-panel .r34th-cf-frame{flex:1;width:100%;border:0;background:#fff}",
+    "#r34th-cf-panel .r34th-cf-foot{display:flex;gap:8px;justify-content:flex-end;padding:10px 14px;border-top:1px solid #333}",
+    "#r34th-cf-panel .r34th-cf-foot button,.r34th-cf-inline button{background:#333;color:#eee;border:1px solid #666;border-radius:5px;padding:6px 11px;font-size:12px;cursor:pointer}",
+    "#r34th-cf-panel .r34th-cf-foot button:hover,.r34th-cf-inline button:hover{background:#444}",
+    ".r34th-cf-inline{display:inline-flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;font-size:12px}",
+    ".r34th-cf-inline .r34th-cf-icon{font-size:16px}"
+  ].join("\n");
+  var PERF_WATCH_CSS = [
+    ".r34th-health-toast{position:fixed;left:12px;bottom:64px;z-index:99999;display:flex;align-items:center;gap:10px;max-width:min(480px,calc(100vw - 24px));padding:10px 12px;border-radius:8px;background:#1e1e1e;color:#eee;border:1px solid #555;box-shadow:0 6px 20px rgba(0,0,0,.5);font-family:ui-sans-serif,system-ui,sans-serif;font-size:12px}",
+    ".r34th-health-toast button{background:#333;color:#eee;border:1px solid #666;border-radius:5px;padding:5px 10px;font-size:12px;cursor:pointer;flex:none}",
+    ".r34th-health-toast button:hover{background:#444}",
+    ".r34th-health-toast .r34th-health-close{background:transparent;border-color:#555;color:#aaa;padding:3px 7px}"
   ].join("\n");
   var OVERLAY_CSS = [
     "#r34-thumb-overlay{position:fixed;z-index:99999;background:rgba(24,24,24,.97);color:#eee;border:1px solid #555;border-radius:6px;padding:8px 10px;font-size:12px;max-width:380px;box-shadow:0 6px 20px rgba(0,0,0,.55);font-family:ui-sans-serif,system-ui,sans-serif;display:none}",
@@ -1726,6 +1771,96 @@
     }
   }
 
+  // src/saved-searches.js
+  var STORAGE_KEY = "r34_saved_searches";
+  var MAX_SAVED = 50;
+  var normalizeSearchUrl = (href) => {
+    try {
+      const url = new URL(href, typeof location !== "undefined" ? location.href : void 0);
+      url.searchParams.delete("pid");
+      url.hash = "";
+      return url.href;
+    } catch {
+      return "";
+    }
+  };
+  var parseSavedSearches = (raw) => {
+    let value = raw;
+    if (typeof raw === "string") {
+      try {
+        value = JSON.parse(raw);
+      } catch {
+        return [];
+      }
+    }
+    if (!Array.isArray(value)) return [];
+    return value.filter((item) => item && typeof item.url === "string").map((item) => ({
+      url: normalizeSearchUrl(item.url),
+      tags: typeof item.tags === "string" ? item.tags : "",
+      at: Number(item.at) || 0
+    })).filter((item) => item.url).slice(-MAX_SAVED);
+  };
+  var labelForSavedSearch = (entry) => {
+    if (!entry || typeof entry.url !== "string") return "";
+    try {
+      const url = new URL(entry.url);
+      const tags = (url.searchParams.get("tags") || "").trim();
+      if (tags) return tags;
+      if (url.searchParams.get("page") === "favorites") return "Favorites";
+      return "All posts";
+    } catch {
+      return entry.tags || entry.url;
+    }
+  };
+  var currentSearchUrl = () => {
+    const route = getRoute();
+    if (!(route.page === "post" && route.section === "list")) return "";
+    return normalizeSearchUrl(location.href);
+  };
+  var getSavedSearches = () => parseSavedSearches(safeStorageGet(STORAGE_KEY));
+  var notifySavedSearchesChanged = () => {
+    try {
+      window.dispatchEvent(new CustomEvent("r34th:saved-searches"));
+    } catch {
+    }
+  };
+  var isSearchSaved = (url) => {
+    const normalized = normalizeSearchUrl(url);
+    if (!normalized) return false;
+    return getSavedSearches().some((entry) => entry.url === normalized);
+  };
+  var saveSearch = (url, tags = "") => {
+    const normalized = normalizeSearchUrl(url);
+    if (!normalized) return false;
+    const list = getSavedSearches().filter((entry) => entry.url !== normalized);
+    let labelTags = tags;
+    if (!labelTags) {
+      try {
+        labelTags = new URL(normalized).searchParams.get("tags") || "";
+      } catch {
+      }
+    }
+    list.push({ url: normalized, tags: labelTags, at: Date.now() });
+    while (list.length > MAX_SAVED) list.shift();
+    safeStorageSet(STORAGE_KEY, JSON.stringify(list));
+    notifySavedSearchesChanged();
+    return true;
+  };
+  var removeSavedSearch = (url) => {
+    const normalized = normalizeSearchUrl(url);
+    const before = getSavedSearches();
+    const after = before.filter((entry) => entry.url !== normalized);
+    if (after.length === before.length) return false;
+    safeStorageSet(STORAGE_KEY, JSON.stringify(after));
+    notifySavedSearchesChanged();
+    return true;
+  };
+  var saveCurrentSearch = () => {
+    const url = currentSearchUrl();
+    if (!url) return false;
+    return saveSearch(url);
+  };
+
   // src/panel.js
   var setupControlPanel = () => {
     GM_addStyle(PANEL_CSS);
@@ -1758,6 +1893,47 @@
       '<div id="skipLockedHint" style="display:none;color:#fc6;font-size:11px;margin-top:4px;line-height:1.4">\u{1F512} Tag-Hider is disabled on this page (post view / your own favorites). Rules stay active on other pages.</div>'
     ].join("");
     panel.appendChild(smartSkip);
+    const savedSection = document.createElement("div");
+    savedSection.className = "r34-panel-section";
+    savedSection.style.borderBottom = "1px solid #444";
+    savedSection.style.marginBottom = "8px";
+    savedSection.style.paddingBottom = "8px";
+    panel.appendChild(savedSection);
+    const renderSavedSearches = () => {
+      const saved = getSavedSearches();
+      savedSection.innerHTML = "";
+      savedSection.style.display = saved.length ? "" : "none";
+      if (!saved.length) return;
+      const heading = document.createElement("strong");
+      heading.textContent = "Saved searches";
+      savedSection.appendChild(heading);
+      const list = document.createElement("div");
+      list.className = "r34-saved-list";
+      saved.slice().reverse().forEach((entry) => {
+        const row = document.createElement("div");
+        row.className = "r34-saved-row";
+        const link = document.createElement("a");
+        link.href = entry.url;
+        link.textContent = labelForSavedSearch(entry);
+        link.title = entry.url;
+        row.appendChild(link);
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "r34-saved-remove";
+        remove.textContent = "\u2715";
+        remove.title = "Remove saved search";
+        remove.setAttribute("aria-label", "Remove saved search");
+        remove.addEventListener("click", (e) => {
+          e.preventDefault();
+          removeSavedSearch(entry.url);
+        });
+        row.appendChild(remove);
+        list.appendChild(row);
+      });
+      savedSection.appendChild(list);
+    };
+    renderSavedSearches();
+    window.addEventListener("r34th:saved-searches", renderSavedSearches);
     const form = document.createElement("form");
     const groupedFeatures = {
       "Core": ["favoriteOnMouse", "removeDuplicates", "removeAnnoyances", "fixPaginatorLinks", "removePidParameter", "restoreDeletedPost", "infiniteScroll"],
@@ -1896,6 +2072,381 @@
     TAG.updatePanelState();
   };
 
+  // src/page-queue.js
+  var REQUEST_TIMEOUT_MS = 12e3;
+  var BG_PER_MINUTE = 20;
+  var CF_PAUSE_MS = 3 * 60 * 1e3;
+  var CF_SLOW_MS = 10 * 60 * 1e3;
+  var CF_FRAME_MS = 15 * 60 * 1e3;
+  var PAGE_KINDS = {
+    action: { prio: 0, gap: 0, label: "action" },
+    popup: { prio: 0, gap: 250, label: "popup" },
+    scroll: { prio: 1, gap: 400, label: "scrolling" },
+    preload: { prio: 3, gap: 900, label: "preload" },
+    hover: { prio: 3, gap: 1e3, label: "hover" }
+  };
+  var CF_CHECK_MARKS = /_cf_chl_opt|id="challenge-form"|id="challenge-stage"|cf-browser-verification|Enable JavaScript and cookies to continue/i;
+  var RULE34_PAGE_PARTS = /id="tag-sidebar"|class="image-list|id="image"|id="post-list"|id="paginator"/i;
+  var isCloudflareCheck = (status, html, mitigated = false) => {
+    const text = html || "";
+    if (RULE34_PAGE_PARTS.test(text)) return false;
+    if (mitigated) return true;
+    if (/<title>[^<]*\bCAPTCHA\b/i.test(text)) return true;
+    if (/<title>\s*(Just a moment|Attention Required|Einen Moment|Nur einen Moment|Un instant|Un momento|Um momento|Even geduld)/i.test(text)) return true;
+    if (CF_CHECK_MARKS.test(text)) return true;
+    const errorStatus = status === 403 || status === 429 || status === 503;
+    return errorStatus && /cf-chl-|cf_chl_|challenge-form|cf-browser-verification/i.test(text);
+  };
+  var requestHtml = async (url, {
+    signal,
+    timeoutMs = REQUEST_TIMEOUT_MS,
+    fetchImpl = (...args) => fetch(...args)
+  } = {}) => {
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+    const onAbort = () => controller.abort();
+    if (signal) {
+      if (signal.aborted) controller.abort();
+      else signal.addEventListener("abort", onAbort, { once: true });
+    }
+    try {
+      const res = await fetchImpl(url, { credentials: "include", signal: controller.signal });
+      const html = await res.text();
+      let mitigated = false;
+      try {
+        mitigated = /challenge/i.test(res.headers?.get?.("cf-mitigated") || "");
+      } catch {
+      }
+      return { status: res.status, ok: !!res.ok, html, url: res.url || url, mitigated };
+    } catch (error) {
+      if (timedOut) throw new Error("Request timeout after " + timeoutMs + " ms", { cause: error });
+      throw error;
+    } finally {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener("abort", onAbort);
+    }
+  };
+  var loadViaFrame = (url, timeoutMs = 15e3) => new Promise((resolve, reject) => {
+    if (typeof document === "undefined" || !document.body || typeof window === "undefined" || typeof window.requestAnimationFrame !== "function") {
+      reject(new Error("frame fallback unavailable"));
+      return;
+    }
+    const frame = document.createElement("iframe");
+    frame.setAttribute("sandbox", "allow-same-origin allow-scripts");
+    frame.setAttribute("aria-hidden", "true");
+    frame.tabIndex = -1;
+    frame.style.cssText = "position:fixed;left:-10000px;top:0;width:1024px;height:768px;border:0;visibility:hidden;pointer-events:none;";
+    let done = false;
+    let timer = 0;
+    let to = 0;
+    const finish = (ok, value) => {
+      if (done) return;
+      done = true;
+      clearInterval(timer);
+      clearTimeout(to);
+      try {
+        frame.src = "about:blank";
+      } catch {
+      }
+      try {
+        frame.remove();
+      } catch {
+      }
+      if (ok) resolve(value);
+      else reject(value);
+    };
+    const grab = () => {
+      try {
+        const doc = frame.contentDocument;
+        if (!doc || doc.URL === "about:blank" || doc.readyState === "loading" || !doc.body) return;
+        const html = doc.documentElement.outerHTML;
+        if (html.length > 500 || doc.readyState === "complete") finish(true, html);
+      } catch (error) {
+        finish(false, error);
+      }
+    };
+    timer = setInterval(grab, 60);
+    to = setTimeout(() => finish(false, new Error("frame load timed out")), timeoutMs);
+    frame.addEventListener("load", grab);
+    frame.src = url;
+    document.body.appendChild(frame);
+  });
+  var queueError = (message, flags = {}) => Object.assign(new Error(message), flags);
+  var resolveUrl = (url) => {
+    try {
+      return new URL(url, typeof location !== "undefined" ? location.href : void 0).href;
+    } catch {
+      return String(url);
+    }
+  };
+  var PageQueue = class {
+    constructor({
+      request = requestHtml,
+      frameLoader = loadViaFrame,
+      fetchImpl,
+      kinds = PAGE_KINDS,
+      bgPerMinute = BG_PER_MINUTE,
+      cfPauseMs = CF_PAUSE_MS,
+      cfSlowMs = CF_SLOW_MS,
+      cfFrameMs = CF_FRAME_MS,
+      now = Date.now,
+      setTimeout: schedule = setTimeout,
+      clearTimeout: cancel = clearTimeout,
+      onCloudflare = null
+    } = {}) {
+      this.request = fetchImpl ? (url, opts) => request(url, { ...opts, fetchImpl }) : request;
+      this.frameLoader = frameLoader;
+      this.kinds = kinds;
+      this.bgPerMinute = bgPerMinute;
+      this.cfPauseMs = cfPauseMs;
+      this.cfSlowMs = cfSlowMs;
+      this.cfFrameMs = cfFrameMs;
+      this.now = now;
+      this.schedule = schedule;
+      this.cancel = cancel;
+      this.onCloudflare = onCloudflare;
+      this._queue = [];
+      this._activeJob = null;
+      this._timer = null;
+      this._jobSeq = 0;
+      this._lastStartAt = -Infinity;
+      this._lastDoneAt = -Infinity;
+      this._log = [];
+      this._pausedUntil = 0;
+      this._slowUntil = 0;
+      this._frameUntil = 0;
+    }
+    _kind(kind) {
+      return this.kinds[kind] || this.kinds.scroll || { prio: 2, gap: 500, label: kind || "page" };
+    }
+    isPaused() {
+      return this.now() < this._pausedUntil;
+    }
+    isSlow() {
+      return this.now() < this._slowUntil;
+    }
+    isFrameMode() {
+      return this.now() < this._frameUntil;
+    }
+    pauseRemaining() {
+      return Math.max(0, this._pausedUntil - this.now());
+    }
+    isIdle() {
+      return !this._activeJob && this._queue.length === 0 && !this._timer;
+    }
+    getState() {
+      return {
+        queued: this._queue.length,
+        active: !!this._activeJob,
+        paused: this.isPaused(),
+        slow: this.isSlow(),
+        frameMode: this.isFrameMode(),
+        pausedUntil: this._pausedUntil,
+        slowUntil: this._slowUntil,
+        frameUntil: this._frameUntil
+      };
+    }
+    // Für Tests/Aufräumen: Warteschlange/Timer/Log/Pausen zurücksetzen,
+    // ohne einen eventuell laufenden Job anzufassen.
+    resetState() {
+      if (this._timer) {
+        this.cancel(this._timer);
+        this._timer = null;
+      }
+      for (const job of this._queue.splice(0)) job.reject(queueError("reset", { cancelled: true }));
+      this._pausedUntil = 0;
+      this._slowUntil = 0;
+      this._frameUntil = 0;
+      this._lastStartAt = -Infinity;
+      this._lastDoneAt = -Infinity;
+      this._log = [];
+    }
+    markCloudflarePassed() {
+      const now = this.now();
+      const wasPaused = now < this._pausedUntil;
+      const wasSlow = now < this._slowUntil;
+      this._pausedUntil = 0;
+      if (wasPaused || wasSlow) this._slowUntil = now + this.cfSlowMs;
+      this._kick();
+    }
+    loadPage(url, kind = "popup", opts = {}) {
+      const abs = resolveUrl(url);
+      const def = this._kind(kind);
+      this._prune();
+      const active = this._activeJob;
+      const existing = this._queue.find((job2) => job2.url === abs && this._stillWanted(job2)) || (active && active.url === abs && this._stillWanted(active) ? active : null);
+      if (existing) {
+        if (def.prio < existing.prio) {
+          existing.prio = def.prio;
+          existing.kind = kind;
+        }
+        if (!opts.wanted) existing.wanted = null;
+        const ms = opts.timeoutMs || opts.ms || REQUEST_TIMEOUT_MS;
+        if (ms > existing.ms) existing.ms = ms;
+        if (!existing.signal && opts.signal) existing.signal = opts.signal;
+        this._kick();
+        return existing.promise;
+      }
+      let job;
+      const promise = new Promise((resolve, reject) => {
+        job = {
+          url: abs,
+          kind,
+          prio: def.prio,
+          n: ++this._jobSeq,
+          wanted: opts.wanted || null,
+          signal: opts.signal || null,
+          ms: opts.timeoutMs || opts.ms || REQUEST_TIMEOUT_MS,
+          resolve,
+          reject
+        };
+      });
+      job.promise = promise;
+      this._queue.push(job);
+      this._kick();
+      return promise;
+    }
+    _stillWanted(job) {
+      if (job.signal && job.signal.aborted) return false;
+      if (!job.wanted) return true;
+      try {
+        return !!job.wanted();
+      } catch {
+        return false;
+      }
+    }
+    _prune() {
+      const now = this.now();
+      for (let i = this._queue.length - 1; i >= 0; i--) {
+        const job = this._queue[i];
+        let reason = null;
+        if (!this._stillWanted(job)) reason = queueError("no longer needed", { cancelled: true });
+        else if (this.isPaused() && this._kind(job.kind).prio >= 2) {
+          reason = queueError("waiting for the Cloudflare check", { paused: true });
+        }
+        if (reason) {
+          this._queue.splice(i, 1);
+          job.reject(reason);
+        }
+      }
+      this._log = this._log.filter((p) => now - p.at < 6e5);
+    }
+    _extrasWait(now) {
+      const cap = this.isSlow() ? this.bgPerMinute / 2 : this.bgPerMinute;
+      const recent = this._log.filter((p) => p.prio >= 3 && now - p.at < 6e4);
+      if (!recent.length || recent.length < cap) return 0;
+      return Math.max(0, recent[recent.length - cap].at + 6e4 - now);
+    }
+    _waitFor(job, now) {
+      const def = this._kind(job.kind);
+      const baseGap = def.gap;
+      const gap = this.isSlow() ? baseGap * 2.5 + 500 : baseGap;
+      const from = def.prio <= 1 ? this._lastStartAt : Math.max(this._lastStartAt, this._lastDoneAt);
+      const gapWait = Math.max(0, from + gap - now);
+      const extraWait = def.prio >= 3 ? this._extrasWait(now) : 0;
+      return Math.max(gapWait, extraWait);
+    }
+    _kick() {
+      if (this._activeJob) return;
+      if (this._timer) {
+        this.cancel(this._timer);
+        this._timer = null;
+      }
+      if (!this._queue.length) return;
+      this._pump();
+    }
+    _pump() {
+      if (this._activeJob || this._timer) return;
+      this._prune();
+      if (!this._queue.length) return;
+      this._queue.sort((a, b) => a.prio - b.prio || a.n - b.n);
+      const job = this._queue[0];
+      const now = this.now();
+      const pauseWait = this.isPaused() ? this._pausedUntil - now : 0;
+      const wait = Math.max(this._waitFor(job, now), pauseWait);
+      if (wait > 0) {
+        this._timer = this.schedule(() => {
+          this._timer = null;
+          this._pump();
+        }, wait);
+        return;
+      }
+      this._queue.shift();
+      this._activeJob = job;
+      this._run(job);
+    }
+    async _fetchJob(job) {
+      if (this.isFrameMode()) {
+        let html;
+        try {
+          html = await this.frameLoader(job.url, job.ms);
+        } catch (error) {
+          this._pauseForCloudflare(job);
+          throw queueError("Cloudflare check (frame failed)", { cloudflare: true, cause: error });
+        }
+        if (isCloudflareCheck(200, html)) {
+          this._pauseForCloudflare(job);
+          throw queueError("Cloudflare check (HTTP 200)", { cloudflare: true });
+        }
+        return { status: 200, ok: true, html, url: job.url };
+      }
+      const page = await this.request(job.url, { timeoutMs: job.ms, signal: job.signal || void 0 });
+      if (isCloudflareCheck(page.status, page.html, page.mitigated)) {
+        let viaFrame = null;
+        try {
+          viaFrame = await this.frameLoader(job.url, job.ms);
+        } catch {
+        }
+        if (viaFrame && !isCloudflareCheck(200, viaFrame)) {
+          this._frameUntil = this.now() + this.cfFrameMs;
+          return { status: 200, ok: true, html: viaFrame, url: job.url };
+        }
+        this._pauseForCloudflare(job);
+        throw queueError("Cloudflare check (HTTP " + page.status + ")", { cloudflare: true });
+      }
+      return { status: page.status, ok: page.ok, html: page.html, url: page.url || job.url };
+    }
+    _pauseForCloudflare(job) {
+      const now = this.now();
+      this._frameUntil = 0;
+      this._pausedUntil = now + this.cfPauseMs;
+      this._slowUntil = this._pausedUntil + this.cfSlowMs;
+      if (typeof this.onCloudflare === "function") {
+        try {
+          this.onCloudflare({ url: job.url, kind: job.kind, queue: this });
+        } catch (error) {
+          console.debug("[PageQueue] onCloudflare:", error);
+        }
+      }
+    }
+    async _run(job) {
+      this._lastStartAt = this.now();
+      const def = this._kind(job.kind);
+      this._log.push({ at: this._lastStartAt, prio: def.prio, kind: job.kind });
+      try {
+        const result = await this._fetchJob(job);
+        job.resolve(result);
+      } catch (error) {
+        job.reject(error);
+      } finally {
+        this._lastDoneAt = this.now();
+        if (this._activeJob === job) this._activeJob = null;
+        this._kick();
+      }
+    }
+  };
+  var defaultQueue = null;
+  var getPageQueue = () => {
+    if (!defaultQueue) defaultQueue = new PageQueue();
+    return defaultQueue;
+  };
+  var loadPage = (url, kind = "popup", opts = {}) => getPageQueue().loadPage(url, kind, opts);
+  var markCloudflarePassed = () => getPageQueue().markCloudflarePassed();
+
   // src/overlay-parser.js
   var CATEGORY_COLORS = {
     artist: "#ffa500",
@@ -2029,9 +2580,9 @@
     };
     const fetchPostTags = async (postId) => {
       const url = "https://rule34.xxx/index.php?page=post&s=view&id=" + postId;
-      const res = await gmRequest(url, { responseType: "text" });
-      if (res.status !== 200) throw new Error("HTTP " + res.status);
-      const html = res.response;
+      const res = await loadPage(url, "hover", { timeoutMs: 12e3 });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const html = res.html;
       if (typeof html !== "string" || !html.length) throw new Error("Leere Antwort");
       const doc = new DOMParser().parseFromString(html, "text/html");
       return {
@@ -2232,18 +2783,223 @@
     window.addEventListener("replacestate", hideOverlay);
   };
 
+  // src/cloudflare.js
+  var styleInjected = false;
+  var lastCheckUrl = "";
+  var pillDismissed = false;
+  var pillTimer = null;
+  var panelPoll = null;
+  var ensureStyle = () => {
+    if (styleInjected) return;
+    styleInjected = true;
+    try {
+      GM_addStyle(CLOUDFLARE_CSS);
+    } catch {
+    }
+  };
+  var getPill = () => {
+    let pill = document.getElementById("r34th-cf-pill");
+    if (pill) return pill;
+    pill = document.createElement("div");
+    pill.id = "r34th-cf-pill";
+    pill.setAttribute("role", "status");
+    const icon = document.createElement("span");
+    icon.className = "r34th-cf-icon";
+    icon.textContent = "\u{1F6E1}\uFE0F";
+    const text = document.createElement("span");
+    text.className = "r34th-cf-text";
+    const title = document.createElement("b");
+    title.textContent = "Quick check needed";
+    const sub = document.createElement("small");
+    sub.textContent = "Nothing new loads until it's solved.";
+    text.appendChild(title);
+    text.appendChild(sub);
+    const solve = document.createElement("button");
+    solve.type = "button";
+    solve.className = "r34th-cf-solve";
+    solve.textContent = "Solve";
+    solve.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openCloudflarePanel();
+    });
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "r34th-cf-close";
+    close.textContent = "\u2715";
+    close.title = "Hide \u2013 loading stays paused until the check is solved";
+    close.setAttribute("aria-label", "Hide");
+    close.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      pillDismissed = true;
+      hideCloudflarePill();
+    });
+    pill.appendChild(icon);
+    pill.appendChild(text);
+    pill.appendChild(solve);
+    pill.appendChild(close);
+    document.body.appendChild(pill);
+    return pill;
+  };
+  var hideCloudflarePill = () => {
+    if (pillTimer) {
+      clearTimeout(pillTimer);
+      pillTimer = null;
+    }
+    const pill = document.getElementById("r34th-cf-pill");
+    if (pill) pill.remove();
+  };
+  var watchPauseEnd = () => {
+    if (pillTimer) {
+      clearTimeout(pillTimer);
+      pillTimer = null;
+    }
+    if (typeof window === "undefined" || typeof window.setTimeout !== "function") return;
+    const queue = getPageQueue();
+    const wait = Math.max(500, queue.pauseRemaining() + 200);
+    pillTimer = window.setTimeout(() => {
+      pillTimer = null;
+      if (!queue.isPaused()) hideCloudflarePill();
+      else watchPauseEnd();
+    }, wait);
+  };
+  var showCloudflarePill = (loud = true) => {
+    ensureStyle();
+    if (!document.body) return;
+    if (loud) pillDismissed = false;
+    watchPauseEnd();
+    if (pillDismissed) return;
+    const pill = getPill();
+    pill.classList.add("r34th-cf-show");
+  };
+  var cloudflareInline = (text) => {
+    ensureStyle();
+    const box = document.createElement("div");
+    box.className = "r34th-cf-inline";
+    const icon = document.createElement("span");
+    icon.className = "r34th-cf-icon";
+    icon.textContent = "\u{1F6E1}\uFE0F";
+    const label = document.createElement("span");
+    label.className = "r34th-cf-inline-text";
+    label.textContent = text;
+    const solve = document.createElement("button");
+    solve.type = "button";
+    solve.textContent = "Solve check";
+    solve.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openCloudflarePanel();
+    });
+    box.appendChild(icon);
+    box.appendChild(label);
+    box.appendChild(solve);
+    return box;
+  };
+  var cloudflarePassed = () => {
+    markCloudflarePassed();
+    hideCloudflarePill();
+    window.dispatchEvent(new CustomEvent("r34th:cf-passed"));
+  };
+  var openCloudflarePanel = () => {
+    ensureStyle();
+    if (!document.body || document.getElementById("r34th-cf-overlay")) return;
+    const overlay = document.createElement("div");
+    overlay.id = "r34th-cf-overlay";
+    const panel = document.createElement("div");
+    panel.id = "r34th-cf-panel";
+    const head = document.createElement("div");
+    head.className = "r34th-cf-head";
+    const heading = document.createElement("h2");
+    heading.textContent = "Cloudflare check";
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "r34th-cf-panel-close";
+    closeBtn.textContent = "\u2715";
+    closeBtn.title = "Close";
+    closeBtn.setAttribute("aria-label", "Close");
+    head.appendChild(heading);
+    head.appendChild(closeBtn);
+    const note = document.createElement("div");
+    note.className = "r34th-cf-note";
+    note.textContent = "Confirm below that you're not a robot. This window closes by itself once the check is passed, and loading continues where it stopped.";
+    const frame = document.createElement("iframe");
+    frame.className = "r34th-cf-frame";
+    frame.setAttribute("referrerpolicy", "same-origin");
+    const foot = document.createElement("div");
+    foot.className = "r34th-cf-foot";
+    const tabBtn = document.createElement("button");
+    tabBtn.type = "button";
+    tabBtn.textContent = "Open in new tab instead";
+    const doneBtn = document.createElement("button");
+    doneBtn.type = "button";
+    doneBtn.textContent = "I'm done";
+    foot.appendChild(tabBtn);
+    foot.appendChild(doneBtn);
+    panel.appendChild(head);
+    panel.appendChild(note);
+    panel.appendChild(frame);
+    panel.appendChild(foot);
+    overlay.appendChild(panel);
+    const close = () => {
+      if (panelPoll) {
+        clearInterval(panelPoll);
+        panelPoll = null;
+      }
+      overlay.remove();
+    };
+    panelPoll = setInterval(() => {
+      try {
+        const doc = frame.contentDocument;
+        if (!doc || doc.URL === "about:blank" || !doc.documentElement) return;
+        const html = doc.documentElement.outerHTML;
+        if (html.length <= 500) return;
+        if (!isCloudflareCheck(200, html)) {
+          close();
+          cloudflarePassed();
+        }
+      } catch {
+      }
+    }, 1e3);
+    closeBtn.addEventListener("click", close);
+    tabBtn.addEventListener("click", () => {
+      try {
+        window.open(lastCheckUrl || location.href, "_blank", "noopener");
+      } catch {
+      }
+    });
+    doneBtn.addEventListener("click", () => {
+      close();
+      cloudflarePassed();
+    });
+    overlay.addEventListener("click", (e) => {
+      if (e.target === overlay) close();
+    });
+    document.body.appendChild(overlay);
+    frame.src = lastCheckUrl || location.href;
+  };
+  var setupCloudflareUi = () => {
+    ensureStyle();
+    const queue = getPageQueue();
+    queue.onCloudflare = (job) => {
+      lastCheckUrl = job && job.url ? job.url : location.href;
+      showCloudflarePill(true);
+    };
+  };
+
   // src/infinite-scroll.js
   var THROTTLE_MS = 200;
   var FETCH_DELAY_MS = 250;
   var BOTTOM_THRESHOLD = 600;
   var PRELOAD_THRESHOLD = 2200;
-  var RATE_INTERVAL_MS = 500;
-  var FETCH_TIMEOUT_MS = 12e3;
+  var FETCH_TIMEOUT_MS = 3e4;
+  var PRELOAD_TIMEOUT_MS = 12e3;
   var AUTO_CONTINUE_DELAY_MS = 400;
+  var PARK_DISTANCE_PX = 4e3;
   var MAX_RETRIES = 3;
-  var RETRY_BASE_MS = 1e3;
+  var RETRY_BASE_MS = 2500;
   var ROUTE_RECHECK_DEBOUNCE_MS = 150;
-  var backoffDelay = (attempt) => RETRY_BASE_MS * Math.pow(2, attempt);
+  var backoffDelay = (attempt) => RETRY_BASE_MS * (attempt + 1);
   var createTrailingThrottle = (fn, intervalMs, {
     now = Date.now,
     setTimeout: schedule = setTimeout,
@@ -2283,34 +3039,6 @@
       lastRun = -Infinity;
     };
     return trigger;
-  };
-  var fetchPageWithTimeout = async (url, {
-    signal,
-    timeoutMs = FETCH_TIMEOUT_MS,
-    fetchImpl = (...args) => fetch(...args)
-  } = {}) => {
-    const controller = new AbortController();
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-    }, timeoutMs);
-    const onAbort = () => controller.abort();
-    if (signal) {
-      if (signal.aborted) controller.abort();
-      else signal.addEventListener("abort", onAbort, { once: true });
-    }
-    try {
-      const res = await fetchImpl(url, { credentials: "include", signal: controller.signal });
-      if (!res.ok) throw new Error("HTTP " + res.status);
-      return await res.text();
-    } catch (error) {
-      if (timedOut) throw new Error("Request timeout after " + timeoutMs + " ms", { cause: error });
-      throw error;
-    } finally {
-      clearTimeout(timer);
-      if (signal) signal.removeEventListener("abort", onAbort);
-    }
   };
   var getThumbId = (thumb, baseHref = typeof location !== "undefined" ? location.href : void 0) => {
     if (!thumb) return null;
@@ -2374,39 +3102,54 @@
       nodes: kept.flatMap((entry) => entry.nodes || [])
     };
   };
-  var RateLimiter = class {
-    constructor({ minIntervalMs = RATE_INTERVAL_MS } = {}) {
-      this.minIntervalMs = minIntervalMs;
-      this._queue = [];
-      this._active = 0;
-      this._lastRun = 0;
-    }
-    run(task) {
-      return new Promise((resolve, reject) => {
-        this._queue.push({ task, resolve, reject });
-        this._pump();
-      });
-    }
-    async _pump() {
-      if (this._active || this._queue.length === 0) return;
-      this._active = 1;
-      const { task, resolve, reject } = this._queue.shift();
-      try {
-        const wait = Math.max(0, this._lastRun + this.minIntervalMs - Date.now());
-        if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-        this._lastRun = Date.now();
-        resolve(await task());
-      } catch (error) {
-        reject(error);
-      } finally {
-        this._active = 0;
-        this._pump();
-      }
-    }
+  var parkBlock = (block, parked) => {
+    if (!block || !parked || parked.has(block)) return false;
+    const rect = typeof block.getBoundingClientRect === "function" ? block.getBoundingClientRect() : null;
+    const height = rect ? rect.height : 0;
+    const doc = block.ownerDocument || (typeof document !== "undefined" ? document : null);
+    if (!height || !doc || typeof doc.createDocumentFragment !== "function") return false;
+    block.style.height = height + "px";
+    block.querySelectorAll?.("img[src]").forEach((img) => {
+      const src = img.getAttribute("src");
+      if (!src) return;
+      img.dataset.r34thParkedSrc = src;
+      img.removeAttribute("src");
+    });
+    block.querySelectorAll?.("img[srcset], source[srcset]").forEach((el) => {
+      const srcset = el.getAttribute("srcset");
+      if (!srcset) return;
+      el.dataset.r34thParkedSrcset = srcset;
+      el.removeAttribute("srcset");
+    });
+    const fragment = doc.createDocumentFragment();
+    while (block.firstChild) fragment.appendChild(block.firstChild);
+    parked.set(block, fragment);
+    if (block.dataset) block.dataset.r34thParked = "1";
+    block.classList?.add("r34th-page-parked");
+    return true;
+  };
+  var unparkBlock = (block, parked) => {
+    const fragment = parked && parked.get(block);
+    if (!block || !fragment) return false;
+    parked.delete(block);
+    fragment.querySelectorAll?.("img[data-r34th-parked-src]").forEach((img) => {
+      const src = img.dataset.r34thParkedSrc;
+      if (src) img.setAttribute("src", src);
+      delete img.dataset.r34thParkedSrc;
+    });
+    fragment.querySelectorAll?.("[data-r34th-parked-srcset]").forEach((el) => {
+      const srcset = el.dataset.r34thParkedSrcset;
+      if (srcset) el.setAttribute("srcset", srcset);
+      delete el.dataset.r34thParkedSrcset;
+    });
+    block.appendChild(fragment);
+    block.style.height = "";
+    if (block.dataset) delete block.dataset.r34thParked;
+    block.classList?.remove("r34th-page-parked");
+    return true;
   };
   var setupInfiniteScroll = () => {
     GM_addStyle(INFINITE_SCROLL_CSS);
-    const limiter = new RateLimiter();
     const state = {
       baseUrl: null,
       currentPage: 0,
@@ -2419,17 +3162,25 @@
       // { page, thumbs, nodes, entries, isList }
       fetchTimer: null,
       autoContinueTimer: null,
+      retryTimer: null,
+      cfRetryTimer: null,
       routeToken: 0,
       // steigt bei jedem Routenwechsel
       routeAbort: null,
       // AbortController der aktuellen Route
+      cfPassedHandler: null,
+      // wartet auf r34th:cf-passed
+      layout: null,
+      // { firstBlock, blocks, dividers, parked, observer, statusEl }
       pagetualHinted: false,
       paused: false,
       // via Klick auf den Seiten-Indikator pausiert
       retryCount: 0,
       // verbrauchte Retry-Versuche (Backoff-Zähler)
-      retryTimer: null
-      // laufender Retry-Timer (Challenge-/Fehlerseiten)
+      retryBlocked: false,
+      // nach 3 Fehlern: warten auf Klick auf „Retry“
+      challengePending: false
+      // Cloudflare-Hinweis steht, warten aufs Lösen
     };
     let scrollThrottle = null;
     const isScrollable = () => {
@@ -2446,23 +3197,52 @@
         page
       };
     };
+    const getImageList = () => {
+      const existing = state.layout && state.layout.firstBlock;
+      if (existing && existing.isConnected) return existing;
+      return document.querySelector("#content > div.image-list") || document.querySelector("div.image-list");
+    };
+    const clearElement = (el) => {
+      if (!el) return;
+      if (typeof el.replaceChildren === "function") {
+        el.replaceChildren();
+        return;
+      }
+      el.textContent = "";
+    };
+    const createStatusEl = () => {
+      const el = document.createElement("div");
+      el.id = "r34-inf-scroll-status";
+      if (el.dataset) el.dataset.r34thInfAppended = "1";
+      el.style.display = "none";
+      return el;
+    };
     const getStatusEl = () => {
+      if (state.layout && state.layout.statusEl && state.layout.statusEl.isConnected) return state.layout.statusEl;
       let el = document.getElementById("r34-inf-scroll-status");
       if (!el) {
-        el = document.createElement("div");
-        el.id = "r34-inf-scroll-status";
-        document.body.appendChild(el);
+        el = createStatusEl();
+        const list = getImageList();
+        if (list && list.parentNode) list.parentNode.insertBefore(el, list.nextSibling);
+        else document.body.appendChild(el);
       }
+      if (el.dataset) el.dataset.r34thInfAppended = "1";
+      if (state.layout) state.layout.statusEl = el;
       return el;
     };
     const setStatus = (text, cls) => {
       const el = getStatusEl();
-      el.textContent = text || "";
+      clearElement(el);
       el.className = cls || "";
+      el.style.display = "block";
+      if (text) el.textContent = text;
     };
     const clearStatus = () => {
-      const el = document.getElementById("r34-inf-scroll-status");
-      if (el) el.remove();
+      const el = state.layout && state.layout.statusEl || document.getElementById("r34-inf-scroll-status");
+      if (!el) return;
+      clearElement(el);
+      el.className = "";
+      el.style.display = "none";
     };
     const broadcast = () => {
       window.dispatchEvent(new CustomEvent("r34th:inf-state", {
@@ -2483,12 +3263,146 @@
         clearTimeout(state.retryTimer);
         state.retryTimer = null;
       }
+      if (state.cfRetryTimer) {
+        clearTimeout(state.cfRetryTimer);
+        state.cfRetryTimer = null;
+      }
     };
-    const markEndOfResults = () => {
-      state.hasMore = false;
-      state.prefetched = null;
-      state.retryCount = 0;
-      setStatus("\u2014 End of results \u2014");
+    const clearChallengeWait = () => {
+      if (state.cfPassedHandler) {
+        window.removeEventListener("r34th:cf-passed", state.cfPassedHandler);
+        state.cfPassedHandler = null;
+      }
+      if (state.cfRetryTimer) {
+        clearTimeout(state.cfRetryTimer);
+        state.cfRetryTimer = null;
+      }
+      state.challengePending = false;
+    };
+    const makeDivider = (pageNumber, first = false) => {
+      const div = document.createElement("div");
+      div.className = "r34th-page-divider" + (first ? " r34th-first" : "");
+      if (div.dataset) div.dataset.r34thInfAppended = "1";
+      const label = document.createElement("span");
+      label.textContent = "Page " + pageNumber;
+      div.appendChild(label);
+      return div;
+    };
+    const teardownPageLayout = () => {
+      const layout = state.layout;
+      if (!layout) return;
+      if (layout.observer) {
+        try {
+          layout.observer.disconnect();
+        } catch {
+        }
+      }
+      layout.parked.forEach((fragment, block) => {
+        unparkBlock(block, layout.parked);
+      });
+      const detach = (node) => {
+        if (node && node.isConnected && typeof node.remove === "function") node.remove();
+      };
+      layout.blocks.forEach((block) => {
+        if (block !== layout.firstBlock) detach(block);
+      });
+      layout.dividers.forEach(detach);
+      detach(layout.statusEl);
+      const first = layout.firstBlock;
+      if (first) {
+        if (first.classList) first.classList.remove("r34th-page-parked");
+        if (first.style && first.style.height) first.style.height = "";
+        if (first.dataset) {
+          delete first.dataset.r34thParked;
+          delete first.dataset.r34thNear;
+          delete first.dataset.r34thPid;
+          delete first.dataset.r34thBlock;
+        }
+      }
+      state.layout = null;
+    };
+    const ensurePageLayout = () => {
+      const list = getImageList();
+      if (!list) return null;
+      if (state.layout && state.layout.firstBlock === list && list.isConnected) {
+        if (!state.layout.statusEl || !state.layout.statusEl.isConnected) {
+          const status = createStatusEl();
+          const lastBlock = Array.from(state.layout.blocks).pop();
+          const parent2 = lastBlock && lastBlock.parentNode || list.parentNode;
+          if (parent2) {
+            if (lastBlock && lastBlock.parentNode === parent2) parent2.insertBefore(status, lastBlock.nextSibling);
+            else parent2.appendChild(status);
+          } else {
+            document.body.appendChild(status);
+          }
+          state.layout.statusEl = status;
+        }
+        return state.layout;
+      }
+      teardownPageLayout();
+      const info2 = getRouteInfo();
+      const startPid = info2.page * getPerPage();
+      const layout = {
+        firstBlock: list,
+        blocks: /* @__PURE__ */ new Set([list]),
+        dividers: /* @__PURE__ */ new Set(),
+        parked: /* @__PURE__ */ new Map(),
+        observer: null,
+        statusEl: null
+      };
+      if (list.dataset) {
+        list.dataset.r34thPid = String(startPid);
+        list.dataset.r34thBlock = "1";
+      }
+      const parent = list.parentNode;
+      if (parent) {
+        const firstDivider = makeDivider(info2.page + 1, true);
+        parent.insertBefore(firstDivider, list);
+        layout.dividers.add(firstDivider);
+        const status = createStatusEl();
+        parent.insertBefore(status, list.nextSibling);
+        layout.statusEl = status;
+      }
+      if (typeof IntersectionObserver !== "undefined") {
+        layout.observer = new IntersectionObserver((entries) => {
+          entries.forEach((entry) => {
+            const block = entry.target;
+            if (entry.isIntersecting) {
+              if (block.dataset) block.dataset.r34thNear = "1";
+              unparkBlock(block, layout.parked);
+            } else if (block.dataset && block.dataset.r34thNear === "1") {
+              parkBlock(block, layout.parked);
+            }
+          });
+        }, { rootMargin: `${PARK_DISTANCE_PX}px 0px ${PARK_DISTANCE_PX}px 0px` });
+        layout.blocks.forEach((block) => layout.observer.observe(block));
+      }
+      state.layout = layout;
+      return layout;
+    };
+    const collectLoadedIds = () => {
+      const ids = /* @__PURE__ */ new Set();
+      const addThumb = (thumb) => {
+        const id = getThumbId(thumb);
+        if (id) ids.add(id);
+      };
+      document.querySelectorAll("span.thumb").forEach(addThumb);
+      if (state.layout) {
+        state.layout.parked.forEach((fragment) => fragment.querySelectorAll?.("span.thumb").forEach(addThumb));
+      }
+      return ids;
+    };
+    const countLoadedPosts = () => {
+      let count = 0;
+      const addVisible = (thumb) => {
+        if (thumb.closest?.('[data-r34th-hider-hidden="1"]')) return;
+        count++;
+      };
+      document.querySelectorAll("span.thumb").forEach(addVisible);
+      if (state.layout) {
+        state.layout.parked.forEach((fragment) => fragment.querySelectorAll?.("span.thumb").forEach(addVisible));
+      }
+      return count;
     };
     const abortRouteWork = () => {
       state.routeToken++;
@@ -2500,8 +3414,11 @@
       state.preloading = false;
       state.preloadPromise = null;
       state.prefetched = null;
+      state.retryBlocked = false;
       clearTimers();
+      clearChallengeWait();
       if (scrollThrottle) scrollThrottle.cancel();
+      teardownPageLayout();
     };
     const resetForRoute = (info2) => {
       abortRouteWork();
@@ -2511,13 +3428,10 @@
       state.hasMore = true;
       state.paused = false;
       state.retryCount = 0;
-      clearStatus();
+      state.retryBlocked = false;
+      state.challengePending = false;
       broadcast();
     };
-    const fetchPage = (url) => fetchPageWithTimeout(url, {
-      signal: state.routeAbort?.signal,
-      timeoutMs: FETCH_TIMEOUT_MS
-    });
     const canRunPostScripts = () => {
       try {
         const pageWindow = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
@@ -2559,8 +3473,121 @@
       const pid = page * getPerPage();
       return state.baseUrl + (state.baseUrl.includes("?") ? "&" : "?") + "pid=" + pid;
     };
+    const showEndCard = () => {
+      const el = getStatusEl();
+      clearElement(el);
+      el.className = "r34-inf-end";
+      el.style.display = "block";
+      const card = document.createElement("div");
+      card.className = "r34th-end-card";
+      const title = document.createElement("h3");
+      title.textContent = "End of results";
+      const count = countLoadedPosts();
+      const text = document.createElement("p");
+      text.textContent = count ? `That's every post for this search \u2013 ${count} shown.` : "That's every post for this search.";
+      const acts = document.createElement("div");
+      acts.className = "r34th-end-acts";
+      const route = getRoute();
+      const searchUrl = route.page === "post" && route.section === "list" ? currentSearchUrl() : "";
+      if (searchUrl && !isSearchSaved(searchUrl)) {
+        const save = document.createElement("button");
+        save.type = "button";
+        save.textContent = "\u{1F4BE} Save this search";
+        save.title = "Save this search for later (shown in the control panel)";
+        save.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (saveCurrentSearch()) save.remove();
+        });
+        acts.appendChild(save);
+      }
+      const top = document.createElement("button");
+      top.type = "button";
+      top.textContent = "\u2191 Back to the top";
+      top.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        try {
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        } catch {
+          try {
+            window.scrollTo(0, 0);
+          } catch {
+          }
+        }
+      });
+      acts.appendChild(top);
+      card.appendChild(title);
+      card.appendChild(text);
+      card.appendChild(acts);
+      el.appendChild(card);
+    };
+    const markEndOfResults = () => {
+      state.hasMore = false;
+      state.prefetched = null;
+      state.retryCount = 0;
+      state.retryBlocked = false;
+      state.challengePending = false;
+      showEndCard();
+    };
+    const showRetryStatus = (reason) => {
+      const el = getStatusEl();
+      clearElement(el);
+      el.className = "r34-inf-error";
+      el.style.display = "block";
+      const text = document.createElement("span");
+      text.textContent = "Could not load more" + (reason ? " (" + reason + ")" : "") + " \u2013 ";
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "r34-inf-retry-btn";
+      retry.textContent = "Retry";
+      retry.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        state.retryBlocked = false;
+        state.retryCount = 0;
+        clearStatus();
+        loadMore();
+      });
+      el.appendChild(text);
+      el.appendChild(retry);
+    };
+    const handleChallenge = (token) => {
+      clearChallengeWait();
+      state.retryCount = 0;
+      state.challengePending = true;
+      const el = getStatusEl();
+      clearElement(el);
+      el.className = "r34-inf-error r34-inf-cf";
+      el.style.display = "block";
+      el.appendChild(cloudflareInline("Loading more waits for a quick Cloudflare check."));
+      const resume = () => {
+        if (!isCurrent(token) || !state.challengePending) return;
+        clearChallengeWait();
+        clearStatus();
+        loadMore();
+      };
+      state.cfPassedHandler = resume;
+      window.addEventListener("r34th:cf-passed", resume, { once: true });
+      const queue = getPageQueue();
+      const wait = Math.max(1e3, queue.pauseRemaining() + 1e3);
+      state.cfRetryTimer = setTimeout(() => {
+        state.cfRetryTimer = null;
+        resume();
+      }, wait);
+    };
+    const requestPageHtml = async (page, kind, token, timeoutMs) => {
+      const result = await loadPage(pageUrl(page), kind, {
+        signal: state.routeAbort?.signal,
+        timeoutMs,
+        wanted: () => isCurrent(token)
+      });
+      if (!isCurrent(token)) return null;
+      if (!result || !result.ok) throw new Error("HTTP " + (result ? result.status : "?"));
+      return result.html;
+    };
     const preloadNext = () => {
-      if (state.isLoading || state.preloading || !state.hasMore || state.paused || state.retryTimer) return Promise.resolve();
+      if (state.isLoading || state.preloading || !state.hasMore || state.paused || state.retryTimer || state.retryBlocked || state.challengePending || getPageQueue().isPaused()) return Promise.resolve();
       const info2 = getRouteInfo();
       if (!info2.scrollable) return Promise.resolve();
       if (info2.baseUrl !== state.baseUrl) resetForRoute(info2);
@@ -2570,10 +3597,7 @@
       state.preloading = true;
       const preloadPromise = (async () => {
         try {
-          const html = await limiter.run(() => {
-            if (!isCurrent(token)) return null;
-            return fetchPage(pageUrl(page));
-          });
+          const html = await requestPageHtml(page, "preload", token, PRELOAD_TIMEOUT_MS);
           if (html === null || !isCurrent(token)) return;
           parseFavoritesScripts(html);
           const parsed = parseThumbs(html, location.href);
@@ -2586,7 +3610,12 @@
             isList: parsed.isList
           };
         } catch (e) {
-          if (isCurrent(token)) console.debug("[InfiniteScroll] Preload fehlgeschlagen:", e);
+          if (!isCurrent(token)) return;
+          if (e && e.cloudflare) {
+            handleChallenge(token);
+          } else if (!e.cancelled && !e.paused) {
+            console.debug("[InfiniteScroll] Preload fehlgeschlagen:", e);
+          }
         } finally {
           if (state.preloadPromise === preloadPromise) {
             state.preloadPromise = null;
@@ -2598,12 +3627,19 @@
       return preloadPromise;
     };
     const loadMore = async () => {
-      if (state.isLoading || !state.hasMore || state.paused) return;
+      if (state.isLoading || !state.hasMore || state.paused || state.retryBlocked || state.challengePending) return;
       const info2 = getRouteInfo();
       if (!info2.scrollable) return;
       if (info2.baseUrl !== state.baseUrl) resetForRoute(info2);
+      const layout = ensurePageLayout();
+      if (!layout) return;
       const token = state.routeToken;
       state.isLoading = true;
+      if (getPageQueue().isPaused()) {
+        state.isLoading = false;
+        handleChallenge(token);
+        return;
+      }
       setStatus("Loading\u2026", "r34-inf-loading");
       let loaded = false;
       try {
@@ -2614,6 +3650,10 @@
             clearStatus();
             return;
           }
+          if (state.challengePending || getPageQueue().isPaused()) {
+            if (!state.challengePending) handleChallenge(token);
+            return;
+          }
         }
         const page = state.currentPage + 1;
         let parsed;
@@ -2621,21 +3661,14 @@
           parsed = state.prefetched;
           state.prefetched = null;
         } else {
-          const html = await limiter.run(() => {
-            if (!isCurrent(token)) return null;
-            return fetchPage(pageUrl(page));
-          });
+          const html = await requestPageHtml(page, "scroll", token, FETCH_TIMEOUT_MS);
           if (!isCurrent(token)) return;
           if (html === null) return;
           parseFavoritesScripts(html);
           parsed = parseThumbs(html, location.href);
         }
         if (!isCurrent(token)) return;
-        const existingIds = /* @__PURE__ */ new Set();
-        document.querySelectorAll("span.thumb").forEach((t) => {
-          const id = getThumbId(t);
-          if (id) existingIds.add(id);
-        });
+        const existingIds = collectLoadedIds();
         const newIds = parsed.thumbs.map((t) => getThumbId(t)).filter(Boolean);
         const result = classifyLoadResult({ thumbs: parsed.thumbs, isList: parsed.isList, existingIds, newIds });
         if (result === "retry") throw new Error("Keine Listen-Seite (Challenge/Fehler) \u2013 Retry");
@@ -2643,7 +3676,7 @@
           markEndOfResults();
           return;
         }
-        const imageList = document.querySelector("#content > div.image-list") || document.querySelector("div.image-list");
+        const imageList = getImageList();
         if (!imageList) {
           state.hasMore = false;
           clearStatus();
@@ -2654,26 +3687,60 @@
           markEndOfResults();
           return;
         }
-        appendPostNodes(imageList, fresh.nodes);
+        const baseClass = String(layout.firstBlock.className || "").split(/\s+/).filter((c) => c && c !== "r34th-page-block" && c !== "r34th-page-parked").join(" ");
+        const block = document.createElement("div");
+        block.className = baseClass || "image-list";
+        if (!/\bimage-list\b/.test(block.className)) block.className += " image-list";
+        block.classList?.add("r34th-page-block");
+        if (block.dataset) {
+          block.dataset.r34thPid = String(page * getPerPage());
+          block.dataset.r34thInfAppended = "1";
+        }
+        appendPostNodes(block, fresh.nodes);
+        const status = layout.statusEl;
+        const parent = status && status.parentNode || layout.firstBlock.parentNode;
+        if (parent) {
+          const divider = makeDivider(page + 1);
+          if (status && status.parentNode === parent) {
+            parent.insertBefore(divider, status);
+            parent.insertBefore(block, status);
+          } else {
+            parent.appendChild(divider);
+            parent.appendChild(block);
+          }
+          layout.dividers.add(divider);
+          layout.blocks.add(block);
+          if (layout.observer) layout.observer.observe(block);
+        } else {
+          appendPostNodes(layout.firstBlock, fresh.nodes);
+        }
         state.currentPage = page;
         state.retryCount = 0;
+        state.retryBlocked = false;
+        state.challengePending = false;
         broadcast();
         clearStatus();
         loaded = true;
       } catch (e) {
         if (!isCurrent(token)) return;
+        if (e && e.cloudflare) {
+          handleChallenge(token);
+          return;
+        }
         console.debug("[InfiniteScroll] Fehler beim Laden:", e);
+        const reason = String(e && e.message || e).slice(0, 60);
         if (state.retryCount < MAX_RETRIES) {
           const delay = backoffDelay(state.retryCount);
           state.retryCount++;
-          setStatus(`\u26A0\uFE0F Challenge \u2013 Retry in ${delay / 1e3}s\u2026`, "r34-inf-error");
+          setStatus(`Site is busy (${reason}) \u2013 retry in ${Math.round(delay / 1e3)}s\u2026`, "r34-inf-error");
           state.retryTimer = setTimeout(() => {
             state.retryTimer = null;
             loadMore();
           }, delay);
         } else {
           state.retryCount = 0;
-          setStatus("\u26A0\uFE0F Load failed \u2013 scroll to retry", "r34-inf-error");
+          state.retryBlocked = true;
+          showRetryStatus(reason);
         }
       } finally {
         if (isCurrent(token)) state.isLoading = false;
@@ -2687,7 +3754,8 @@
       const info2 = getRouteInfo();
       if (!info2.scrollable) return;
       if (info2.baseUrl !== state.baseUrl) resetForRoute(info2);
-      if (!state.hasMore || state.isLoading || state.paused || state.retryTimer) return;
+      ensurePageLayout();
+      if (!state.hasMore || state.isLoading || state.paused || state.retryTimer || state.retryBlocked || state.challengePending) return;
       const docEl = document.documentElement;
       const remaining = docEl.scrollHeight - (window.innerHeight + window.scrollY);
       if (remaining <= BOTTOM_THRESHOLD) {
@@ -2796,7 +3864,6 @@
         abortRouteWork();
         state.retryCount = 0;
         stopRouteCheck();
-        clearStatus();
       }
     };
     const info = getRouteInfo();
@@ -2819,11 +3886,114 @@
       if (state.paused) {
         clearTimers();
         state.retryCount = 0;
+        state.retryBlocked = false;
         if (scrollThrottle) scrollThrottle.cancel();
       }
       broadcast();
       if (!state.paused) measureNow();
     });
+  };
+
+  // src/support.js
+  var HEALTH_LIMITS = {
+    heapBytes: 12e8,
+    nodes: 15e4,
+    stalls: 30
+  };
+  var evaluateHealth = (snapshot = {}, limits = HEALTH_LIMITS) => {
+    if ((snapshot.heap || 0) > limits.heapBytes) return "memory";
+    if ((snapshot.nodes || 0) > limits.nodes) return "elements";
+    if ((snapshot.stalls || 0) >= limits.stalls) return "stalls";
+    return "";
+  };
+  var setupPerformanceWatch = ({
+    intervalMs = 6e4,
+    limits = HEALTH_LIMITS,
+    win = typeof window !== "undefined" ? window : null,
+    doc = typeof document !== "undefined" ? document : null,
+    perf = typeof performance !== "undefined" ? performance : null
+  } = {}) => {
+    if (!win || !doc) return { check: () => "" };
+    const state = { stalls: [], warned: false, longTasks: 0, longest: 0 };
+    try {
+      if (typeof PerformanceObserver === "function" && (PerformanceObserver.supportedEntryTypes || []).includes("longtask")) {
+        new PerformanceObserver((list) => {
+          list.getEntries().forEach((entry) => {
+            state.longTasks++;
+            state.longest = Math.max(state.longest, Math.round(entry.duration));
+            state.stalls.push(Date.now());
+            if (state.stalls.length > 200) state.stalls.shift();
+          });
+        }).observe({ type: "longtask", buffered: true });
+      }
+    } catch {
+    }
+    const perfCheck = () => {
+      if (state.warned) return "";
+      const now = Date.now();
+      state.stalls = state.stalls.filter((t) => now - t < 12e4);
+      let heap = 0;
+      try {
+        heap = perf && perf.memory && perf.memory.usedJSHeapSize || 0;
+      } catch {
+      }
+      let nodes = 0;
+      try {
+        if (typeof doc.getElementsByTagName === "function") nodes = doc.getElementsByTagName("*").length;
+        else if (typeof doc.querySelectorAll === "function") nodes = doc.querySelectorAll("*").length;
+      } catch {
+      }
+      const why = evaluateHealth({ heap, nodes, stalls: state.stalls.length }, limits);
+      if (!why) return "";
+      state.warned = true;
+      const what = why === "stalls" ? "keeps freezing for a moment" : "is getting heavy";
+      const toast = doc.createElement("div");
+      toast.className = "r34th-health-toast";
+      const text = doc.createElement("span");
+      text.textContent = `This page ${what}. Reloading makes it quick again.`;
+      const reload = doc.createElement("button");
+      reload.type = "button";
+      reload.textContent = "Reload";
+      reload.addEventListener("click", () => {
+        try {
+          (win.location || location).reload();
+        } catch {
+        }
+      });
+      const close = doc.createElement("button");
+      close.type = "button";
+      close.className = "r34th-health-close";
+      close.textContent = "\u2715";
+      close.setAttribute("aria-label", "Close");
+      close.addEventListener("click", () => {
+        try {
+          toast.remove();
+        } catch {
+        }
+      });
+      toast.appendChild(text);
+      toast.appendChild(reload);
+      toast.appendChild(close);
+      try {
+        doc.body.appendChild(toast);
+      } catch {
+      }
+      try {
+        const later = typeof win.setTimeout === "function" ? win.setTimeout.bind(win) : setTimeout;
+        later(() => toast.remove(), 2e4);
+      } catch {
+      }
+      return why;
+    };
+    if (typeof win.setInterval === "function") {
+      try {
+        GM_addStyle(PERF_WATCH_CSS);
+      } catch {
+      }
+      win.setInterval(perfCheck, intervalMs);
+    }
+    if (typeof win.addEventListener === "function") win.addEventListener("r34th:perf-check", perfCheck);
+    return { check: perfCheck };
   };
 
   // src/init.js
@@ -2845,6 +4015,8 @@
     if (CONFIG.restoreDeletedPost) canRestore = await checkApiKey();
     if (CONFIG.favoriteOnMouse) setupFavoriteOnHover();
     if (CONFIG.collapsibleHeader) setupCollapsibleHeader();
+    setupCloudflareUi();
+    setupPerformanceWatch();
     setupControlPanel();
     setupSidebarIntegration();
     if (CONFIG.thumbOverlay) setupThumbOverlay();

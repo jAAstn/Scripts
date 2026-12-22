@@ -7,7 +7,7 @@
 // v5.37-Bug: solche 200er-Seiten wurden fälschlich als "Ende der Ergebnisse"
 // gewertet).
 // Lauf: node test/infinite-scroll.test.mjs
-import { DOMParser } from 'linkedom';
+import { DOMParser, parseHTML } from 'linkedom';
 import {
     parseThumbs,
     classifyLoadResult,
@@ -15,7 +15,8 @@ import {
     filterNewEntries,
     getThumbId,
     createTrailingThrottle,
-    RateLimiter,
+    parkBlock,
+    unparkBlock,
     fetchPageWithTimeout,
 } from '../src/infinite-scroll.js';
 
@@ -232,9 +233,9 @@ console.log('filterNewEntries:');
 // --- backoffDelay -----------------------------------------------------------
 
 console.log('backoffDelay:');
-check('attempt 0 → 1000 ms', backoffDelay(0), 1000);
-check('attempt 1 → 2000 ms', backoffDelay(1), 2000);
-check('attempt 2 → 4000 ms', backoffDelay(2), 4000);
+check('attempt 0 → 2500 ms', backoffDelay(0), 2500);
+check('attempt 1 → 5000 ms', backoffDelay(1), 5000);
+check('attempt 2 → 7500 ms', backoffDelay(2), 7500);
 
 // --- createTrailingThrottle -------------------------------------------------
 
@@ -278,42 +279,45 @@ console.log('createTrailingThrottle:');
     check('reset erlaubt sofortigen Aufruf', calls, 5);
 }
 
-// --- RateLimiter ------------------------------------------------------------
+// --- parkBlock / unparkBlock: Speicher-Verwaltung ----------------------------
 
-console.log('RateLimiter:');
+console.log('parkBlock/unparkBlock:');
 {
-    const limiter = new RateLimiter({ minIntervalMs: 15 });
-    let active = 0;
-    let maxActive = 0;
-    const started = [];
-    const task = (name) => async () => {
-        active++;
-        maxActive = Math.max(maxActive, active);
-        started.push(name);
-        await new Promise(r => setTimeout(r, 5));
-        active--;
-        return name;
-    };
+    const { document } = parseHTML(`<div class="r34th-page-block image-list">
+        <span class="thumb" id="p1"><a href="#"><img src="a.jpg" srcset="a.jpg 1x, a2.jpg 2x"></a></span>
+        <span class="thumb" id="p2"><a href="#"><img src="b.jpg"></a></span>
+    </div>`);
+    const block = document.querySelector('.r34th-page-block');
+    block.getBoundingClientRect = () => ({ height: 321 });
+    const parked = new Map();
 
-    const first = await limiter.run(task('A'));
-    // B startet erst nach dem Mindestabstand; C kommt währenddessen in die Queue.
-    // Der alte _pump-Bug hätte B und C gleichzeitig gestartet.
-    const second = limiter.run(task('B'));
-    const third = limiter.run(task('C'));
-    const results = await Promise.all([second, third]);
-    check('Ergebnisse in Reihenfolge', [first, ...results], ['A', 'B', 'C']);
-    check('nie mehr als 1 Task gleichzeitig', maxActive, 1);
-    check('Startreihenfolge', started, ['A', 'B', 'C']);
+    check('parkBlock parkt Block', parkBlock(block, parked), true);
+    check('Höhe bleibt als Inline-Style', block.style.height, '321px');
+    check('Kinder aus dem DOM entfernt', block.children.length, 0);
+    check('keine Bilder mehr im Block', block.querySelectorAll('img').length, 0);
+    check('Park-Flag gesetzt', block.dataset.r34thParked, '1');
+    const fragment = parked.get(block);
+    check('Fragment hält Parkinhalt', !!fragment, true);
+    check('Fragment enthält 2 Thumbs', fragment.querySelectorAll('span.thumb').length, 2);
+    check('img src im Fragment freigegeben', fragment.querySelector('img').hasAttribute('src'), false);
+    check('img src im Fragment gespeichert', fragment.querySelector('img').getAttribute('data-r34th-parked-src'), 'a.jpg');
+    check('srcset gespeichert', fragment.querySelector('img').getAttribute('data-r34th-parked-srcset'), 'a.jpg 1x, a2.jpg 2x');
+    check('bereits geparkt → false', parkBlock(block, parked), false);
 
-    let rejected = false;
-    try {
-        await limiter.run(async () => { throw new Error('boom'); });
-    } catch (e) {
-        rejected = e.message === 'boom';
-    }
-    check('Fehler wird weitergegeben', rejected, true);
-    const afterFail = await limiter.run(async () => 'ok');
-    check('Queue läuft nach Fehler weiter', afterFail, 'ok');
+    check('unparkBlock stellt her', unparkBlock(block, parked), true);
+    check('Höhe freigegeben', block.style.height, '');
+    check('Kinder wieder im Block', block.querySelectorAll('span.thumb').length, 2);
+    check('img src wiederhergestellt', block.querySelector('img').getAttribute('src'), 'a.jpg');
+    check('srcset wiederhergestellt', block.querySelector('img').getAttribute('srcset'), 'a.jpg 1x, a2.jpg 2x');
+    check('Park-Attribute bereinigt', block.querySelector('img').hasAttribute('data-r34th-parked-src'), false);
+    check('Park-Flag entfernt', block.dataset.r34thParked, undefined);
+    check('nicht geparkt → false', unparkBlock(block, parked), false);
+
+    const { document: doc2 } = parseHTML('<div class="r34th-page-block"><span class="thumb">x</span></div>');
+    const flat = doc2.querySelector('.r34th-page-block');
+    flat.getBoundingClientRect = () => ({ height: 0 });
+    check('Höhe 0 → nicht parken', parkBlock(flat, new Map()), false);
+    check('null → nicht parken', parkBlock(null, new Map()), false);
 }
 
 // --- fetchPageWithTimeout ---------------------------------------------------

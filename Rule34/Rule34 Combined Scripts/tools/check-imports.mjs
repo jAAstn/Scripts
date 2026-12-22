@@ -13,8 +13,12 @@ const EXPORTS = {
     'sidebar.js': ['setupSidebarIntegration', 'refreshBlacklistedSidebar'],
     'panel.js': ['setupControlPanel'],
     'overlay.js': ['setupThumbOverlay'],
-    'infinite-scroll.js': ['setupInfiniteScroll'],
-    'css.js': ['TAG_CSS', 'HEADER_CSS', 'PAGE_INDICATOR_CSS', 'BLACKLIST_CSS', 'PANEL_CSS', 'API_MODAL_CSS', 'OVERLAY_CSS', 'INFINITE_SCROLL_CSS'],
+    'infinite-scroll.js': ['setupInfiniteScroll', 'backoffDelay', 'createTrailingThrottle', 'fetchPageWithTimeout', 'getThumbId', 'parseThumbs', 'classifyLoadResult', 'filterNewEntries', 'parkBlock', 'unparkBlock'],
+    'css.js': ['TAG_CSS', 'HEADER_CSS', 'PAGE_INDICATOR_CSS', 'BLACKLIST_CSS', 'PANEL_CSS', 'API_MODAL_CSS', 'OVERLAY_CSS', 'INFINITE_SCROLL_CSS', 'CLOUDFLARE_CSS', 'PERF_WATCH_CSS'],
+    'page-queue.js': ['REQUEST_TIMEOUT_MS', 'BG_PER_MINUTE', 'CF_PAUSE_MS', 'CF_SLOW_MS', 'CF_FRAME_MS', 'PAGE_KINDS', 'isCloudflareCheck', 'requestHtml', 'fetchPageWithTimeout', 'loadViaFrame', 'PageQueue', 'getPageQueue', 'loadPage', 'isCloudflarePaused', 'markCloudflarePassed'],
+    'cloudflare.js': ['setupCloudflareUi', 'showCloudflarePill', 'hideCloudflarePill', 'cloudflareInline', 'cloudflarePassed', 'openCloudflarePanel'],
+    'saved-searches.js': ['normalizeSearchUrl', 'parseSavedSearches', 'labelForSavedSearch', 'currentSearchUrl', 'getSavedSearches', 'notifySavedSearchesChanged', 'isSearchSaved', 'saveSearch', 'removeSavedSearch', 'saveCurrentSearch'],
+    'support.js': ['HEALTH_LIMITS', 'evaluateHealth', 'setupPerformanceWatch'],
 };
 
 const files = Object.keys(EXPORTS);
