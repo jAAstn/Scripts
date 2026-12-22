@@ -425,21 +425,25 @@
 
   // src/css.js
   var TAG_CSS = [
-    ".r34-btn:focus-visible{outline:2px solid #6cf;outline-offset:1px}",
-    ".r34-btn{margin-top:4px;width:100%;cursor:pointer;font-size:12px;background:#333;color:#fff;border:1px solid #555;padding:5px 8px;border-radius:3px;transition:background .15s;box-sizing:border-box;text-align:center}",
-    ".r34-btn:hover{background:#444}",
-    ".r34-btn:active{filter:brightness(1.2)}",
-    ".r34-modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:100000;display:flex;align-items:center;justify-content:center;font-family:ui-sans-serif,system-ui,sans-serif}",
-    ".r34-modal-box{background:#222;color:#fff;border:1px solid #444;border-radius:6px;padding:14px 16px;min-width:340px;max-width:90vw;max-height:none;overflow-y:auto;box-shadow:0 6px 18px rgba(0,0,0,.5);width:800px}",
-    ".r34-modal-box h3{margin:0 0 8px;font-size:14px}",
-    ".r34-modal-box textarea{width:100%;height:800px;min-height:9em;background:#1a1a1a;color:#fff;border:1px solid #444;border-radius:3px;padding:6px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;resize:vertical;box-sizing:border-box;}",
-    ".r34-modal-box .r34-pill{display:inline-block;background:#1a1a1a;padding:2px 6px;border-radius:10px;font-size:11px;margin:2px;color:#ddd}",
-    ".r34-modal-box .actions{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}",
-    ".r34-modal-box .hint{font-size:11px;color:#aaa;margin-top:8px;line-height:1.45}",
-    ".r34-modal-box .r34-check{display:flex;align-items:flex-start;gap:6px;font-size:12px;margin:8px 0 0;cursor:pointer;line-height:1.4}",
-    ".r34-modal-box .r34-check input{margin:1px 0 0;flex:none}",
-    ".r34-modal-box code{background:#1a1a1a;padding:1px 4px;border-radius:2px;color:#cfc}",
-    ".r34-tag-list{background:#1a1a1a;padding:6px 8px;border-radius:3px;max-height:14em;overflow-y:auto;font-size:11px;margin:6px 0;line-height:1.4}"
+    ".r34-btn:focus-visible{outline:2px solid #8b3dff!important;outline-offset:2px!important}",
+    '.r34-btn{margin-top:4px;width:100%;cursor:pointer;font:600 12.5px/1.2 system-ui,-apple-system,"Segoe UI",sans-serif!important;background:rgba(255,255,255,.06)!important;color:#e8e8ee!important;border:1px solid rgba(255,255,255,.12)!important;padding:9px 12px;border-radius:10px;transition:border-color .15s,background-color .15s,filter .15s;box-sizing:border-box;text-align:center;white-space:nowrap}',
+    ".r34-btn:hover{border-color:#ff5f8f!important;background:rgba(255,255,255,.09)!important}",
+    ".r34-btn:active{filter:brightness(1.12)}",
+    '.r34-modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:100000;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}',
+    '.r34-modal-box{background:#17161c!important;color:#e8e8ee!important;border:1px solid rgba(255,255,255,.08)!important;border-radius:16px;padding:18px 20px;min-width:340px;max-width:min(800px,calc(100vw - 32px));max-height:calc(100vh - 48px);overflow-y:auto;box-shadow:0 30px 80px rgba(0,0,0,.7);width:800px;font:13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}',
+    ".r34-modal-box h3{margin:0 0 10px!important;font-size:17px!important;font-weight:800;color:#fff!important}",
+    ".r34-modal-box textarea{width:100%;height:min(58vh,520px);min-height:9em;background:#121116!important;color:#e8e8ee!important;border:1px solid rgba(255,255,255,.12)!important;border-radius:10px;padding:10px;font-family:ui-monospace,Menlo,Consolas,monospace!important;font-size:12px!important;resize:vertical;box-sizing:border-box;margin-top:8px}",
+    ".r34-modal-box textarea:focus{outline:none;border-color:#8b3dff!important}",
+    ".r34-modal-box .r34-pill{display:inline-block;background:rgba(255,255,255,.06);padding:3px 8px;border-radius:999px;font-size:11px;margin:2px;color:#dcdce0}",
+    ".r34-modal-box .actions{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}",
+    ".r34-modal-box .hint{font-size:11.5px;color:#9a9aa3;margin-top:8px;line-height:1.45}",
+    ".r34-modal-box .r34-check{display:flex;align-items:flex-start;gap:8px;font-size:12px;margin:8px 0 0;cursor:pointer;line-height:1.45;color:#c9c9d1}",
+    ".r34-modal-box .r34-check input{margin:2px 0 0;flex:none;accent-color:#8b3dff}",
+    ".r34-modal-box code{background:#121116;padding:1px 5px;border-radius:4px;color:#9fe3b8}",
+    ".r34-tag-list{background:#121116;padding:8px 10px;border-radius:10px;max-height:14em;overflow-y:auto;font-size:11px;margin:6px 0;line-height:1.5}",
+    // Letzter Knopf (Save / Merge) ist die Hauptaktion im Modal.
+    ".r34-modal-box .actions .r34-btn:last-child{margin-top:0;background:linear-gradient(135deg,#ff5f8f,#8b3dff)!important;border-color:transparent!important;color:#fff!important}",
+    ".r34-modal-box .actions .r34-btn:last-child:hover{filter:brightness(1.1)}"
   ].join("\n");
   var HEADER_CSS = [
     "#header{transition:height .3s ease;overflow:hidden}",
@@ -448,22 +452,98 @@
   var PAGE_INDICATOR_CSS = "#page-indicator{position:fixed;bottom:10px;right:10px;background:rgba(30,30,30,.9);color:#fff;padding:6px 12px;border-radius:20px;font-size:13px;font-family:monospace;z-index:9999;pointer-events:auto;cursor:pointer;backdrop-filter:blur(5px);border:1px solid #444;box-shadow:0 2px 8px rgba(0,0,0,.3);display:none}";
   var BLACKLIST_CSS = "span.thumb:has(img.blacklist-img),.blacklisted-image.thumb,span.blacklisted-image{display:none!important}";
   var PANEL_CSS = [
-    ".r34-panel-btn{position:absolute;z-index:10000;padding:4px 8px;font-size:16px;background:#222;color:#eee;border:1px solid #444;border-radius:0px;cursor:move;user-select:none;width:278px!important;left:100px!important;top:1px!important;border-bottom-width:0px;height:31px;}",
-    ".r34-panel{position:absolute;background:#222;color:#eee;padding:10px;border-radius:0;font-size:12px;z-index:9999;display:none;font-family:sans-serif;border:1px solid #555;top:27px!important;width:255.859px!important;left:100px!important;padding-top:5px;}",
-    ".r34-panel form label{display:block;margin-bottom:2px;cursor:pointer}",
-    ".r34-panel form input{margin-right:8px}",
-    ".r34-panel form strong{color:#0af;display:block;border-bottom:1px solid #444;padding-bottom:0;margin-bottom:0}",
-    ".r34-panel button{margin-top:4px;padding:2px 5px;color:#fff;border:none;border-radius:0;cursor:pointer;margin-right:4px;}",
-    ".r34-panel .save-btn{background:#0af}",
-    ".r34-panel .cancel-btn{background:#444}",
-    ".tooltip-info{cursor:help;margin-left:4px;opacity:.7}",
-    ".tooltip-info:hover{opacity:1}",
-    ".r34-saved-list{display:flex;flex-direction:column;gap:3px;margin-top:5px;max-height:130px;overflow-y:auto}",
-    ".r34-saved-row{display:flex;align-items:center;gap:4px}",
-    ".r34-saved-row a{flex:1;color:#9cf;font-size:11px;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
-    ".r34-saved-row a:hover{text-decoration:underline}",
-    ".r34-saved-remove{background:transparent!important;border:1px solid #555!important;color:#bbb!important;border-radius:50%!important;width:18px;height:18px;line-height:14px;padding:0!important;margin:0!important;font-size:10px;flex:none}",
-    ".r34-saved-remove:hover{color:#fff!important;border-color:#888!important}"
+    // Schwebender Auslöser
+    '.r34-panel-btn{position:absolute;z-index:10000;display:inline-flex;align-items:center;gap:8px;padding:7px 14px 7px 8px;font:600 13px/1 system-ui,-apple-system,"Segoe UI",sans-serif!important;background:#17161c!important;color:#e8e8ee!important;border:1px solid rgba(255,255,255,.12)!important;border-radius:999px;cursor:move;user-select:none;box-shadow:0 6px 18px rgba(0,0,0,.45);transition:border-color .15s,background-color .15s}',
+    ".r34-panel-btn:hover{border-color:#ff5f8f!important;background:#1d1b25!important}",
+    ".r34-panel-btn:focus-visible{outline:2px solid #8b3dff;outline-offset:2px}",
+    ".r34-panel-btn-gear{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:linear-gradient(135deg,#ff5f8f,#8b3dff);color:#fff;font-size:13px;line-height:1}",
+    // Overlay + Fenster
+    ".r34-panel-overlay{position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box}",
+    '.r34-panel{box-sizing:border-box;width:min(860px,calc(100vw - 32px));height:min(640px,calc(100vh - 48px));display:grid;grid-template-columns:220px minmax(0,1fr);border-radius:18px;overflow:hidden;background:#17161c!important;border:1px solid rgba(255,255,255,.08)!important;box-shadow:0 30px 80px rgba(0,0,0,.7);color:#e8e8ee!important;font:13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;text-align:left}',
+    ".r34-panel *{box-sizing:border-box}",
+    // Navigation links
+    ".r34-panel-nav{display:flex;flex-direction:column;gap:4px;padding:18px 12px;background:#121116!important;border-right:1px solid rgba(255,255,255,.06)!important;min-height:0;overflow-y:auto}",
+    ".r34-panel-brand{display:flex;align-items:center;gap:10px;padding:0 6px 14px}",
+    ".r34-panel-logo{flex:none;width:36px;height:36px;border-radius:10px;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#ff5f8f,#8b3dff)!important;color:#fff!important;font:800 12px/1 system-ui,sans-serif;letter-spacing:.3px}",
+    ".r34-panel-brand b{display:block;font-size:14px;line-height:1.2;color:#fff!important}",
+    ".r34-panel-brand span{font-size:11px;color:#9a9aa3!important}",
+    ".r34-panel-nav nav{display:flex;flex-direction:column;gap:2px}",
+    '.r34-panel-nav nav button{display:flex;align-items:center;gap:10px;width:100%;height:36px;padding:0 10px!important;border:none!important;border-radius:9px;background:transparent!important;color:#b8b8c2!important;font:600 13px/1 system-ui,-apple-system,"Segoe UI",sans-serif!important;text-align:left;cursor:pointer}',
+    ".r34-panel-nav nav button svg{flex:none;display:block;opacity:.8}",
+    ".r34-panel-nav nav button:hover{background:rgba(255,255,255,.05)!important;color:#fff!important}",
+    ".r34-panel-nav nav button.r34-on{background:rgba(255,95,143,.14)!important;color:#ff8fb0!important}",
+    ".r34-panel-nav nav button.r34-on svg{opacity:1}",
+    ".r34-panel-safe{margin-top:auto;display:flex;gap:8px;align-items:flex-start;padding:10px;border-radius:10px;font-size:11px;line-height:1.4;color:#9fd9b4!important;background:rgba(46,160,90,.08)!important}",
+    ".r34-panel-safe svg{flex:none;width:15px;height:15px;margin-top:1px}",
+    // Hauptbereich
+    ".r34-panel-main{display:flex;flex-direction:column;min-width:0;min-height:0}",
+    ".r34-panel-head{display:flex;align-items:center;gap:10px;padding:18px 22px 10px}",
+    '.r34-panel-head h2{margin:0!important;flex:1;font:800 19px/1.2 system-ui,-apple-system,"Segoe UI",sans-serif!important;color:#fff!important}',
+    ".r34-panel-search{width:210px;max-width:45%;height:30px;padding:0 10px;border-radius:8px;font:400 12.5px system-ui,sans-serif;background:#1a1a1f!important;border:1px solid #34343c!important;color:#e6e6ea!important}",
+    ".r34-panel-search:focus{outline:none;border-color:#8b3dff!important}",
+    ".r34-panel-x{flex:none;width:32px;height:32px;padding:0!important;border-radius:10px;border:none!important;background:rgba(255,255,255,.06)!important;color:#e8e8ee!important;font-size:14px;cursor:pointer}",
+    ".r34-panel-x:hover{background:rgba(255,255,255,.12)!important}",
+    ".r34-panel-body{flex:1;min-height:0;overflow-y:auto;padding:4px 22px 18px}",
+    ".r34-panel-page{display:flex;flex-direction:column;gap:12px}",
+    ".r34-panel-card{border-radius:14px;background:rgba(255,255,255,.03)!important;border:1px solid rgba(255,255,255,.07)!important}",
+    ".r34-panel-row{display:flex;align-items:center;gap:14px;min-height:52px;padding:8px 14px;border-top:1px solid rgba(255,255,255,.06)!important}",
+    ".r34-panel-row:first-child{border-top:none!important}",
+    ".r34-panel-label{flex:1;min-width:0;display:flex;flex-direction:column;cursor:pointer;color:#e8e8ee!important}",
+    ".r34-panel-label.r34-panel-plain-label{cursor:default}",
+    ".r34-panel-label span{font-weight:600;font-size:13px;white-space:normal!important;color:#e8e8ee!important}",
+    ".r34-panel-label small{font-size:11.5px;line-height:1.4;margin-top:1px;color:#9a9aa3!important;white-space:normal!important}",
+    ".r34-panel-ctl{flex:none;display:flex;align-items:center;gap:6px}",
+    // Schalter (wie steamy34: graue Spur, Pink-Lila-Verlauf wenn an)
+    ".r34-sw{position:relative;display:inline-block;width:40px;height:22px;cursor:pointer}",
+    ".r34-sw input{position:absolute;opacity:0;width:0;height:0}",
+    ".r34-sw-track{position:absolute;inset:0;border-radius:999px;background:#3a3a44!important;transition:background-color .15s}",
+    '.r34-sw-track::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.4);transition:transform .15s}',
+    ".r34-sw input:checked + .r34-sw-track{background:linear-gradient(135deg,#ff5f8f,#8b3dff)!important}",
+    ".r34-sw input:checked + .r34-sw-track::after{transform:translateX(18px)}",
+    ".r34-sw input:focus-visible + .r34-sw-track{outline:2px solid #8b3dff;outline-offset:2px}",
+    // Buttons
+    '.r34-panel-action{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:34px;padding:0 14px;border-radius:10px;border:1px solid rgba(255,255,255,.12)!important;background:rgba(255,255,255,.06)!important;color:#e8e8ee!important;font:600 12.5px/1 system-ui,-apple-system,"Segoe UI",sans-serif!important;white-space:nowrap;cursor:pointer}',
+    ".r34-panel-action:hover{border-color:#ff5f8f!important}",
+    ".r34-panel-action.r34-primary{border:none!important;background:linear-gradient(135deg,#ff5f8f,#8b3dff)!important;color:#fff!important;padding:0 20px}",
+    ".r34-panel-pillbtn{display:inline-flex;align-items:center;justify-content:center;min-width:112px;height:32px;padding:0 14px;border-radius:999px;border:1px solid rgba(255,255,255,.14)!important;background:rgba(255,255,255,.06)!important;color:#e8e8ee!important;font:600 12px/1 system-ui,sans-serif!important;cursor:pointer}",
+    ".r34-panel-pillbtn:hover{border-color:#ff5f8f!important}",
+    ".r34-panel-pillbtn:disabled{opacity:.55;cursor:not-allowed}",
+    ".r34-panel-hint{display:flex;align-items:flex-start;gap:8px;padding:10px 14px;font-size:11.5px;line-height:1.45;color:#ffcf8a!important;border-top:1px solid rgba(255,255,255,.06)!important}",
+    ".r34-panel-empty{padding:18px 16px;font-size:12.5px;line-height:1.5;color:#9a9aa3!important}",
+    ".r34-panel-empty b{color:#e8e8ee!important}",
+    // Info-Seite (Help)
+    ".r34-panel-plain{padding:4px 16px 14px}",
+    ".r34-panel-cardhead{margin:14px 0 4px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:#ff8fa3!important}",
+    ".r34-panel-plain p{margin:0 0 10px!important;font-size:12.5px;line-height:1.5;color:#c9c9d1!important}",
+    ".r34-panel-plain kbd{display:inline-block;padding:1px 5px;border:1px solid rgba(255,255,255,.2);border-bottom-width:2px;border-radius:4px;background:rgba(255,255,255,.04);font:700 11px/1.4 ui-monospace,Consolas,monospace;color:#e8e8ee}",
+    ".r34-panel-plain .r34-panel-ver{font-size:11.5px;color:#9a9aa3!important;opacity:.7}",
+    ".r34-panel-keys{white-space:nowrap}",
+    // Fußzeile
+    ".r34-panel-foot{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:12px 22px;border-top:1px solid rgba(255,255,255,.07)!important}",
+    ".r34-panel-dirty{margin-right:auto;font-size:12px;color:#ffcf8a!important}",
+    // Gespeicherte Suchen
+    ".r34-saved-list{display:flex;flex-direction:column;gap:2px;padding:4px}",
+    ".r34-saved-row{display:flex;align-items:center;gap:6px;padding:6px 8px;border-radius:9px}",
+    ".r34-saved-row:hover{background:rgba(255,255,255,.04)}",
+    ".r34-saved-row a{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#8ab4f8!important;font-size:12.5px;text-decoration:none!important}",
+    ".r34-saved-row a:hover{text-decoration:underline!important}",
+    ".r34-saved-remove{flex:none;width:24px;height:24px;padding:0!important;border-radius:50%;border:1px solid rgba(255,255,255,.14)!important;background:transparent!important;color:#b8b8c2!important;font-size:10px;line-height:1;cursor:pointer}",
+    ".r34-saved-remove:hover{color:#fff!important;border-color:#ff4d6d!important}",
+    // Suche + Trefferliste
+    ".r34-panel-results{padding:4px!important}",
+    ".r34-panel-hit{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1px 12px;width:100%;padding:9px 12px!important;border:none!important;border-radius:8px;background:none!important;color:inherit!important;font:inherit!important;text-align:left;cursor:pointer}",
+    ".r34-panel-hit:hover,.r34-panel-hit:focus-visible{background:rgba(255,255,255,.05)!important}",
+    ".r34-panel-hit b{font-weight:600;font-size:13px;color:#fff!important}",
+    ".r34-panel-hit small{grid-column:1;font-size:11.5px;color:#9a9aa3!important}",
+    ".r34-panel-hit em{grid-column:2;grid-row:1/span 2;align-self:center;font-style:normal;font-size:11px;color:#9a9aa3!important;white-space:nowrap}",
+    ".r34-panel-nohit{margin:0!important;padding:14px;color:#9a9aa3!important}",
+    "@keyframes r34-panel-flash{0%,40%{background-color:rgba(255,95,143,.18)}100%{background-color:transparent}}",
+    ".r34-panel-row.r34-panel-flash{animation:r34-panel-flash 1.8s ease-out}",
+    // Fokus-Ring (Tastatur)
+    ".r34-panel button:focus-visible,.r34-panel a:focus-visible{outline:2px solid #8b3dff!important;outline-offset:2px!important}",
+    // Schmale Bildschirme: Navigation wird eine waagerechte Leiste
+    "@media (max-width:640px){.r34-panel-overlay{padding:12px}.r34-panel{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);height:min(640px,calc(100vh - 24px))}.r34-panel-nav{flex-direction:row;min-width:0;max-width:100%;overflow-x:auto;padding:10px;border-right:none!important;border-bottom:1px solid rgba(255,255,255,.06)!important}.r34-panel-brand,.r34-panel-safe{display:none}.r34-panel-nav nav{flex-direction:row;flex:none;min-width:0}.r34-panel-nav nav button{width:auto;flex:none;padding:0 12px!important;white-space:nowrap}.r34-panel-head{padding:12px 16px 8px}.r34-panel-head h2{font-size:17px!important}.r34-panel-search{width:130px}.r34-panel-body{padding:4px 16px 14px}.r34-panel-row{gap:10px;padding:8px 12px}.r34-panel-foot{padding:10px 16px}}",
+    "@media (prefers-reduced-motion:reduce){.r34-panel-row.r34-panel-flash{animation:none}}"
   ].join("\n");
   var WEBM_HIDE_CSS = [
     "span.thumb:has(img.webm-thumb){display:none!important}",
@@ -1861,7 +1941,69 @@
     return saveSearch(url);
   };
 
+  // src/version.js
+  var VERSION = "5.45";
+
   // src/panel.js
+  var PANEL_TAB_KEY = "r34_panel_tab";
+  var ICONS = {
+    core: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
+    performance: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg>',
+    visual: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 16l5-5 4 4 3-3 6 6" stroke-linecap="round"/></svg>',
+    smartskip: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.4" fill="currentColor"/></svg>',
+    saved: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6 3h12v18l-6-4-6 4z"/></svg>',
+    help: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.4"/><circle cx="12" cy="17" r=".8" fill="currentColor"/></svg>',
+    lock: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>'
+  };
+  var FEATURE_GROUPS = [
+    {
+      id: "core",
+      title: "Core",
+      icon: ICONS.core,
+      keys: ["favoriteOnMouse", "removeDuplicates", "removeAnnoyances", "fixPaginatorLinks", "removePidParameter", "restoreDeletedPost", "infiniteScroll"]
+    },
+    {
+      id: "performance",
+      title: "Performance",
+      icon: ICONS.performance,
+      keys: ["nativeLazyLoading"]
+    },
+    {
+      id: "visual",
+      title: "Visual",
+      icon: ICONS.visual,
+      keys: ["collapsibleHeader", "hideBlacklisted", "hideEmptyThumbSpans", "faviconChanger", "pageIndicator", "removeThumbTitles", "cleanupFavoritesArtifacts", "favoriteMarker", "thumbOverlay"]
+    }
+  ];
+  var DESCRIPTIONS = {
+    favoriteOnMouse: "Favorisieren mit Seitentaste (X1)",
+    removeDuplicates: "Entfernt doppelte Thumbnails auf der Seite",
+    removeAnnoyances: "Entfernt Werbung und st\xF6rende Elemente",
+    fixPaginatorLinks: "Repariert defekte Paginierungs-Links",
+    removePidParameter: "Entfernt unn\xF6tige PID-Parameter aus URLs",
+    restoreDeletedPost: "Stellt gel\xF6schte Posts \xFCber die API wieder her",
+    nativeLazyLoading: "Aktiviert natives Lazy Loading f\xFCr Bilder",
+    collapsibleHeader: "Header klappt automatisch ein/aus",
+    hideBlacklisted: "Versteckt geblacklistete Inhalte",
+    hideEmptyThumbSpans: "Entfernt leere Thumbnail-Container",
+    faviconChanger: "\xC4ndert das Favicon je nach Seite",
+    pageIndicator: "Zeigt aktuelle Seitennummer an",
+    removeThumbTitles: "Entfernt Tooltips von Thumbnails",
+    cleanupFavoritesArtifacts: "R\xE4umt L\xFCcken/Reste auf Favoriten-Seiten auf",
+    favoriteMarker: "Markiert favorisierte Posts auf Suchergebnis-Seiten",
+    thumbOverlay: "Zeigt Tags beim Hovern \xFCber Thumbnails",
+    infiniteScroll: "L\xE4dt Suchergebnis-Seiten automatisch nach (ersetzt Pagetual)"
+  };
+  var featureLabel = (key) => key.replace(/([A-Z])/g, " $1").replace(/^./, (str) => str.toUpperCase());
+  var setClass = (el, cls, on) => {
+    if (!el || !el.classList) return;
+    if (on) {
+      if (typeof el.classList.toggle === "function") el.classList.toggle(cls, true);
+      else if (typeof el.classList.add === "function") el.classList.add(cls);
+    } else if (typeof el.classList.remove === "function") {
+      el.classList.remove(cls);
+    }
+  };
   var setupControlPanel = () => {
     GM_addStyle(PANEL_CSS);
     const storedPos = readJson("r34_button_pos", {});
@@ -1869,44 +2011,235 @@
       top: Number.isFinite(Number(storedPos?.top)) ? Number(storedPos.top) : 10,
       left: Number.isFinite(Number(storedPos?.left)) ? Number(storedPos.left) : 162
     };
-    let isVisible = safeStorageGet("r34_button_visible") !== "false";
+    const isVisible = safeStorageGet("r34_button_visible") !== "false";
     const toggleBtn = document.createElement("button");
-    toggleBtn.textContent = "R34 Panel\u2699\uFE0F";
+    toggleBtn.type = "button";
     toggleBtn.className = "r34-panel-btn";
+    toggleBtn.title = "Open settings (Alt+P hides or shows this button)";
+    toggleBtn.setAttribute("aria-label", "Open settings");
+    toggleBtn.setAttribute("aria-controls", "r34-panel-overlay");
+    toggleBtn.setAttribute("aria-expanded", "false");
+    toggleBtn.innerHTML = '<span class="r34-panel-btn-gear">\u2699</span><span class="r34-panel-btn-label">R34 Panel</span>';
     const setPos = (el, left, top) => {
       el.style.setProperty("left", `${left}px`, "important");
       el.style.setProperty("top", `${top}px`, "important");
     };
     setPos(toggleBtn, savedPos.left, savedPos.top);
+    const overlay = document.createElement("div");
+    overlay.id = "r34-panel-overlay";
+    overlay.className = "r34-panel-overlay";
+    overlay.style.display = "none";
     const panel = document.createElement("div");
     panel.className = "r34-panel";
-    const smartSkip = document.createElement("div");
-    smartSkip.className = "r34-panel-section";
-    smartSkip.style.borderBottom = "1px solid #444";
-    smartSkip.style.marginBottom = "8px";
-    smartSkip.style.paddingBottom = "8px";
-    smartSkip.innerHTML = [
-      "<strong>SmartSkip+</strong>",
-      '<button id="toggleSkip" class="r34-btn" type="button">' + (TAG.getEnabled() ? "Disable \u{1F534}" : "Enable \u{1F7E2}") + "</button>",
-      '<button id="editTags" class="r34-btn" type="button">Edit Rules</button>',
-      '<button id="importCookie" class="r34-btn" type="button">Import Cookie</button>',
-      '<div id="skipLockedHint" style="display:none;color:#fc6;font-size:11px;margin-top:4px;line-height:1.4">\u{1F512} Tag-Hider is disabled on this page (post view / your own favorites). Rules stay active on other pages.</div>'
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-modal", "true");
+    panel.setAttribute("aria-label", "Rule34 Combined Scripts settings");
+    panel.setAttribute("tabindex", "-1");
+    panel.innerHTML = [
+      '<aside class="r34-panel-nav">',
+      '<div class="r34-panel-brand">',
+      '<div class="r34-panel-logo">R34</div>',
+      `<div><b>Rule34 Combined</b><span>Settings \xB7 v${VERSION}</span></div>`,
+      "</div>",
+      "<nav></nav>",
+      `<div class="r34-panel-safe">${ICONS.lock}<span>Everything stays in this browser.</span></div>`,
+      "</aside>",
+      '<section class="r34-panel-main">',
+      '<div class="r34-panel-head">',
+      "<h2></h2>",
+      '<input type="search" class="r34-panel-search" placeholder="Search settings\u2026" aria-label="Search settings" autocomplete="off">',
+      '<button type="button" class="r34-panel-x" title="Close (Esc)" aria-label="Close">\u2715</button>',
+      "</div>",
+      '<div class="r34-panel-body"></div>',
+      '<div class="r34-panel-foot">',
+      '<span class="r34-panel-dirty" style="display:none">Unsaved changes</span>',
+      '<button type="button" class="r34-panel-action r34-cancel">Cancel</button>',
+      '<button type="button" class="r34-panel-action r34-primary r34-save">Save &amp; reload</button>',
+      "</div>",
+      "</section>"
     ].join("");
-    panel.appendChild(smartSkip);
-    const savedSection = document.createElement("div");
-    savedSection.className = "r34-panel-section";
-    savedSection.style.borderBottom = "1px solid #444";
-    savedSection.style.marginBottom = "8px";
-    savedSection.style.paddingBottom = "8px";
-    panel.appendChild(savedSection);
+    overlay.appendChild(panel);
+    const nav = panel.querySelector("nav");
+    const body = panel.querySelector(".r34-panel-body");
+    const heading = panel.querySelector(".r34-panel-head h2");
+    const searchBox = panel.querySelector(".r34-panel-search");
+    const dirtyNote = panel.querySelector(".r34-panel-dirty");
+    const closeBtn = panel.querySelector(".r34-panel-x");
+    const cancelBtn = panel.querySelector(".r34-cancel");
+    const saveBtn = panel.querySelector(".r34-save");
+    const fields = {};
+    const pages = {};
+    const navButtons = {};
+    let savedHost = null;
+    let dirty = false;
+    let discardArmed = 0;
+    let dirtyTimer = null;
+    let currentSection = "core";
+    let previousBodyOverflow = "";
+    try {
+      if (typeof sessionStorage !== "undefined") {
+        currentSection = sessionStorage.getItem(PANEL_TAB_KEY) || "core";
+      }
+    } catch {
+    }
+    const groups = FEATURE_GROUPS.map((group) => ({ ...group, keys: group.keys.slice() }));
+    const groupedKeys = new Set(groups.flatMap((group) => group.keys));
+    const ungroupedKeys = Object.keys(DEFAULT_CONFIG).filter((key) => !groupedKeys.has(key));
+    if (ungroupedKeys.length) groups[0].keys.push(...ungroupedKeys);
+    const clearDirtyTimer = () => {
+      if (dirtyTimer !== null) {
+        clearTimeout(dirtyTimer);
+        dirtyTimer = null;
+      }
+    };
+    const markDirty = () => {
+      dirty = true;
+      clearDirtyTimer();
+      discardArmed = 0;
+      dirtyNote.textContent = "Unsaved changes";
+      dirtyNote.style.display = "";
+    };
+    const makeFeatureRow = (key) => {
+      const row = document.createElement("div");
+      row.className = "r34-panel-row";
+      row.dataset.key = key;
+      const id = "r34-panel-set-" + key;
+      const label = document.createElement("label");
+      label.className = "r34-panel-label";
+      label.htmlFor = id;
+      const title = document.createElement("span");
+      title.textContent = featureLabel(key);
+      label.appendChild(title);
+      if (DESCRIPTIONS[key]) {
+        const hint = document.createElement("small");
+        hint.textContent = DESCRIPTIONS[key];
+        label.appendChild(hint);
+      }
+      const ctl = document.createElement("div");
+      ctl.className = "r34-panel-ctl";
+      const sw = document.createElement("label");
+      sw.className = "r34-sw";
+      sw.htmlFor = id;
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.id = id;
+      input.name = key;
+      input.checked = !!CONFIG[key];
+      input.addEventListener("change", markDirty);
+      const track = document.createElement("span");
+      track.className = "r34-sw-track";
+      sw.appendChild(input);
+      sw.appendChild(track);
+      ctl.appendChild(sw);
+      row.appendChild(label);
+      row.appendChild(ctl);
+      fields[key] = input;
+      return row;
+    };
+    const makeFeaturePage = (group) => {
+      const page = document.createElement("div");
+      page.className = "r34-panel-page";
+      const card = document.createElement("div");
+      card.className = "r34-panel-card";
+      group.keys.forEach((key) => card.appendChild(makeFeatureRow(key)));
+      page.appendChild(card);
+      return page;
+    };
+    const makeActionRow = (key, labelText, hintText, btnId, btnText, onClick) => {
+      const row = document.createElement("div");
+      row.className = "r34-panel-row";
+      row.dataset.key = key;
+      const label = document.createElement("div");
+      label.className = "r34-panel-label r34-panel-plain-label";
+      const title = document.createElement("span");
+      title.textContent = labelText;
+      label.appendChild(title);
+      if (hintText) {
+        const hint = document.createElement("small");
+        hint.textContent = hintText;
+        label.appendChild(hint);
+      }
+      const ctl = document.createElement("div");
+      ctl.className = "r34-panel-ctl";
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.id = btnId;
+      btn.className = "r34-panel-pillbtn";
+      btn.textContent = btnText;
+      btn.addEventListener("click", onClick);
+      ctl.appendChild(btn);
+      row.appendChild(label);
+      row.appendChild(ctl);
+      return row;
+    };
+    const makeSmartSkipPage = () => {
+      const page = document.createElement("div");
+      page.className = "r34-panel-page";
+      const card = document.createElement("div");
+      card.className = "r34-panel-card";
+      const toggleRow = document.createElement("div");
+      toggleRow.className = "r34-panel-row";
+      toggleRow.dataset.key = "toggleSkip";
+      const toggleLabel = document.createElement("div");
+      toggleLabel.className = "r34-panel-label r34-panel-plain-label";
+      const toggleTitle = document.createElement("span");
+      toggleTitle.textContent = "SmartSkip+ (tag blacklist)";
+      const toggleHint = document.createElement("small");
+      toggleHint.textContent = "Hide posts that match your blacklist rules. Applies live, no reload.";
+      toggleLabel.appendChild(toggleTitle);
+      toggleLabel.appendChild(toggleHint);
+      const toggleCtl = document.createElement("div");
+      toggleCtl.className = "r34-panel-ctl";
+      const skipToggleBtn = document.createElement("button");
+      skipToggleBtn.type = "button";
+      skipToggleBtn.id = "toggleSkip";
+      skipToggleBtn.className = "r34-panel-pillbtn";
+      skipToggleBtn.textContent = TAG.getEnabled() ? "Disable \u{1F534}" : "Enable \u{1F7E2}";
+      skipToggleBtn.addEventListener("click", () => {
+        TAG.toggle();
+      });
+      toggleCtl.appendChild(skipToggleBtn);
+      toggleRow.appendChild(toggleLabel);
+      toggleRow.appendChild(toggleCtl);
+      card.appendChild(toggleRow);
+      const lockedHint = document.createElement("div");
+      lockedHint.id = "skipLockedHint";
+      lockedHint.className = "r34-panel-hint";
+      lockedHint.style.display = "none";
+      lockedHint.textContent = "\u{1F512} Tag-Hider is disabled on this page (post view / your own favorites). Rules stay active on other pages.";
+      card.appendChild(lockedHint);
+      card.appendChild(makeActionRow("editTags", "Blacklist rules", "One rule per line \u2013 AND, OR, NOT and wildcards.", "editTags", "Edit Rules", (e) => {
+        if (e && typeof e.preventDefault === "function") e.preventDefault();
+        TAG.openRules();
+      }));
+      card.appendChild(makeActionRow("importCookie", "Import from cookie", "Take tags from the site cookie tag_blacklist.", "importCookie", "Import Cookie", (e) => {
+        if (e && typeof e.preventDefault === "function") e.preventDefault();
+        TAG.openCookie();
+      }));
+      page.appendChild(card);
+      return page;
+    };
+    const makeSavedPage = () => {
+      const page = document.createElement("div");
+      page.className = "r34-panel-page";
+      const card = document.createElement("div");
+      card.className = "r34-panel-card";
+      savedHost = document.createElement("div");
+      card.appendChild(savedHost);
+      page.appendChild(card);
+      return page;
+    };
     const renderSavedSearches = () => {
+      if (!savedHost) return;
+      savedHost.innerHTML = "";
       const saved = getSavedSearches();
-      savedSection.innerHTML = "";
-      savedSection.style.display = saved.length ? "" : "none";
-      if (!saved.length) return;
-      const heading = document.createElement("strong");
-      heading.textContent = "Saved searches";
-      savedSection.appendChild(heading);
+      if (!saved.length) {
+        const empty = document.createElement("div");
+        empty.className = "r34-panel-empty";
+        empty.innerHTML = "<b>No saved searches yet.</b><br>Use \u201CSave this search\u201D on the end card at the bottom of the infinite scroll to keep a search here.";
+        savedHost.appendChild(empty);
+        return;
+      }
       const list = document.createElement("div");
       list.className = "r34-saved-list";
       saved.slice().reverse().forEach((entry) => {
@@ -1924,93 +2257,246 @@
         remove.title = "Remove saved search";
         remove.setAttribute("aria-label", "Remove saved search");
         remove.addEventListener("click", (e) => {
-          e.preventDefault();
+          if (e && typeof e.preventDefault === "function") e.preventDefault();
           removeSavedSearch(entry.url);
         });
         row.appendChild(remove);
         list.appendChild(row);
       });
-      savedSection.appendChild(list);
+      savedHost.appendChild(list);
     };
-    renderSavedSearches();
-    window.addEventListener("r34th:saved-searches", renderSavedSearches);
-    const form = document.createElement("form");
-    const groupedFeatures = {
-      "Core": ["favoriteOnMouse", "removeDuplicates", "removeAnnoyances", "fixPaginatorLinks", "removePidParameter", "restoreDeletedPost", "infiniteScroll"],
-      "Performance": ["nativeLazyLoading"],
-      "Visual": ["collapsibleHeader", "hideBlacklisted", "hideEmptyThumbSpans", "faviconChanger", "pageIndicator", "removeThumbTitles", "cleanupFavoritesArtifacts", "favoriteMarker", "thumbOverlay"]
+    const makeHelpPage = () => {
+      const page = document.createElement("div");
+      page.className = "r34-panel-page";
+      const card = document.createElement("div");
+      card.className = "r34-panel-card r34-panel-plain";
+      card.innerHTML = [
+        '<div class="r34-panel-cardhead">About</div>',
+        `<p><b>Rule34 Combined Scripts</b> v${VERSION} \u2013 SmartSkip+, infinite scroll, hover tags and page tweaks for rule34.xxx.</p>`,
+        '<div class="r34-panel-cardhead">Shortcuts</div>',
+        '<p><span class="r34-panel-keys"><kbd>Alt</kbd> + <kbd>P</kbd></span> shows or hides the panel button. A right-click on the button hides it completely \u2013 <span class="r34-panel-keys"><kbd>Alt</kbd> + <kbd>P</kbd></span> brings it back.</p>',
+        '<div class="r34-panel-cardhead">SmartSkip+</div>',
+        "<p>Turn the blacklist on or off and edit your rules in the SmartSkip+ section. Changes apply live, no reload needed.</p>",
+        '<p class="r34-panel-ver">All settings stay in this browser.</p>'
+      ].join("");
+      page.appendChild(card);
+      return page;
     };
-    const descriptions = {
-      favoriteOnMouse: "Favorisieren mit Seitentaste (X1)",
-      removeDuplicates: "Entfernt doppelte Thumbnails auf der Seite",
-      removeAnnoyances: "Entfernt Werbung und st\xF6rende Elemente",
-      fixPaginatorLinks: "Repariert defekte Paginierungs-Links",
-      removePidParameter: "Entfernt unn\xF6tige PID-Parameter aus URLs",
-      restoreDeletedPost: "Stellt gel\xF6schte Posts \xFCber die API wieder her",
-      nativeLazyLoading: "Aktiviert natives Lazy Loading f\xFCr Bilder",
-      collapsibleHeader: "Header klappt automatisch ein/aus",
-      hideBlacklisted: "Versteckt geblacklistete Inhalte",
-      hideEmptyThumbSpans: "Entfernt leere Thumbnail-Container",
-      faviconChanger: "\xC4ndert das Favicon je nach Seite",
-      pageIndicator: "Zeigt aktuelle Seitennummer an",
-      removeThumbTitles: "Entfernt Tooltips von Thumbnails",
-      cleanupFavoritesArtifacts: "R\xE4umt L\xFCcken/Reste auf Favoriten-Seiten auf",
-      favoriteMarker: "Markiert favorisierte Posts auf Suchergebnis-Seiten",
-      thumbOverlay: "Zeigt Tags beim Hovern \xFCber Thumbnails",
-      infiniteScroll: "L\xE4dt Suchergebnis-Seiten automatisch nach (ersetzt Pagetual)"
-    };
-    Object.entries(groupedFeatures).forEach(([group, keys]) => {
-      let sectionHtml = `<strong>${group}</strong>`;
-      keys.forEach((key) => {
-        sectionHtml += `<label><input type="checkbox" name="${key}" ${CONFIG[key] ? "checked" : ""}> ${key.replace(/([A-Z])/g, " $1").replace(/^./, (str) => str.toUpperCase())}`;
-        if (descriptions[key]) sectionHtml += `<span class="tooltip-info" title="${descriptions[key]}"> \u2139\uFE0F</span>`;
-        sectionHtml += `</label>`;
+    const SECTIONS = groups.map((group) => ({
+      id: group.id,
+      title: group.title,
+      icon: group.icon,
+      build: () => makeFeaturePage(group)
+    })).concat([
+      { id: "smartskip", title: "SmartSkip+", icon: ICONS.smartskip, build: makeSmartSkipPage },
+      { id: "saved", title: "Saved searches", icon: ICONS.saved, build: makeSavedPage },
+      { id: "help", title: "Help", icon: ICONS.help, build: makeHelpPage }
+    ]);
+    SECTIONS.forEach((sec) => {
+      pages[sec.id] = sec.build();
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.innerHTML = sec.icon + "<span></span>";
+      const span = btn.querySelector("span");
+      if (span) span.textContent = sec.title;
+      btn.addEventListener("click", () => {
+        searchBox.value = "";
+        showSection(sec.id);
       });
-      form.insertAdjacentHTML("beforeend", sectionHtml);
+      navButtons[sec.id] = btn;
+      nav.appendChild(btn);
     });
-    form.insertAdjacentHTML("beforeend", `<div><button type="submit" class="save-btn">\u{1F4BE} Save & Reload</button><button type="button" class="cancel-btn">\u274C Cancel</button></div>`);
-    panel.appendChild(form);
-    form.addEventListener("submit", (e) => {
-      e.preventDefault();
-      const formData = new FormData(form);
-      const newConfig = {};
-      Object.keys(DEFAULT_CONFIG).forEach((key) => newConfig[key] = formData.has(key));
-      safeStorageSet("r34_feature_flags", JSON.stringify(newConfig));
-      location.reload();
+    function showSection(id) {
+      if (!pages[id]) id = "core";
+      currentSection = id;
+      Object.keys(navButtons).forEach((key) => setClass(navButtons[key], "r34-on", key === id));
+      body.innerHTML = "";
+      body.appendChild(pages[id]);
+      body.scrollTop = 0;
+      const sec = SECTIONS.find((s) => s.id === id);
+      heading.textContent = sec ? sec.title : "";
+      try {
+        if (typeof sessionStorage !== "undefined") sessionStorage.setItem(PANEL_TAB_KEY, id);
+      } catch {
+      }
+      if (id === "saved") renderSavedSearches();
+      TAG.updatePanelState();
+    }
+    const searchIndex = [];
+    groups.forEach((group) => {
+      group.keys.forEach((key) => {
+        const label = featureLabel(key);
+        const hint = DESCRIPTIONS[key] || "";
+        searchIndex.push({
+          sec: group.id,
+          key,
+          label,
+          hint,
+          text: [label, hint, group.title, key].join(" ").toLowerCase()
+        });
+      });
     });
-    form.querySelector(".cancel-btn").addEventListener("click", () => panel.style.display = "none");
-    const skipToggleBtn = smartSkip.querySelector("#toggleSkip");
-    const skipEditBtn = smartSkip.querySelector("#editTags");
-    const skipImportBtn = smartSkip.querySelector("#importCookie");
-    skipToggleBtn.addEventListener("click", () => {
-      const nowEnabled = TAG.toggle();
-      skipToggleBtn.textContent = nowEnabled ? "Disable \u{1F534}" : "Enable \u{1F7E2}";
+    [
+      { sec: "smartskip", key: "toggleSkip", label: "SmartSkip+ toggle", hint: "Turn the tag blacklist on or off" },
+      { sec: "smartskip", key: "editTags", label: "Edit blacklist rules", hint: "Rules with AND / OR / NOT and wildcards" },
+      { sec: "smartskip", key: "importCookie", label: "Import cookie", hint: "Import tags from your tag_blacklist cookie" },
+      { sec: "saved", key: null, label: "Saved searches", hint: "Open or remove saved searches" },
+      { sec: "help", key: null, label: "Help", hint: "Shortcuts and about this panel" }
+    ].forEach((item) => {
+      searchIndex.push({ ...item, text: [item.label, item.hint, item.sec].join(" ").toLowerCase() });
     });
-    skipEditBtn.addEventListener("click", TAG.openRules);
-    skipImportBtn.addEventListener("click", TAG.openCookie);
-    const hidePanelCompletely = () => {
-      toggleBtn.remove();
-      panel.remove();
-      safeStorageSet("r34_button_visible", "false");
-      isVisible = false;
+    function showSearch(query) {
+      const words = String(query || "").toLowerCase().split(/\s+/).filter(Boolean);
+      if (!words.length) {
+        showSection(currentSection);
+        return;
+      }
+      const hits = searchIndex.filter((it) => words.every((w) => it.text.includes(w)));
+      const list = document.createElement("div");
+      list.className = "r34-panel-card r34-panel-results";
+      if (!hits.length) {
+        const none = document.createElement("p");
+        none.className = "r34-panel-nohit";
+        none.textContent = "Nothing found \u2013 try another word.";
+        list.appendChild(none);
+      }
+      hits.forEach((it) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "r34-panel-hit";
+        const title = document.createElement("b");
+        title.textContent = it.label;
+        const hint = document.createElement("small");
+        hint.textContent = it.hint || "";
+        const where = document.createElement("em");
+        const secInfo = SECTIONS.find((s) => s.id === it.sec);
+        where.textContent = secInfo ? secInfo.title : it.sec;
+        btn.appendChild(title);
+        btn.appendChild(hint);
+        btn.appendChild(where);
+        btn.addEventListener("click", () => {
+          searchBox.value = "";
+          showSection(it.sec);
+          if (!it.key) return;
+          const row = body.querySelector('.r34-panel-row[data-key="' + it.key + '"]');
+          if (!row) return;
+          if (typeof row.scrollIntoView === "function") {
+            try {
+              row.scrollIntoView({ block: "center" });
+            } catch {
+            }
+          }
+          setClass(row, "r34-panel-flash", false);
+          setClass(row, "r34-panel-flash", true);
+          const ctl = row.querySelector("input, button");
+          if (ctl && typeof ctl.focus === "function") {
+            try {
+              ctl.focus({ preventScroll: true });
+            } catch {
+            }
+          }
+        });
+        list.appendChild(btn);
+      });
+      heading.textContent = hits.length + (hits.length === 1 ? " result" : " results");
+      Object.keys(navButtons).forEach((key) => setClass(navButtons[key], "r34-on", false));
+      body.innerHTML = "";
+      body.appendChild(list);
+      body.scrollTop = 0;
+    }
+    const isOpen = () => overlay.style.display !== "none";
+    const resetDirtyState = () => {
+      clearDirtyTimer();
+      dirty = false;
+      discardArmed = 0;
+      dirtyNote.style.display = "none";
+      dirtyNote.textContent = "Unsaved changes";
     };
-    toggleBtn.addEventListener("contextmenu", (e) => {
-      e.preventDefault();
-      hidePanelCompletely();
+    const syncDraft = () => {
+      Object.keys(fields).forEach((key) => {
+        fields[key].checked = !!CONFIG[key];
+      });
+      resetDirtyState();
+      searchBox.value = "";
+    };
+    const closePanel = () => {
+      const wasOpen = isOpen();
+      overlay.style.display = "none";
+      toggleBtn.setAttribute("aria-expanded", "false");
+      if (wasOpen) document.body.style.overflow = previousBodyOverflow;
+      resetDirtyState();
+      if (wasOpen && document.body.contains(toggleBtn) && typeof toggleBtn.focus === "function") {
+        try {
+          toggleBtn.focus({ preventScroll: true });
+        } catch {
+        }
+      }
+    };
+    const closeAsked = () => {
+      if (dirty && Date.now() - discardArmed > 4e3) {
+        discardArmed = Date.now();
+        dirtyNote.style.display = "";
+        dirtyNote.textContent = "Unsaved changes \u2013 Save, or press Esc again to throw them away";
+        clearDirtyTimer();
+        const armedAt = discardArmed;
+        dirtyTimer = setTimeout(() => {
+          dirtyTimer = null;
+          if (dirty && discardArmed === armedAt) dirtyNote.textContent = "Unsaved changes";
+        }, 4e3);
+        return;
+      }
+      closePanel();
+    };
+    const openPanel = () => {
+      if (isOpen()) return;
+      syncDraft();
+      renderSavedSearches();
+      previousBodyOverflow = document.body.style.overflow || "";
+      document.body.style.overflow = "hidden";
+      overlay.style.display = "flex";
+      toggleBtn.setAttribute("aria-expanded", "true");
+      showSection(currentSection);
+      TAG.updatePanelState();
+      if (typeof panel.focus === "function") {
+        try {
+          panel.focus({ preventScroll: true });
+        } catch {
+        }
+      }
+    };
+    closeBtn.addEventListener("click", closePanel);
+    cancelBtn.addEventListener("click", closePanel);
+    saveBtn.addEventListener("click", () => {
+      const newConfig = {};
+      Object.keys(DEFAULT_CONFIG).forEach((key) => {
+        newConfig[key] = fields[key] ? !!fields[key].checked : !!CONFIG[key];
+      });
+      safeStorageSet("r34_feature_flags", JSON.stringify(newConfig));
+      try {
+        if (typeof location !== "undefined" && typeof location.reload === "function") location.reload();
+      } catch {
+      }
     });
-    panel.addEventListener("contextmenu", (e) => {
-      e.preventDefault();
-      hidePanelCompletely();
+    searchBox.addEventListener("input", () => showSearch(searchBox.value));
+    searchBox.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        const first = body.querySelector(".r34-panel-hit");
+        if (first && typeof first.click === "function") first.click();
+      }
     });
+    overlay.addEventListener("mousedown", (e) => {
+      if (e.target === overlay) closeAsked();
+    });
+    window.addEventListener("r34th:saved-searches", renderSavedSearches);
     let suppressNextPanelClick = false;
     toggleBtn.addEventListener("click", () => {
       if (suppressNextPanelClick) {
         suppressNextPanelClick = false;
         return;
       }
-      const rect = toggleBtn.getBoundingClientRect();
-      setPos(panel, rect.left, rect.bottom + window.scrollY + 5);
-      panel.style.display = panel.style.display === "none" ? "block" : "none";
+      if (isOpen()) closePanel();
+      else openPanel();
     });
     toggleBtn.addEventListener("mousedown", (e) => {
       if (e.button !== 0) return;
@@ -2050,24 +2536,49 @@
       document.addEventListener("mouseup", onMouseUp);
     });
     toggleBtn.ondragstart = () => false;
+    const hidePanelCompletely = () => {
+      closePanel();
+      toggleBtn.remove();
+      overlay.remove();
+      safeStorageSet("r34_button_visible", "false");
+    };
+    toggleBtn.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      hidePanelCompletely();
+    });
     document.addEventListener("keydown", (e) => {
-      if (e.altKey && e.key.toLowerCase() === "p" && !isTyping()) {
+      const key = typeof e.key === "string" ? e.key : "";
+      if (e.altKey && key.toLowerCase() === "p" && !isTyping()) {
         e.preventDefault();
         const isNowVisible = document.body.contains(toggleBtn);
         if (isNowVisible) {
+          closePanel();
           toggleBtn.remove();
-          panel.remove();
+          overlay.remove();
           safeStorageSet("r34_button_visible", "false");
         } else {
           document.body.appendChild(toggleBtn);
-          document.body.appendChild(panel);
+          document.body.appendChild(overlay);
           safeStorageSet("r34_button_visible", "true");
         }
+        return;
+      }
+      if (key === "Escape" && isOpen()) {
+        if (document.querySelector(".r34-modal-overlay") || document.querySelector("#r34th-cf-overlay")) return;
+        if (typeof e.stopPropagation === "function") e.stopPropagation();
+        const active = document.activeElement;
+        if (active && active.classList && active.classList.contains("r34-panel-search") && active.value) {
+          e.preventDefault();
+          active.value = "";
+          showSearch("");
+          return;
+        }
+        closeAsked();
       }
     });
     if (isVisible) {
       document.body.appendChild(toggleBtn);
-      document.body.appendChild(panel);
+      document.body.appendChild(overlay);
     }
     TAG.updatePanelState();
   };

@@ -7,29 +7,34 @@
 //   HEADER_CSS         → features.js (setupCollapsibleHeader)
 //   PAGE_INDICATOR_CSS → features.js (updatePageIndicator)
 //   BLACKLIST_CSS      → features.js (hideBlacklisted)
-//   PANEL_CSS          → panel.js (setupControlPanel, inkl. Tooltip-Info)
+//   PANEL_CSS          → panel.js (setupControlPanel, Steamy34-Stil)
 //   API_MODAL_CSS      → api.js (showApiKeyPrompt)
 //   OVERLAY_CSS        → overlay.js (Thumbnail-Hover-Overlay)
 //   INFINITE_SCROLL_CSS → infinite-scroll.js (Status + Pagetual-Hinweis)
 //   WEBM_HIDE_CSS      → tag-hider.js (webm/mp4/gif-Thumbs, an die Blacklist gekoppelt)
 
-// --- Tag Hider++ / SmartSkip+ (tag-hider.js): Buttons + Regeln-Modal (klassenbasiert) ---
+// --- Tag Hider++ / SmartSkip+ (tag-hider.js): Buttons + Regeln-Modal ---
+// Look angelehnt an steamy34: dunkle Karten, runde Ecken, Pink-Lila-Akzent.
 export const TAG_CSS = [
-    '.r34-btn:focus-visible{outline:2px solid #6cf;outline-offset:1px}',
-    '.r34-btn{margin-top:4px;width:100%;cursor:pointer;font-size:12px;background:#333;color:#fff;border:1px solid #555;padding:5px 8px;border-radius:3px;transition:background .15s;box-sizing:border-box;text-align:center}',
-    '.r34-btn:hover{background:#444}',
-    '.r34-btn:active{filter:brightness(1.2)}',
-    '.r34-modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:100000;display:flex;align-items:center;justify-content:center;font-family:ui-sans-serif,system-ui,sans-serif}',
-    '.r34-modal-box{background:#222;color:#fff;border:1px solid #444;border-radius:6px;padding:14px 16px;min-width:340px;max-width:90vw;max-height:none;overflow-y:auto;box-shadow:0 6px 18px rgba(0,0,0,.5);width:800px}',
-    '.r34-modal-box h3{margin:0 0 8px;font-size:14px}',
-    '.r34-modal-box textarea{width:100%;height:800px;min-height:9em;background:#1a1a1a;color:#fff;border:1px solid #444;border-radius:3px;padding:6px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;resize:vertical;box-sizing:border-box;}',
-    '.r34-modal-box .r34-pill{display:inline-block;background:#1a1a1a;padding:2px 6px;border-radius:10px;font-size:11px;margin:2px;color:#ddd}',
-    '.r34-modal-box .actions{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}',
-    '.r34-modal-box .hint{font-size:11px;color:#aaa;margin-top:8px;line-height:1.45}',
-    '.r34-modal-box .r34-check{display:flex;align-items:flex-start;gap:6px;font-size:12px;margin:8px 0 0;cursor:pointer;line-height:1.4}',
-    '.r34-modal-box .r34-check input{margin:1px 0 0;flex:none}',
-    '.r34-modal-box code{background:#1a1a1a;padding:1px 4px;border-radius:2px;color:#cfc}',
-    '.r34-tag-list{background:#1a1a1a;padding:6px 8px;border-radius:3px;max-height:14em;overflow-y:auto;font-size:11px;margin:6px 0;line-height:1.4}',
+    '.r34-btn:focus-visible{outline:2px solid #8b3dff!important;outline-offset:2px!important}',
+    '.r34-btn{margin-top:4px;width:100%;cursor:pointer;font:600 12.5px/1.2 system-ui,-apple-system,"Segoe UI",sans-serif!important;background:rgba(255,255,255,.06)!important;color:#e8e8ee!important;border:1px solid rgba(255,255,255,.12)!important;padding:9px 12px;border-radius:10px;transition:border-color .15s,background-color .15s,filter .15s;box-sizing:border-box;text-align:center;white-space:nowrap}',
+    '.r34-btn:hover{border-color:#ff5f8f!important;background:rgba(255,255,255,.09)!important}',
+    '.r34-btn:active{filter:brightness(1.12)}',
+    '.r34-modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:100000;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}',
+    '.r34-modal-box{background:#17161c!important;color:#e8e8ee!important;border:1px solid rgba(255,255,255,.08)!important;border-radius:16px;padding:18px 20px;min-width:340px;max-width:min(800px,calc(100vw - 32px));max-height:calc(100vh - 48px);overflow-y:auto;box-shadow:0 30px 80px rgba(0,0,0,.7);width:800px;font:13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}',
+    '.r34-modal-box h3{margin:0 0 10px!important;font-size:17px!important;font-weight:800;color:#fff!important}',
+    '.r34-modal-box textarea{width:100%;height:min(58vh,520px);min-height:9em;background:#121116!important;color:#e8e8ee!important;border:1px solid rgba(255,255,255,.12)!important;border-radius:10px;padding:10px;font-family:ui-monospace,Menlo,Consolas,monospace!important;font-size:12px!important;resize:vertical;box-sizing:border-box;margin-top:8px}',
+    '.r34-modal-box textarea:focus{outline:none;border-color:#8b3dff!important}',
+    '.r34-modal-box .r34-pill{display:inline-block;background:rgba(255,255,255,.06);padding:3px 8px;border-radius:999px;font-size:11px;margin:2px;color:#dcdce0}',
+    '.r34-modal-box .actions{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}',
+    '.r34-modal-box .hint{font-size:11.5px;color:#9a9aa3;margin-top:8px;line-height:1.45}',
+    '.r34-modal-box .r34-check{display:flex;align-items:flex-start;gap:8px;font-size:12px;margin:8px 0 0;cursor:pointer;line-height:1.45;color:#c9c9d1}',
+    '.r34-modal-box .r34-check input{margin:2px 0 0;flex:none;accent-color:#8b3dff}',
+    '.r34-modal-box code{background:#121116;padding:1px 5px;border-radius:4px;color:#9fe3b8}',
+    '.r34-tag-list{background:#121116;padding:8px 10px;border-radius:10px;max-height:14em;overflow-y:auto;font-size:11px;margin:6px 0;line-height:1.5}',
+    // Letzter Knopf (Save / Merge) ist die Hauptaktion im Modal.
+    '.r34-modal-box .actions .r34-btn:last-child{margin-top:0;background:linear-gradient(135deg,#ff5f8f,#8b3dff)!important;border-color:transparent!important;color:#fff!important}',
+    '.r34-modal-box .actions .r34-btn:last-child:hover{filter:brightness(1.1)}',
 ].join('\n');
 
 // --- CollapsibleHeader (features.js): Übergang + Fix-Button ---
@@ -45,27 +50,103 @@ export const PAGE_INDICATOR_CSS = '#page-indicator{position:fixed;bottom:10px;ri
 export const BLACKLIST_CSS = 'span.thumb:has(img.blacklist-img),.blacklisted-image.thumb,span.blacklisted-image{display:none!important}';
 
 // --- Control-Panel (panel.js) ---
-// Hinweis: left/top stehen hier MIT !important (feste Ausgangsposition 100px/1px).
-// Das Drag-Handling (r34_button_pos) und die Panel-Positionierung unter dem Button
-// setzen ihre Inline-Styles daher ebenfalls per setProperty(..., 'important') –
-// so bleibt der Button trotz der CSS-Regeln verschiebbar.
+// Steamy34-inspiriertes Einstellungsfenster: Navigation links, eine Sektion
+// rechts, Karten mit Zeilen, Schalter statt Checkboxen, Suche, Save/Cancel.
+// Der schwebende Knopf (.r34-panel-btn) bleibt frei verschiebbar; Position
+// kommt inline per setProperty(..., 'important') aus panel.js.
 export const PANEL_CSS = [
-  '.r34-panel-btn{position:absolute;z-index:10000;padding:4px 8px;font-size:16px;background:#222;color:#eee;border:1px solid #444;border-radius:0px;cursor:move;user-select:none;width:278px!important;left:100px!important;top:1px!important;border-bottom-width:0px;height:31px;}',
-  '.r34-panel{position:absolute;background:#222;color:#eee;padding:10px;border-radius:0;font-size:12px;z-index:9999;display:none;font-family:sans-serif;border:1px solid #555;top:27px!important;width:255.859px!important;left:100px!important;padding-top:5px;}',
-  '.r34-panel form label{display:block;margin-bottom:2px;cursor:pointer}',
-  '.r34-panel form input{margin-right:8px}',
-  '.r34-panel form strong{color:#0af;display:block;border-bottom:1px solid #444;padding-bottom:0;margin-bottom:0}',
-  '.r34-panel button{margin-top:4px;padding:2px 5px;color:#fff;border:none;border-radius:0;cursor:pointer;margin-right:4px;}',
-  '.r34-panel .save-btn{background:#0af}',
-  '.r34-panel .cancel-btn{background:#444}',
-  '.tooltip-info{cursor:help;margin-left:4px;opacity:.7}',
-      '.tooltip-info:hover{opacity:1}',
-  '.r34-saved-list{display:flex;flex-direction:column;gap:3px;margin-top:5px;max-height:130px;overflow-y:auto}',
-  '.r34-saved-row{display:flex;align-items:center;gap:4px}',
-  '.r34-saved-row a{flex:1;color:#9cf;font-size:11px;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
-  '.r34-saved-row a:hover{text-decoration:underline}',
-  '.r34-saved-remove{background:transparent!important;border:1px solid #555!important;color:#bbb!important;border-radius:50%!important;width:18px;height:18px;line-height:14px;padding:0!important;margin:0!important;font-size:10px;flex:none}',
-  '.r34-saved-remove:hover{color:#fff!important;border-color:#888!important}',
+    // Schwebender Auslöser
+    '.r34-panel-btn{position:absolute;z-index:10000;display:inline-flex;align-items:center;gap:8px;padding:7px 14px 7px 8px;font:600 13px/1 system-ui,-apple-system,"Segoe UI",sans-serif!important;background:#17161c!important;color:#e8e8ee!important;border:1px solid rgba(255,255,255,.12)!important;border-radius:999px;cursor:move;user-select:none;box-shadow:0 6px 18px rgba(0,0,0,.45);transition:border-color .15s,background-color .15s}',
+    '.r34-panel-btn:hover{border-color:#ff5f8f!important;background:#1d1b25!important}',
+    '.r34-panel-btn:focus-visible{outline:2px solid #8b3dff;outline-offset:2px}',
+    '.r34-panel-btn-gear{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:linear-gradient(135deg,#ff5f8f,#8b3dff);color:#fff;font-size:13px;line-height:1}',
+    // Overlay + Fenster
+    '.r34-panel-overlay{position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box}',
+    '.r34-panel{box-sizing:border-box;width:min(860px,calc(100vw - 32px));height:min(640px,calc(100vh - 48px));display:grid;grid-template-columns:220px minmax(0,1fr);border-radius:18px;overflow:hidden;background:#17161c!important;border:1px solid rgba(255,255,255,.08)!important;box-shadow:0 30px 80px rgba(0,0,0,.7);color:#e8e8ee!important;font:13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;text-align:left}',
+    '.r34-panel *{box-sizing:border-box}',
+    // Navigation links
+    '.r34-panel-nav{display:flex;flex-direction:column;gap:4px;padding:18px 12px;background:#121116!important;border-right:1px solid rgba(255,255,255,.06)!important;min-height:0;overflow-y:auto}',
+    '.r34-panel-brand{display:flex;align-items:center;gap:10px;padding:0 6px 14px}',
+    '.r34-panel-logo{flex:none;width:36px;height:36px;border-radius:10px;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#ff5f8f,#8b3dff)!important;color:#fff!important;font:800 12px/1 system-ui,sans-serif;letter-spacing:.3px}',
+    '.r34-panel-brand b{display:block;font-size:14px;line-height:1.2;color:#fff!important}',
+    '.r34-panel-brand span{font-size:11px;color:#9a9aa3!important}',
+    '.r34-panel-nav nav{display:flex;flex-direction:column;gap:2px}',
+    '.r34-panel-nav nav button{display:flex;align-items:center;gap:10px;width:100%;height:36px;padding:0 10px!important;border:none!important;border-radius:9px;background:transparent!important;color:#b8b8c2!important;font:600 13px/1 system-ui,-apple-system,"Segoe UI",sans-serif!important;text-align:left;cursor:pointer}',
+    '.r34-panel-nav nav button svg{flex:none;display:block;opacity:.8}',
+    '.r34-panel-nav nav button:hover{background:rgba(255,255,255,.05)!important;color:#fff!important}',
+    '.r34-panel-nav nav button.r34-on{background:rgba(255,95,143,.14)!important;color:#ff8fb0!important}',
+    '.r34-panel-nav nav button.r34-on svg{opacity:1}',
+    '.r34-panel-safe{margin-top:auto;display:flex;gap:8px;align-items:flex-start;padding:10px;border-radius:10px;font-size:11px;line-height:1.4;color:#9fd9b4!important;background:rgba(46,160,90,.08)!important}',
+    '.r34-panel-safe svg{flex:none;width:15px;height:15px;margin-top:1px}',
+    // Hauptbereich
+    '.r34-panel-main{display:flex;flex-direction:column;min-width:0;min-height:0}',
+    '.r34-panel-head{display:flex;align-items:center;gap:10px;padding:18px 22px 10px}',
+    '.r34-panel-head h2{margin:0!important;flex:1;font:800 19px/1.2 system-ui,-apple-system,"Segoe UI",sans-serif!important;color:#fff!important}',
+    '.r34-panel-search{width:210px;max-width:45%;height:30px;padding:0 10px;border-radius:8px;font:400 12.5px system-ui,sans-serif;background:#1a1a1f!important;border:1px solid #34343c!important;color:#e6e6ea!important}',
+    '.r34-panel-search:focus{outline:none;border-color:#8b3dff!important}',
+    '.r34-panel-x{flex:none;width:32px;height:32px;padding:0!important;border-radius:10px;border:none!important;background:rgba(255,255,255,.06)!important;color:#e8e8ee!important;font-size:14px;cursor:pointer}',
+    '.r34-panel-x:hover{background:rgba(255,255,255,.12)!important}',
+    '.r34-panel-body{flex:1;min-height:0;overflow-y:auto;padding:4px 22px 18px}',
+    '.r34-panel-page{display:flex;flex-direction:column;gap:12px}',
+    '.r34-panel-card{border-radius:14px;background:rgba(255,255,255,.03)!important;border:1px solid rgba(255,255,255,.07)!important}',
+    '.r34-panel-row{display:flex;align-items:center;gap:14px;min-height:52px;padding:8px 14px;border-top:1px solid rgba(255,255,255,.06)!important}',
+    '.r34-panel-row:first-child{border-top:none!important}',
+    '.r34-panel-label{flex:1;min-width:0;display:flex;flex-direction:column;cursor:pointer;color:#e8e8ee!important}',
+    '.r34-panel-label.r34-panel-plain-label{cursor:default}',
+    '.r34-panel-label span{font-weight:600;font-size:13px;white-space:normal!important;color:#e8e8ee!important}',
+    '.r34-panel-label small{font-size:11.5px;line-height:1.4;margin-top:1px;color:#9a9aa3!important;white-space:normal!important}',
+    '.r34-panel-ctl{flex:none;display:flex;align-items:center;gap:6px}',
+    // Schalter (wie steamy34: graue Spur, Pink-Lila-Verlauf wenn an)
+    '.r34-sw{position:relative;display:inline-block;width:40px;height:22px;cursor:pointer}',
+    '.r34-sw input{position:absolute;opacity:0;width:0;height:0}',
+    '.r34-sw-track{position:absolute;inset:0;border-radius:999px;background:#3a3a44!important;transition:background-color .15s}',
+    '.r34-sw-track::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.4);transition:transform .15s}',
+    '.r34-sw input:checked + .r34-sw-track{background:linear-gradient(135deg,#ff5f8f,#8b3dff)!important}',
+    '.r34-sw input:checked + .r34-sw-track::after{transform:translateX(18px)}',
+    '.r34-sw input:focus-visible + .r34-sw-track{outline:2px solid #8b3dff;outline-offset:2px}',
+    // Buttons
+    '.r34-panel-action{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:34px;padding:0 14px;border-radius:10px;border:1px solid rgba(255,255,255,.12)!important;background:rgba(255,255,255,.06)!important;color:#e8e8ee!important;font:600 12.5px/1 system-ui,-apple-system,"Segoe UI",sans-serif!important;white-space:nowrap;cursor:pointer}',
+    '.r34-panel-action:hover{border-color:#ff5f8f!important}',
+    '.r34-panel-action.r34-primary{border:none!important;background:linear-gradient(135deg,#ff5f8f,#8b3dff)!important;color:#fff!important;padding:0 20px}',
+    '.r34-panel-pillbtn{display:inline-flex;align-items:center;justify-content:center;min-width:112px;height:32px;padding:0 14px;border-radius:999px;border:1px solid rgba(255,255,255,.14)!important;background:rgba(255,255,255,.06)!important;color:#e8e8ee!important;font:600 12px/1 system-ui,sans-serif!important;cursor:pointer}',
+    '.r34-panel-pillbtn:hover{border-color:#ff5f8f!important}',
+    '.r34-panel-pillbtn:disabled{opacity:.55;cursor:not-allowed}',
+    '.r34-panel-hint{display:flex;align-items:flex-start;gap:8px;padding:10px 14px;font-size:11.5px;line-height:1.45;color:#ffcf8a!important;border-top:1px solid rgba(255,255,255,.06)!important}',
+    '.r34-panel-empty{padding:18px 16px;font-size:12.5px;line-height:1.5;color:#9a9aa3!important}',
+    '.r34-panel-empty b{color:#e8e8ee!important}',
+    // Info-Seite (Help)
+    '.r34-panel-plain{padding:4px 16px 14px}',
+    '.r34-panel-cardhead{margin:14px 0 4px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:#ff8fa3!important}',
+    '.r34-panel-plain p{margin:0 0 10px!important;font-size:12.5px;line-height:1.5;color:#c9c9d1!important}',
+    '.r34-panel-plain kbd{display:inline-block;padding:1px 5px;border:1px solid rgba(255,255,255,.2);border-bottom-width:2px;border-radius:4px;background:rgba(255,255,255,.04);font:700 11px/1.4 ui-monospace,Consolas,monospace;color:#e8e8ee}',
+    '.r34-panel-plain .r34-panel-ver{font-size:11.5px;color:#9a9aa3!important;opacity:.7}',
+    '.r34-panel-keys{white-space:nowrap}',
+    // Fußzeile
+    '.r34-panel-foot{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:12px 22px;border-top:1px solid rgba(255,255,255,.07)!important}',
+    '.r34-panel-dirty{margin-right:auto;font-size:12px;color:#ffcf8a!important}',
+    // Gespeicherte Suchen
+    '.r34-saved-list{display:flex;flex-direction:column;gap:2px;padding:4px}',
+    '.r34-saved-row{display:flex;align-items:center;gap:6px;padding:6px 8px;border-radius:9px}',
+    '.r34-saved-row:hover{background:rgba(255,255,255,.04)}',
+    '.r34-saved-row a{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#8ab4f8!important;font-size:12.5px;text-decoration:none!important}',
+    '.r34-saved-row a:hover{text-decoration:underline!important}',
+    '.r34-saved-remove{flex:none;width:24px;height:24px;padding:0!important;border-radius:50%;border:1px solid rgba(255,255,255,.14)!important;background:transparent!important;color:#b8b8c2!important;font-size:10px;line-height:1;cursor:pointer}',
+    '.r34-saved-remove:hover{color:#fff!important;border-color:#ff4d6d!important}',
+    // Suche + Trefferliste
+    '.r34-panel-results{padding:4px!important}',
+    '.r34-panel-hit{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1px 12px;width:100%;padding:9px 12px!important;border:none!important;border-radius:8px;background:none!important;color:inherit!important;font:inherit!important;text-align:left;cursor:pointer}',
+    '.r34-panel-hit:hover,.r34-panel-hit:focus-visible{background:rgba(255,255,255,.05)!important}',
+    '.r34-panel-hit b{font-weight:600;font-size:13px;color:#fff!important}',
+    '.r34-panel-hit small{grid-column:1;font-size:11.5px;color:#9a9aa3!important}',
+    '.r34-panel-hit em{grid-column:2;grid-row:1/span 2;align-self:center;font-style:normal;font-size:11px;color:#9a9aa3!important;white-space:nowrap}',
+    '.r34-panel-nohit{margin:0!important;padding:14px;color:#9a9aa3!important}',
+    '@keyframes r34-panel-flash{0%,40%{background-color:rgba(255,95,143,.18)}100%{background-color:transparent}}',
+    '.r34-panel-row.r34-panel-flash{animation:r34-panel-flash 1.8s ease-out}',
+    // Fokus-Ring (Tastatur)
+    '.r34-panel button:focus-visible,.r34-panel a:focus-visible{outline:2px solid #8b3dff!important;outline-offset:2px!important}',
+    // Schmale Bildschirme: Navigation wird eine waagerechte Leiste
+    '@media (max-width:640px){.r34-panel-overlay{padding:12px}.r34-panel{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);height:min(640px,calc(100vh - 24px))}.r34-panel-nav{flex-direction:row;min-width:0;max-width:100%;overflow-x:auto;padding:10px;border-right:none!important;border-bottom:1px solid rgba(255,255,255,.06)!important}.r34-panel-brand,.r34-panel-safe{display:none}.r34-panel-nav nav{flex-direction:row;flex:none;min-width:0}.r34-panel-nav nav button{width:auto;flex:none;padding:0 12px!important;white-space:nowrap}.r34-panel-head{padding:12px 16px 8px}.r34-panel-head h2{font-size:17px!important}.r34-panel-search{width:130px}.r34-panel-body{padding:4px 16px 14px}.r34-panel-row{gap:10px;padding:8px 12px}.r34-panel-foot{padding:10px 16px}}',
+    '@media (prefers-reduced-motion:reduce){.r34-panel-row.r34-panel-flash{animation:none}}',
 ].join('\n');
 
 // --- webm/mp4/gif-Thumbs (tag-hider.js) ---
@@ -129,8 +210,6 @@ export const PERF_WATCH_CSS = [
     '.r34th-health-toast button:hover{background:#444}',
     '.r34th-health-toast .r34th-health-close{background:transparent;border-color:#555;color:#aaa;padding:3px 7px}',
 ].join('\n');
-
-// --- Thumbnail-Hover-Overlay
 
 // --- Thumbnail-Hover-Overlay (overlay.js): Tags mit Kategorien-Farben ---
 export const OVERLAY_CSS = [

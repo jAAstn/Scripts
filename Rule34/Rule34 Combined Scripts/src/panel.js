@@ -2,232 +2,682 @@ import { TAG } from './tag-hider.js';
 import { readJson, safeStorageGet, safeStorageSet, DEFAULT_CONFIG, CONFIG, isTyping } from './core.js';
 import { PANEL_CSS } from './css.js';
 import { getSavedSearches, removeSavedSearch, labelForSavedSearch } from './saved-searches.js';
+import { VERSION } from './version.js';
 
-    const setupControlPanel = () => {
-        // Panel-Styles zentral aus src/css.js (inkl. Tooltip-Info)
-        GM_addStyle(PANEL_CSS);
-        const storedPos = readJson('r34_button_pos', {});
-        const savedPos = {
-            top: Number.isFinite(Number(storedPos?.top)) ? Number(storedPos.top) : 10,
-            left: Number.isFinite(Number(storedPos?.left)) ? Number(storedPos.left) : 162,
-        };
-        let isVisible = safeStorageGet('r34_button_visible') !== 'false';
-        const toggleBtn = document.createElement('button');
-        toggleBtn.textContent = 'R34 Panel⚙️';
-        toggleBtn.className = 'r34-panel-btn';
-        // Inline-Styles bewusst mit !important setzen (setProperty): PANEL_CSS definiert
-        // left/top mit !important (feste Ausgangsposition 100px/1px) – ohne !important
-        // würden Drag-Position und gespeicherte Position (r34_button_pos) dagegen verlieren.
-        const setPos = (el, left, top) => {
-            el.style.setProperty('left', `${left}px`, 'important');
-            el.style.setProperty('top', `${top}px`, 'important');
-        };
-        setPos(toggleBtn, savedPos.left, savedPos.top);
-        const panel = document.createElement('div');
-        panel.className = 'r34-panel';
+// Control panel in the style of steamy34's settings window:
+// sections on the left, one section at a time on the right, switches instead
+// of plain checkboxes, a search box and Save / Cancel in the footer.
+// The floating button (.r34-panel-btn) stays draggable and keeps its storage
+// keys (r34_button_pos / r34_button_visible). Alt+P shows or hides the button,
+// a right-click on the button hides it completely.
 
-        // --- SmartSkip+ Sektion (Tag Hider) ---
-        const smartSkip = document.createElement('div');
-        smartSkip.className = 'r34-panel-section';
-        smartSkip.style.borderBottom = '1px solid #444';
-        smartSkip.style.marginBottom = '8px';
-        smartSkip.style.paddingBottom = '8px';
-        smartSkip.innerHTML = [
-            '<strong>SmartSkip+</strong>',
-            '<button id="toggleSkip" class="r34-btn" type="button">' + (TAG.getEnabled() ? 'Disable 🔴' : 'Enable 🟢') + '</button>',
-            '<button id="editTags" class="r34-btn" type="button">Edit Rules</button>',
-            '<button id="importCookie" class="r34-btn" type="button">Import Cookie</button>',
-            '<div id="skipLockedHint" style="display:none;color:#fc6;font-size:11px;margin-top:4px;line-height:1.4">🔒 Tag-Hider is disabled on this page (post view / your own favorites). Rules stay active on other pages.</div>',
+const PANEL_TAB_KEY = 'r34_panel_tab';
+
+const ICONS = {
+    core: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
+    performance: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg>',
+    visual: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 16l5-5 4 4 3-3 6 6" stroke-linecap="round"/></svg>',
+    smartskip: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.4" fill="currentColor"/></svg>',
+    saved: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6 3h12v18l-6-4-6 4z"/></svg>',
+    help: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.4"/><circle cx="12" cy="17" r=".8" fill="currentColor"/></svg>',
+    lock: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
+};
+
+const FEATURE_GROUPS = [
+    {
+        id: 'core', title: 'Core', icon: ICONS.core,
+        keys: ['favoriteOnMouse', 'removeDuplicates', 'removeAnnoyances', 'fixPaginatorLinks', 'removePidParameter', 'restoreDeletedPost', 'infiniteScroll'],
+    },
+    {
+        id: 'performance', title: 'Performance', icon: ICONS.performance,
+        keys: ['nativeLazyLoading'],
+    },
+    {
+        id: 'visual', title: 'Visual', icon: ICONS.visual,
+        keys: ['collapsibleHeader', 'hideBlacklisted', 'hideEmptyThumbSpans', 'faviconChanger', 'pageIndicator', 'removeThumbTitles', 'cleanupFavoritesArtifacts', 'favoriteMarker', 'thumbOverlay'],
+    },
+];
+
+const DESCRIPTIONS = {
+    favoriteOnMouse: 'Favorisieren mit Seitentaste (X1)',
+    removeDuplicates: 'Entfernt doppelte Thumbnails auf der Seite',
+    removeAnnoyances: 'Entfernt Werbung und störende Elemente',
+    fixPaginatorLinks: 'Repariert defekte Paginierungs-Links',
+    removePidParameter: 'Entfernt unnötige PID-Parameter aus URLs',
+    restoreDeletedPost: 'Stellt gelöschte Posts über die API wieder her',
+    nativeLazyLoading: 'Aktiviert natives Lazy Loading für Bilder',
+    collapsibleHeader: 'Header klappt automatisch ein/aus',
+    hideBlacklisted: 'Versteckt geblacklistete Inhalte',
+    hideEmptyThumbSpans: 'Entfernt leere Thumbnail-Container',
+    faviconChanger: 'Ändert das Favicon je nach Seite',
+    pageIndicator: 'Zeigt aktuelle Seitennummer an',
+    removeThumbTitles: 'Entfernt Tooltips von Thumbnails',
+    cleanupFavoritesArtifacts: 'Räumt Lücken/Reste auf Favoriten-Seiten auf',
+    favoriteMarker: 'Markiert favorisierte Posts auf Suchergebnis-Seiten',
+    thumbOverlay: 'Zeigt Tags beim Hovern über Thumbnails',
+    infiniteScroll: 'Lädt Suchergebnis-Seiten automatisch nach (ersetzt Pagetual)',
+};
+
+const featureLabel = (key) => key.replace(/([A-Z])/g, ' $1').replace(/^./, str => str.toUpperCase());
+
+// classList.add/remove are guarded so the minimal DOM mocks in the smoke test
+// (classList only has add/contains) keep working.
+const setClass = (el, cls, on) => {
+    if (!el || !el.classList) return;
+    if (on) {
+        if (typeof el.classList.toggle === 'function') el.classList.toggle(cls, true);
+        else if (typeof el.classList.add === 'function') el.classList.add(cls);
+    } else if (typeof el.classList.remove === 'function') {
+        el.classList.remove(cls);
+    }
+};
+
+const setupControlPanel = () => {
+    // Panel styles come from src/css.js (steamy34-influenced settings window).
+    GM_addStyle(PANEL_CSS);
+
+    const storedPos = readJson('r34_button_pos', {});
+    const savedPos = {
+        top: Number.isFinite(Number(storedPos?.top)) ? Number(storedPos.top) : 10,
+        left: Number.isFinite(Number(storedPos?.left)) ? Number(storedPos.left) : 162,
+    };
+    const isVisible = safeStorageGet('r34_button_visible') !== 'false';
+
+    // --- Floating trigger button (drag handle, position in r34_button_pos) ---
+    const toggleBtn = document.createElement('button');
+    toggleBtn.type = 'button';
+    toggleBtn.className = 'r34-panel-btn';
+    toggleBtn.title = 'Open settings (Alt+P hides or shows this button)';
+    toggleBtn.setAttribute('aria-label', 'Open settings');
+    toggleBtn.setAttribute('aria-controls', 'r34-panel-overlay');
+    toggleBtn.setAttribute('aria-expanded', 'false');
+    toggleBtn.innerHTML = '<span class="r34-panel-btn-gear">⚙</span><span class="r34-panel-btn-label">R34 Panel</span>';
+    // Inline position uses !important so stored drag positions always win.
+    const setPos = (el, left, top) => {
+        el.style.setProperty('left', `${left}px`, 'important');
+        el.style.setProperty('top', `${top}px`, 'important');
+    };
+    setPos(toggleBtn, savedPos.left, savedPos.top);
+
+    // --- Settings window (overlay + dialog) ---
+    const overlay = document.createElement('div');
+    overlay.id = 'r34-panel-overlay';
+    overlay.className = 'r34-panel-overlay';
+    overlay.style.display = 'none';
+
+    const panel = document.createElement('div');
+    panel.className = 'r34-panel';
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-modal', 'true');
+    panel.setAttribute('aria-label', 'Rule34 Combined Scripts settings');
+    panel.setAttribute('tabindex', '-1');
+    panel.innerHTML = [
+        '<aside class="r34-panel-nav">',
+        '<div class="r34-panel-brand">',
+        '<div class="r34-panel-logo">R34</div>',
+        `<div><b>Rule34 Combined</b><span>Settings · v${VERSION}</span></div>`,
+        '</div>',
+        '<nav></nav>',
+        `<div class="r34-panel-safe">${ICONS.lock}<span>Everything stays in this browser.</span></div>`,
+        '</aside>',
+        '<section class="r34-panel-main">',
+        '<div class="r34-panel-head">',
+        '<h2></h2>',
+        '<input type="search" class="r34-panel-search" placeholder="Search settings…" aria-label="Search settings" autocomplete="off">',
+        '<button type="button" class="r34-panel-x" title="Close (Esc)" aria-label="Close">✕</button>',
+        '</div>',
+        '<div class="r34-panel-body"></div>',
+        '<div class="r34-panel-foot">',
+        '<span class="r34-panel-dirty" style="display:none">Unsaved changes</span>',
+        '<button type="button" class="r34-panel-action r34-cancel">Cancel</button>',
+        '<button type="button" class="r34-panel-action r34-primary r34-save">Save &amp; reload</button>',
+        '</div>',
+        '</section>',
+    ].join('');
+    overlay.appendChild(panel);
+
+    const nav = panel.querySelector('nav');
+    const body = panel.querySelector('.r34-panel-body');
+    const heading = panel.querySelector('.r34-panel-head h2');
+    const searchBox = panel.querySelector('.r34-panel-search');
+    const dirtyNote = panel.querySelector('.r34-panel-dirty');
+    const closeBtn = panel.querySelector('.r34-panel-x');
+    const cancelBtn = panel.querySelector('.r34-cancel');
+    const saveBtn = panel.querySelector('.r34-save');
+
+    const fields = {};
+    const pages = {};
+    const navButtons = {};
+    let savedHost = null;
+    let dirty = false;
+    let discardArmed = 0;
+    let dirtyTimer = null;
+    let currentSection = 'core';
+    let previousBodyOverflow = '';
+    try {
+        if (typeof sessionStorage !== 'undefined') {
+            currentSection = sessionStorage.getItem(PANEL_TAB_KEY) || 'core';
+        }
+    } catch { /* storage can be blocked */ }
+
+    // Keep the panel lists in one place, but never lose a feature flag: keys
+    // that exist in DEFAULT_CONFIG without a group fall into Core.
+    const groups = FEATURE_GROUPS.map(group => ({ ...group, keys: group.keys.slice() }));
+    const groupedKeys = new Set(groups.flatMap(group => group.keys));
+    const ungroupedKeys = Object.keys(DEFAULT_CONFIG).filter(key => !groupedKeys.has(key));
+    if (ungroupedKeys.length) groups[0].keys.push(...ungroupedKeys);
+
+    const clearDirtyTimer = () => {
+        if (dirtyTimer !== null) {
+            clearTimeout(dirtyTimer);
+            dirtyTimer = null;
+        }
+    };
+
+    const markDirty = () => {
+        dirty = true;
+        clearDirtyTimer();
+        discardArmed = 0;
+        dirtyNote.textContent = 'Unsaved changes';
+        dirtyNote.style.display = '';
+    };
+
+    const makeFeatureRow = (key) => {
+        const row = document.createElement('div');
+        row.className = 'r34-panel-row';
+        row.dataset.key = key;
+        const id = 'r34-panel-set-' + key;
+
+        const label = document.createElement('label');
+        label.className = 'r34-panel-label';
+        label.htmlFor = id;
+        const title = document.createElement('span');
+        title.textContent = featureLabel(key);
+        label.appendChild(title);
+        if (DESCRIPTIONS[key]) {
+            const hint = document.createElement('small');
+            hint.textContent = DESCRIPTIONS[key];
+            label.appendChild(hint);
+        }
+
+        const ctl = document.createElement('div');
+        ctl.className = 'r34-panel-ctl';
+        const sw = document.createElement('label');
+        sw.className = 'r34-sw';
+        sw.htmlFor = id;
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.id = id;
+        input.name = key;
+        input.checked = !!CONFIG[key];
+        input.addEventListener('change', markDirty);
+        const track = document.createElement('span');
+        track.className = 'r34-sw-track';
+        sw.appendChild(input);
+        sw.appendChild(track);
+        ctl.appendChild(sw);
+
+        row.appendChild(label);
+        row.appendChild(ctl);
+        fields[key] = input;
+        return row;
+    };
+
+    const makeFeaturePage = (group) => {
+        const page = document.createElement('div');
+        page.className = 'r34-panel-page';
+        const card = document.createElement('div');
+        card.className = 'r34-panel-card';
+        group.keys.forEach(key => card.appendChild(makeFeatureRow(key)));
+        page.appendChild(card);
+        return page;
+    };
+
+    const makeActionRow = (key, labelText, hintText, btnId, btnText, onClick) => {
+        const row = document.createElement('div');
+        row.className = 'r34-panel-row';
+        row.dataset.key = key;
+        const label = document.createElement('div');
+        label.className = 'r34-panel-label r34-panel-plain-label';
+        const title = document.createElement('span');
+        title.textContent = labelText;
+        label.appendChild(title);
+        if (hintText) {
+            const hint = document.createElement('small');
+            hint.textContent = hintText;
+            label.appendChild(hint);
+        }
+        const ctl = document.createElement('div');
+        ctl.className = 'r34-panel-ctl';
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.id = btnId;
+        btn.className = 'r34-panel-pillbtn';
+        btn.textContent = btnText;
+        btn.addEventListener('click', onClick);
+        ctl.appendChild(btn);
+        row.appendChild(label);
+        row.appendChild(ctl);
+        return row;
+    };
+
+    const makeSmartSkipPage = () => {
+        const page = document.createElement('div');
+        page.className = 'r34-panel-page';
+        const card = document.createElement('div');
+        card.className = 'r34-panel-card';
+
+        const toggleRow = document.createElement('div');
+        toggleRow.className = 'r34-panel-row';
+        toggleRow.dataset.key = 'toggleSkip';
+        const toggleLabel = document.createElement('div');
+        toggleLabel.className = 'r34-panel-label r34-panel-plain-label';
+        const toggleTitle = document.createElement('span');
+        toggleTitle.textContent = 'SmartSkip+ (tag blacklist)';
+        const toggleHint = document.createElement('small');
+        toggleHint.textContent = 'Hide posts that match your blacklist rules. Applies live, no reload.';
+        toggleLabel.appendChild(toggleTitle);
+        toggleLabel.appendChild(toggleHint);
+        const toggleCtl = document.createElement('div');
+        toggleCtl.className = 'r34-panel-ctl';
+        const skipToggleBtn = document.createElement('button');
+        skipToggleBtn.type = 'button';
+        skipToggleBtn.id = 'toggleSkip';
+        skipToggleBtn.className = 'r34-panel-pillbtn';
+        skipToggleBtn.textContent = TAG.getEnabled() ? 'Disable 🔴' : 'Enable 🟢';
+        skipToggleBtn.addEventListener('click', () => { TAG.toggle(); });
+        toggleCtl.appendChild(skipToggleBtn);
+        toggleRow.appendChild(toggleLabel);
+        toggleRow.appendChild(toggleCtl);
+        card.appendChild(toggleRow);
+
+        const lockedHint = document.createElement('div');
+        lockedHint.id = 'skipLockedHint';
+        lockedHint.className = 'r34-panel-hint';
+        lockedHint.style.display = 'none';
+        lockedHint.textContent = '🔒 Tag-Hider is disabled on this page (post view / your own favorites). Rules stay active on other pages.';
+        card.appendChild(lockedHint);
+
+        card.appendChild(makeActionRow('editTags', 'Blacklist rules', 'One rule per line – AND, OR, NOT and wildcards.', 'editTags', 'Edit Rules', (e) => {
+            if (e && typeof e.preventDefault === 'function') e.preventDefault();
+            TAG.openRules();
+        }));
+        card.appendChild(makeActionRow('importCookie', 'Import from cookie', 'Take tags from the site cookie tag_blacklist.', 'importCookie', 'Import Cookie', (e) => {
+            if (e && typeof e.preventDefault === 'function') e.preventDefault();
+            TAG.openCookie();
+        }));
+
+        page.appendChild(card);
+        return page;
+    };
+
+    const makeSavedPage = () => {
+        const page = document.createElement('div');
+        page.className = 'r34-panel-page';
+        const card = document.createElement('div');
+        card.className = 'r34-panel-card';
+        savedHost = document.createElement('div');
+        card.appendChild(savedHost);
+        page.appendChild(card);
+        return page;
+    };
+
+    const renderSavedSearches = () => {
+        if (!savedHost) return;
+        savedHost.innerHTML = '';
+        const saved = getSavedSearches();
+        if (!saved.length) {
+            const empty = document.createElement('div');
+            empty.className = 'r34-panel-empty';
+            empty.innerHTML = '<b>No saved searches yet.</b><br>Use “Save this search” on the end card at the bottom of the infinite scroll to keep a search here.';
+            savedHost.appendChild(empty);
+            return;
+        }
+        const list = document.createElement('div');
+        list.className = 'r34-saved-list';
+        saved.slice().reverse().forEach(entry => {
+            const row = document.createElement('div');
+            row.className = 'r34-saved-row';
+            const link = document.createElement('a');
+            link.href = entry.url;
+            link.textContent = labelForSavedSearch(entry);
+            link.title = entry.url;
+            row.appendChild(link);
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'r34-saved-remove';
+            remove.textContent = '✕';
+            remove.title = 'Remove saved search';
+            remove.setAttribute('aria-label', 'Remove saved search');
+            remove.addEventListener('click', (e) => {
+                if (e && typeof e.preventDefault === 'function') e.preventDefault();
+                removeSavedSearch(entry.url);
+            });
+            row.appendChild(remove);
+            list.appendChild(row);
+        });
+        savedHost.appendChild(list);
+    };
+
+    const makeHelpPage = () => {
+        const page = document.createElement('div');
+        page.className = 'r34-panel-page';
+        const card = document.createElement('div');
+        card.className = 'r34-panel-card r34-panel-plain';
+        card.innerHTML = [
+            '<div class="r34-panel-cardhead">About</div>',
+            `<p><b>Rule34 Combined Scripts</b> v${VERSION} – SmartSkip+, infinite scroll, hover tags and page tweaks for rule34.xxx.</p>`,
+            '<div class="r34-panel-cardhead">Shortcuts</div>',
+            '<p><span class="r34-panel-keys"><kbd>Alt</kbd> + <kbd>P</kbd></span> shows or hides the panel button. A right-click on the button hides it completely – <span class="r34-panel-keys"><kbd>Alt</kbd> + <kbd>P</kbd></span> brings it back.</p>',
+            '<div class="r34-panel-cardhead">SmartSkip+</div>',
+            '<p>Turn the blacklist on or off and edit your rules in the SmartSkip+ section. Changes apply live, no reload needed.</p>',
+            '<p class="r34-panel-ver">All settings stay in this browser.</p>',
         ].join('');
-        panel.appendChild(smartSkip);
+        page.appendChild(card);
+        return page;
+    };
 
-        // --- Gespeicherte Suchen (End-Karte „Save this search“ + Panel-Liste) ---
-        const savedSection = document.createElement('div');
-        savedSection.className = 'r34-panel-section';
-        savedSection.style.borderBottom = '1px solid #444';
-        savedSection.style.marginBottom = '8px';
-        savedSection.style.paddingBottom = '8px';
-        panel.appendChild(savedSection);
-        const renderSavedSearches = () => {
-            const saved = getSavedSearches();
-            savedSection.innerHTML = '';
-            savedSection.style.display = saved.length ? '' : 'none';
-            if (!saved.length) return;
-            const heading = document.createElement('strong');
-            heading.textContent = 'Saved searches';
-            savedSection.appendChild(heading);
-            const list = document.createElement('div');
-            list.className = 'r34-saved-list';
-            saved.slice().reverse().forEach(entry => {
-                const row = document.createElement('div');
-                row.className = 'r34-saved-row';
-                const link = document.createElement('a');
-                link.href = entry.url;
-                link.textContent = labelForSavedSearch(entry);
-                link.title = entry.url;
-                row.appendChild(link);
-                const remove = document.createElement('button');
-                remove.type = 'button';
-                remove.className = 'r34-saved-remove';
-                remove.textContent = '✕';
-                remove.title = 'Remove saved search';
-                remove.setAttribute('aria-label', 'Remove saved search');
-                remove.addEventListener('click', (e) => {
-                    e.preventDefault();
-                    removeSavedSearch(entry.url);
-                });
-                row.appendChild(remove);
-                list.appendChild(row);
+    const SECTIONS = groups.map(group => ({
+        id: group.id, title: group.title, icon: group.icon,
+        build: () => makeFeaturePage(group),
+    })).concat([
+        { id: 'smartskip', title: 'SmartSkip+', icon: ICONS.smartskip, build: makeSmartSkipPage },
+        { id: 'saved', title: 'Saved searches', icon: ICONS.saved, build: makeSavedPage },
+        { id: 'help', title: 'Help', icon: ICONS.help, build: makeHelpPage },
+    ]);
+
+    SECTIONS.forEach(sec => {
+        pages[sec.id] = sec.build();
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.innerHTML = sec.icon + '<span></span>';
+        const span = btn.querySelector('span');
+        if (span) span.textContent = sec.title;
+        btn.addEventListener('click', () => {
+            searchBox.value = '';
+            showSection(sec.id);
+        });
+        navButtons[sec.id] = btn;
+        nav.appendChild(btn);
+    });
+
+    function showSection(id) {
+        if (!pages[id]) id = 'core';
+        currentSection = id;
+        Object.keys(navButtons).forEach(key => setClass(navButtons[key], 'r34-on', key === id));
+        body.innerHTML = '';
+        body.appendChild(pages[id]);
+        body.scrollTop = 0;
+        const sec = SECTIONS.find(s => s.id === id);
+        heading.textContent = sec ? sec.title : '';
+        try {
+            if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(PANEL_TAB_KEY, id);
+        } catch { /* storage can be blocked */ }
+        if (id === 'saved') renderSavedSearches();
+        // Re-sync the SmartSkip toggle with the now-mounted page
+        // (#toggleSkip lives in the page, not in the document while detached).
+        TAG.updatePanelState();
+    }
+
+    // Search index: feature rows plus the most important panel actions.
+    const searchIndex = [];
+    groups.forEach(group => {
+        group.keys.forEach(key => {
+            const label = featureLabel(key);
+            const hint = DESCRIPTIONS[key] || '';
+            searchIndex.push({
+                sec: group.id, key, label, hint,
+                text: [label, hint, group.title, key].join(' ').toLowerCase(),
             });
-            savedSection.appendChild(list);
-        };
+        });
+    });
+    [
+        { sec: 'smartskip', key: 'toggleSkip', label: 'SmartSkip+ toggle', hint: 'Turn the tag blacklist on or off' },
+        { sec: 'smartskip', key: 'editTags', label: 'Edit blacklist rules', hint: 'Rules with AND / OR / NOT and wildcards' },
+        { sec: 'smartskip', key: 'importCookie', label: 'Import cookie', hint: 'Import tags from your tag_blacklist cookie' },
+        { sec: 'saved', key: null, label: 'Saved searches', hint: 'Open or remove saved searches' },
+        { sec: 'help', key: null, label: 'Help', hint: 'Shortcuts and about this panel' },
+    ].forEach(item => {
+        searchIndex.push({ ...item, text: [item.label, item.hint, item.sec].join(' ').toLowerCase() });
+    });
+
+    function showSearch(query) {
+        const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
+        if (!words.length) {
+            showSection(currentSection);
+            return;
+        }
+        const hits = searchIndex.filter(it => words.every(w => it.text.includes(w)));
+        const list = document.createElement('div');
+        list.className = 'r34-panel-card r34-panel-results';
+        if (!hits.length) {
+            const none = document.createElement('p');
+            none.className = 'r34-panel-nohit';
+            none.textContent = 'Nothing found – try another word.';
+            list.appendChild(none);
+        }
+        hits.forEach(it => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'r34-panel-hit';
+            const title = document.createElement('b');
+            title.textContent = it.label;
+            const hint = document.createElement('small');
+            hint.textContent = it.hint || '';
+            const where = document.createElement('em');
+            const secInfo = SECTIONS.find(s => s.id === it.sec);
+            where.textContent = secInfo ? secInfo.title : it.sec;
+            btn.appendChild(title);
+            btn.appendChild(hint);
+            btn.appendChild(where);
+            btn.addEventListener('click', () => {
+                searchBox.value = '';
+                showSection(it.sec);
+                if (!it.key) return;
+                const row = body.querySelector('.r34-panel-row[data-key="' + it.key + '"]');
+                if (!row) return;
+                if (typeof row.scrollIntoView === 'function') {
+                    try { row.scrollIntoView({ block: 'center' }); } catch { /* ignore */ }
+                }
+                setClass(row, 'r34-panel-flash', false);
+                setClass(row, 'r34-panel-flash', true);
+                const ctl = row.querySelector('input, button');
+                if (ctl && typeof ctl.focus === 'function') {
+                    try { ctl.focus({ preventScroll: true }); } catch { /* ignore */ }
+                }
+            });
+            list.appendChild(btn);
+        });
+        heading.textContent = hits.length + (hits.length === 1 ? ' result' : ' results');
+        Object.keys(navButtons).forEach(key => setClass(navButtons[key], 'r34-on', false));
+        body.innerHTML = '';
+        body.appendChild(list);
+        body.scrollTop = 0;
+    }
+
+    const isOpen = () => overlay.style.display !== 'none';
+
+    const resetDirtyState = () => {
+        clearDirtyTimer();
+        dirty = false;
+        discardArmed = 0;
+        dirtyNote.style.display = 'none';
+        dirtyNote.textContent = 'Unsaved changes';
+    };
+
+    // Draft values come from CONFIG every time the window opens – a cancelled
+    // edit never leaks into the next open.
+    const syncDraft = () => {
+        Object.keys(fields).forEach(key => { fields[key].checked = !!CONFIG[key]; });
+        resetDirtyState();
+        searchBox.value = '';
+    };
+
+    const closePanel = () => {
+        const wasOpen = isOpen();
+        overlay.style.display = 'none';
+        toggleBtn.setAttribute('aria-expanded', 'false');
+        if (wasOpen) document.body.style.overflow = previousBodyOverflow;
+        resetDirtyState();
+        if (wasOpen && document.body.contains(toggleBtn) && typeof toggleBtn.focus === 'function') {
+            try { toggleBtn.focus({ preventScroll: true }); } catch { /* ignore */ }
+        }
+    };
+
+    const closeAsked = () => {
+        if (dirty && Date.now() - discardArmed > 4000) {
+            discardArmed = Date.now();
+            dirtyNote.style.display = '';
+            dirtyNote.textContent = 'Unsaved changes – Save, or press Esc again to throw them away';
+            clearDirtyTimer();
+            const armedAt = discardArmed;
+            dirtyTimer = setTimeout(() => {
+                dirtyTimer = null;
+                if (dirty && discardArmed === armedAt) dirtyNote.textContent = 'Unsaved changes';
+            }, 4000);
+            return;
+        }
+        closePanel();
+    };
+
+    const openPanel = () => {
+        if (isOpen()) return;
+        syncDraft();
         renderSavedSearches();
-        window.addEventListener('r34th:saved-searches', renderSavedSearches);
+        previousBodyOverflow = document.body.style.overflow || '';
+        document.body.style.overflow = 'hidden';
+        overlay.style.display = 'flex';
+        toggleBtn.setAttribute('aria-expanded', 'true');
+        showSection(currentSection);
+        TAG.updatePanelState();
+        if (typeof panel.focus === 'function') {
+            try { panel.focus({ preventScroll: true }); } catch { /* ignore */ }
+        }
+    };
 
-        const form = document.createElement('form');
-        const groupedFeatures = {
-            'Core': ['favoriteOnMouse', 'removeDuplicates', 'removeAnnoyances', 'fixPaginatorLinks', 'removePidParameter', 'restoreDeletedPost', 'infiniteScroll'],
-            'Performance': ['nativeLazyLoading'],
-            'Visual': ['collapsibleHeader', 'hideBlacklisted', 'hideEmptyThumbSpans', 'faviconChanger', 'pageIndicator', 'removeThumbTitles', 'cleanupFavoritesArtifacts', 'favoriteMarker', 'thumbOverlay']
-        };
-        const descriptions = {
-            favoriteOnMouse: 'Favorisieren mit Seitentaste (X1)',
-            removeDuplicates: 'Entfernt doppelte Thumbnails auf der Seite',
-            removeAnnoyances: 'Entfernt Werbung und störende Elemente',
-            fixPaginatorLinks: 'Repariert defekte Paginierungs-Links',
-            removePidParameter: 'Entfernt unnötige PID-Parameter aus URLs',
-            restoreDeletedPost: 'Stellt gelöschte Posts über die API wieder her',
-            nativeLazyLoading: 'Aktiviert natives Lazy Loading für Bilder',
-            collapsibleHeader: 'Header klappt automatisch ein/aus',
-            hideBlacklisted: 'Versteckt geblacklistete Inhalte',
-            hideEmptyThumbSpans: 'Entfernt leere Thumbnail-Container',
-            faviconChanger: 'Ändert das Favicon je nach Seite',
-            pageIndicator: 'Zeigt aktuelle Seitennummer an',
-            removeThumbTitles: 'Entfernt Tooltips von Thumbnails',
-            cleanupFavoritesArtifacts: 'Räumt Lücken/Reste auf Favoriten-Seiten auf',
-            favoriteMarker: 'Markiert favorisierte Posts auf Suchergebnis-Seiten',
-            thumbOverlay: 'Zeigt Tags beim Hovern über Thumbnails',
-            infiniteScroll: 'Lädt Suchergebnis-Seiten automatisch nach (ersetzt Pagetual)'
-        };
-
-        Object.entries(groupedFeatures).forEach(([group, keys]) => {
-            let sectionHtml = `<strong>${group}</strong>`;
-            keys.forEach(key => {
-                sectionHtml += `<label><input type="checkbox" name="${key}" ${CONFIG[key] ? 'checked' : ''}> ${key.replace(/([A-Z])/g, ' $1').replace(/^./, str => str.toUpperCase())}`;
-                if (descriptions[key]) sectionHtml += `<span class="tooltip-info" title="${descriptions[key]}"> ℹ️</span>`;
-                sectionHtml += `</label>`;
-            });
-            form.insertAdjacentHTML('beforeend', sectionHtml);
+    closeBtn.addEventListener('click', closePanel);
+    cancelBtn.addEventListener('click', closePanel);
+    saveBtn.addEventListener('click', () => {
+        const newConfig = {};
+        Object.keys(DEFAULT_CONFIG).forEach(key => {
+            newConfig[key] = fields[key] ? !!fields[key].checked : !!CONFIG[key];
         });
-
-        form.insertAdjacentHTML('beforeend', `<div><button type="submit" class="save-btn">💾 Save & Reload</button><button type="button" class="cancel-btn">❌ Cancel</button></div>`);
-        panel.appendChild(form);
-
-        form.addEventListener('submit', (e) => {
+        safeStorageSet('r34_feature_flags', JSON.stringify(newConfig));
+        try {
+            if (typeof location !== 'undefined' && typeof location.reload === 'function') location.reload();
+        } catch { /* ignore */ }
+    });
+    searchBox.addEventListener('input', () => showSearch(searchBox.value));
+    searchBox.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
             e.preventDefault();
-            const formData = new FormData(form);
-            const newConfig = {};
-            Object.keys(DEFAULT_CONFIG).forEach(key => newConfig[key] = formData.has(key));
-            safeStorageSet('r34_feature_flags', JSON.stringify(newConfig));
-            location.reload();
-        });
-        form.querySelector('.cancel-btn').addEventListener('click', () => panel.style.display = 'none');
+            const first = body.querySelector('.r34-panel-hit');
+            if (first && typeof first.click === 'function') first.click();
+        }
+    });
+    overlay.addEventListener('mousedown', (e) => {
+        if (e.target === overlay) closeAsked();
+    });
+    window.addEventListener('r34th:saved-searches', renderSavedSearches);
 
-        // --- SmartSkip+ Verdrahtung (Tag Hider) ---
-        // WICHTIG: Das Panel wird erst am Ende von setupControlPanel in den
-        // Body gehängt. Deshalb hier NIE document.getElementById verwenden,
-        // sondern im bereits erzeugten Panel-Knoten suchen.
-        const skipToggleBtn = smartSkip.querySelector('#toggleSkip');
-        const skipEditBtn = smartSkip.querySelector('#editTags');
-        const skipImportBtn = smartSkip.querySelector('#importCookie');
-        skipToggleBtn.addEventListener('click', () => {
-            const nowEnabled = TAG.toggle();
-            skipToggleBtn.textContent = nowEnabled ? 'Disable 🔴' : 'Enable 🟢';
-        });
-        skipEditBtn.addEventListener('click', TAG.openRules);
-        skipImportBtn.addEventListener('click', TAG.openCookie);
-
-        // Rechtsklick auf Button oder Panel → Panel komplett ausblenden (dauerhaft)
-        const hidePanelCompletely = () => {
-            toggleBtn.remove();
-            panel.remove();
-            safeStorageSet('r34_button_visible', 'false');
-            isVisible = false;
+    // --- Button click + drag (unchanged behaviour, new look) ---
+    let suppressNextPanelClick = false;
+    toggleBtn.addEventListener('click', () => {
+        if (suppressNextPanelClick) {
+            suppressNextPanelClick = false;
+            return;
+        }
+        if (isOpen()) closePanel();
+        else openPanel();
+    });
+    toggleBtn.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        const rect = toggleBtn.getBoundingClientRect();
+        const shiftX = e.clientX - rect.left;
+        const shiftY = e.clientY - rect.top;
+        const startX = e.pageX;
+        const startY = e.pageY;
+        let hasMoved = false;
+        const dragThreshold = 5;
+        const moveAt = (pageX, pageY) => {
+            setPos(toggleBtn, pageX - shiftX, pageY - shiftY);
         };
-        toggleBtn.addEventListener('contextmenu', e => { e.preventDefault(); hidePanelCompletely(); });
-        panel.addEventListener('contextmenu', e => { e.preventDefault(); hidePanelCompletely(); });
-
-        let suppressNextPanelClick = false;
-        toggleBtn.addEventListener('click', () => {
-            if (suppressNextPanelClick) {
+        const onMouseMove = (moveEvent) => {
+            if (!hasMoved && Math.hypot(moveEvent.pageX - startX, moveEvent.pageY - startY) < dragThreshold) return;
+            hasMoved = true;
+            suppressNextPanelClick = true;
+            moveAt(moveEvent.pageX, moveEvent.pageY);
+        };
+        const onMouseUp = () => {
+            document.removeEventListener('mousemove', onMouseMove);
+            document.removeEventListener('mouseup', onMouseUp);
+            if (!hasMoved) {
                 suppressNextPanelClick = false;
                 return;
             }
-            const rect = toggleBtn.getBoundingClientRect();
-            setPos(panel, rect.left, rect.bottom + window.scrollY + 5);
-            panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
-        });
-        toggleBtn.addEventListener('mousedown', e => {
-            if (e.button !== 0) return;
-            e.preventDefault();
-            const rect = toggleBtn.getBoundingClientRect();
-            const shiftX = e.clientX - rect.left;
-            const shiftY = e.clientY - rect.top;
-            const startX = e.pageX;
-            const startY = e.pageY;
-            let hasMoved = false;
-            const dragThreshold = 5;
-            const moveAt = (pageX, pageY) => {
-                setPos(toggleBtn, pageX - shiftX, pageY - shiftY);
-            };
-            const onMouseMove = moveEvent => {
-                if (!hasMoved && Math.hypot(moveEvent.pageX - startX, moveEvent.pageY - startY) < dragThreshold) return;
-                hasMoved = true;
-                suppressNextPanelClick = true;
-                moveAt(moveEvent.pageX, moveEvent.pageY);
-            };
-            const onMouseUp = () => {
-                document.removeEventListener('mousemove', onMouseMove);
-                document.removeEventListener('mouseup', onMouseUp);
-                if (!hasMoved) {
-                    suppressNextPanelClick = false;
-                    return;
-                }
-                safeStorageSet('r34_button_pos', JSON.stringify({
-                    top: parseInt(toggleBtn.style.top, 10) || 0,
-                    left: parseInt(toggleBtn.style.left, 10) || 0,
-                }));
-                // Falls der Browser nach einem Drag keinen click feuert,
-                // darf der Zustand keinen späteren echten Klick verschlucken.
-                setTimeout(() => { suppressNextPanelClick = false; }, 250);
-            };
-            document.addEventListener('mousemove', onMouseMove);
-            document.addEventListener('mouseup', onMouseUp);
-        });
-        toggleBtn.ondragstart = () => false;
+            safeStorageSet('r34_button_pos', JSON.stringify({
+                top: parseInt(toggleBtn.style.top, 10) || 0,
+                left: parseInt(toggleBtn.style.left, 10) || 0,
+            }));
+            // A browser may not fire click after a drag; never swallow a later real click.
+            setTimeout(() => { suppressNextPanelClick = false; }, 250);
+        };
+        document.addEventListener('mousemove', onMouseMove);
+        document.addEventListener('mouseup', onMouseUp);
+    });
+    toggleBtn.ondragstart = () => false;
 
-        document.addEventListener('keydown', e => {
-            if (e.altKey && e.key.toLowerCase() === 'p' && !isTyping()) {
-                e.preventDefault();
-                const isNowVisible = document.body.contains(toggleBtn);
-                if (isNowVisible) {
-                    toggleBtn.remove();
-                    panel.remove();
-                    safeStorageSet('r34_button_visible', 'false');
-                } else {
-                    document.body.appendChild(toggleBtn);
-                    document.body.appendChild(panel);
-                    safeStorageSet('r34_button_visible', 'true');
-                }
-            }
-        });
-
-        if (isVisible) {
-            document.body.appendChild(toggleBtn);
-            document.body.appendChild(panel);
-        }
-        // Panel-Zustand initial setzen (Sperr-Hinweis auf gesperrten Routen)
-        TAG.updatePanelState();
+    // Right-click on the button hides it completely (Alt+P brings it back).
+    const hidePanelCompletely = () => {
+        closePanel();
+        toggleBtn.remove();
+        overlay.remove();
+        safeStorageSet('r34_button_visible', 'false');
     };
+    toggleBtn.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        hidePanelCompletely();
+    });
+
+    document.addEventListener('keydown', (e) => {
+        const key = typeof e.key === 'string' ? e.key : '';
+        if (e.altKey && key.toLowerCase() === 'p' && !isTyping()) {
+            e.preventDefault();
+            const isNowVisible = document.body.contains(toggleBtn);
+            if (isNowVisible) {
+                closePanel();
+                toggleBtn.remove();
+                overlay.remove();
+                safeStorageSet('r34_button_visible', 'false');
+            } else {
+                document.body.appendChild(toggleBtn);
+                document.body.appendChild(overlay);
+                safeStorageSet('r34_button_visible', 'true');
+            }
+            return;
+        }
+        if (key === 'Escape' && isOpen()) {
+            // Leave Esc to an open rules / cookie / Cloudflare window first.
+            if (document.querySelector('.r34-modal-overlay') || document.querySelector('#r34th-cf-overlay')) return;
+            if (typeof e.stopPropagation === 'function') e.stopPropagation();
+            const active = document.activeElement;
+            if (active && active.classList && active.classList.contains('r34-panel-search') && active.value) {
+                e.preventDefault();
+                active.value = '';
+                showSearch('');
+                return;
+            }
+            closeAsked();
+        }
+    });
+
+    if (isVisible) {
+        document.body.appendChild(toggleBtn);
+        document.body.appendChild(overlay);
+    }
+    // Initial panel state (locked hint on locked routes, toggle label).
+    TAG.updatePanelState();
+};
 
 export { setupControlPanel };
